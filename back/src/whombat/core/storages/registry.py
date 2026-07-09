@@ -51,7 +51,6 @@ def register_dataset_storage_type(
     storage_model: type,
 ) -> None:
     """Register the config and storage classes for a dataset storage type."""
-
     _DATASET_STORAGE_TYPE_REGISTRY[storage_type] = StorageRegistration(
         config_model=config_model,
         storage_type=storage_model,
@@ -62,7 +61,6 @@ def get_dataset_storage_config_model(
     storage_type: str,
 ) -> type[BaseModel] | None:
     """Return the config model registered for a dataset storage type."""
-
     registration = _DATASET_STORAGE_TYPE_REGISTRY.get(storage_type)
     if registration is None:
         return None
@@ -73,7 +71,6 @@ def get_dataset_storage_type(
     storage_type: str,
 ) -> type | None:
     """Return the storage class registered for a dataset storage type."""
-
     registration = _DATASET_STORAGE_TYPE_REGISTRY.get(storage_type)
     if registration is None:
         return None
@@ -84,7 +81,6 @@ def create_dataset_storage(
     storage_type: str, config: BaseModel
 ) -> DatasetStorage:
     """Instantiate a dataset storage from a storage type and config."""
-
     storage_model = get_dataset_storage_type(storage_type)
     if storage_model is None:
         raise ValueError(f"Unsupported storage type: {storage_type}")

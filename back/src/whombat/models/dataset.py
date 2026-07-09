@@ -132,7 +132,6 @@ class DatasetStorage(Base):
     @property
     def parsed_config(self) -> Any:
         """Return the storage config using the registered loader when available."""
-
         config_model = get_dataset_storage_config_model(self.storage_type)
         if config_model is None:
             return self.config

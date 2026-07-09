@@ -335,7 +335,7 @@ Notes deferred to later stages:
 - `Dataset.audio_dir` remains as transitional internal state and is not yet removed from the data model.
 - Full dataset-scoped byte resolution, removal of ambient `audio_dir` threading, and removal of public/internal `Recording.path` dependency remain scheduled for later tasks.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add back/src/whombat/models/recording.py back/src/whombat/models/dataset.py back/src/whombat/models/__init__.py back/src/whombat/schemas/datasets.py back/src/whombat/schemas/__init__.py back/src/whombat/core/storages back/src/whombat/api/datasets.py back/src/whombat/api/io/aoef/datasets.py back/tests/test_api/test_recordings.py back/tests/test_database/test_database.py

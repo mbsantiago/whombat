@@ -9,6 +9,9 @@ install:
 format:
     uv run ruff format src tests
 
+fix:
+    uv run ruff check src tests --fix
+
 format-check:
     uv run ruff format --check src tests
 

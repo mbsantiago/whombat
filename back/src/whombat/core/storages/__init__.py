@@ -1,8 +1,8 @@
 """Dataset storage helpers and configuration types."""
 
 from whombat.core.storages.filesystem import (
-    LocalFilesystemStorage,
     LocalDatasetStorageConfig,
+    LocalFilesystemStorage,
 )
 from whombat.core.storages.registry import (
     DatasetStorage,
