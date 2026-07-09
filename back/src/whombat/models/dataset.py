@@ -15,16 +15,26 @@ associated recordings from the app.
 """
 
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy.orm as orm
-from sqlalchemy import ForeignKey, UniqueConstraint, func, inspect, select
+from sqlalchemy import (
+    JSON,
+    ForeignKey,
+    UniqueConstraint,
+    func,
+    inspect,
+    select,
+)
 
+from whombat.core.storages import get_dataset_storage_config_model
 from whombat.models.base import Base
 from whombat.models.recording import Recording
 
 __all__ = [
     "Dataset",
+    "DatasetStorage",
     "DatasetRecording",
 ]
 
@@ -83,6 +93,51 @@ class Dataset(Base):
         )
     )
 
+    storage: orm.Mapped["DatasetStorage | None"] = orm.relationship(
+        "DatasetStorage",
+        init=False,
+        repr=False,
+        back_populates="dataset",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class DatasetStorage(Base):
+    """Dataset storage configuration."""
+
+    __tablename__ = "dataset_storage"
+
+    dataset_id: orm.Mapped[int] = orm.mapped_column(
+        ForeignKey("dataset.id"),
+        nullable=False,
+        primary_key=True,
+    )
+    """The id of the dataset."""
+
+    storage_type: orm.Mapped[str] = orm.mapped_column(default="local")
+    """The storage backend type."""
+
+    config: orm.Mapped[dict[str, Any]] = orm.mapped_column(
+        JSON, default_factory=dict
+    )
+    """Storage-specific configuration values."""
+
+    dataset: orm.Mapped[Dataset] = orm.relationship(
+        init=False,
+        repr=False,
+        back_populates="storage",
+    )
+
+    @property
+    def parsed_config(self) -> Any:
+        """Return the storage config using the registered loader when available."""
+
+        config_model = get_dataset_storage_config_model(self.storage_type)
+        if config_model is None:
+            return self.config
+        return config_model.model_validate(self.config)
+
 
 class DatasetRecording(Base):
     """Dataset Recording Model.
@@ -101,7 +156,7 @@ class DatasetRecording(Base):
     """
 
     __tablename__ = "dataset_recording"
-    __table_args__ = (UniqueConstraint("dataset_id", "recording_id", "path"),)
+    __table_args__ = (UniqueConstraint("dataset_id", "recording_id"),)
 
     dataset_id: orm.Mapped[int] = orm.mapped_column(
         ForeignKey("dataset.id"),

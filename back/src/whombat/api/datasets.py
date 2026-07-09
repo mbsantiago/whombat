@@ -18,6 +18,10 @@ from whombat.api.common import BaseAPI
 from whombat.api.io import aoef
 from whombat.api.recordings import recordings
 from whombat.core import files
+from whombat.core.storages import (
+    LocalDatasetStorageConfig,
+    create_dataset_storage,
+)
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
 from whombat.system import get_settings
@@ -73,18 +77,6 @@ class DatasetAPI(
         if audio_dir is None:
             audio_dir = get_settings().audio_dir
 
-        if data.audio_dir is not None:
-            if not data.audio_dir.is_relative_to(audio_dir):
-                raise ValueError(
-                    "The audio directory must be relative to the root audio "
-                    "directory."
-                    f"\n\tRoot audio directory: {audio_dir}"
-                    f"\n\tAudio directory: {data.audio_dir}"
-                )
-
-            # If the audio directory has changed, update the path.
-            data.audio_dir = data.audio_dir.relative_to(audio_dir)
-
         return await super().update(session, obj, data)
 
     async def get_by_audio_dir(
@@ -115,7 +107,7 @@ class DatasetAPI(
             models.Dataset,
             models.Dataset.audio_dir == audio_dir,
         )
-        return schemas.Dataset.model_validate(dataset)
+        return self._schema.model_validate(dataset)
 
     async def get_by_name(
         self,
@@ -145,7 +137,7 @@ class DatasetAPI(
             models.Dataset,
             models.Dataset.name == name,
         )
-        return schemas.Dataset.model_validate(dataset)
+        return self._schema.model_validate(dataset)
 
     async def add_file(
         self,
@@ -481,8 +473,7 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         data: data.Dataset,
-        dataset_audio_dir: Path | None = None,
-        audio_dir: Path | None = None,
+        dataset_audio_dir: Path,
     ) -> schemas.Dataset:
         """Create a dataset from a soundevent dataset.
 
@@ -493,20 +484,13 @@ class DatasetAPI(
         data
             The soundevent dataset.
         dataset_audio_dir
-            The audio directory of the dataset, by default None. If None, the
-            audio directory from the settings will be used.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
+            The local filesystem directory that stores the dataset recordings.
 
         Returns
         -------
         dataset : schemas.Dataset
             The dataset.
         """
-        if dataset_audio_dir is None:
-            dataset_audio_dir = get_settings().audio_dir
-
         obj = await self.create_from_data(
             session,
             audio_dir=dataset_audio_dir,
@@ -515,12 +499,26 @@ class DatasetAPI(
             uuid=data.uuid,
             created_on=data.created_on,
         )
+        await common.create_object(
+            session,
+            models.DatasetStorage,
+            dataset_id=obj.id,
+            storage_type="local",
+            config=LocalDatasetStorageConfig(
+                base_path=dataset_audio_dir
+            ).model_dump(mode="json"),
+        )
+        obj = self._schema.model_validate(
+            await common.get_object(
+                session, models.Dataset, models.Dataset.id == obj.id
+            )
+        )
 
         for rec in data.recordings:
             recording = await recordings.from_soundevent(
                 session,
                 rec.model_copy(update=dict(path=dataset_audio_dir / rec.path)),
-                audio_dir=audio_dir,
+                audio_dir=dataset_audio_dir,
             )
             await self.add_recording(session, obj, recording)
 
@@ -572,9 +570,8 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         name: str,
-        dataset_dir: Path,
+        storage: schemas.DatasetStorageCreate,
         description: str | None = None,
-        audio_dir: Path | None = None,
         **kwargs,
     ) -> schemas.Dataset:
         """Create a dataset.
@@ -589,13 +586,10 @@ class DatasetAPI(
             The database session to use.
         name
             The name of the dataset.
-        dataset_dir
-            The directory of the dataset.
+        storage
+            The storage configuration of the dataset.
         description
             The description of the dataset, by default None.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
         **kwargs
             Additional keyword arguments to pass to the creation function.
 
@@ -610,42 +604,44 @@ class DatasetAPI(
         pydantic.ValidationError
             If the given audio directory does not exist.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        # Make sure the path is relative to the root audio directory.
-        if not dataset_dir.is_relative_to(audio_dir):
-            raise ValueError(
-                "The audio directory must be relative to the root audio "
-                "directory."
-                f"\n\tRoot audio directory: {audio_dir}"
-                f"\n\tAudio directory: {dataset_dir}"
-            )
-
         # Validate the creation data.
         data = schemas.DatasetCreate(
             name=name,
             description=description,
-            audio_dir=dataset_dir,
+            storage=storage,
+        )
+
+        storage_obj = create_dataset_storage(
+            data.storage.storage_type,
+            data.storage.config,
         )
 
         obj = await self.create_from_data(
             session,
-            data.model_copy(
-                update=dict(audio_dir=data.audio_dir.relative_to(audio_dir))
-            ),
+            name=data.name,
+            description=data.description,
+            audio_dir=Path(),
             **kwargs,
         )
-
-        file_list = files.get_audio_files_in_folder(
-            dataset_dir,
-            relative=False,
+        await common.create_object(
+            session,
+            models.DatasetStorage,
+            dataset_id=obj.id,
+            storage_type=data.storage.storage_type,
+            config=storage_obj.config.model_dump(mode="json"),
         )
+        obj = self._schema.model_validate(
+            await common.get_object(
+                session, models.Dataset, models.Dataset.id == obj.id
+            )
+        )
+
+        file_list = storage_obj.list_audio_files()
 
         recording_list = await recordings.create_many(
             session,
             [dict(path=file) for file in file_list],
-            audio_dir=audio_dir,
+            audio_dir=storage_obj.resolve_path(Path()),
         )
 
         if recording_list is None:
@@ -746,7 +742,7 @@ class DatasetAPI(
         )
         await session.commit()
         await session.refresh(db_dataset)
-        return schemas.Dataset.model_validate(db_dataset)
+        return self._schema.model_validate(db_dataset)
 
     async def export_dataset(
         self,

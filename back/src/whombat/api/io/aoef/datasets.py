@@ -11,6 +11,7 @@ from whombat.api.io.aoef.features import get_feature_names
 from whombat.api.io.aoef.recordings import import_recordings
 from whombat.api.io.aoef.tags import import_tags
 from whombat.api.io.aoef.users import import_users
+from whombat.core.storages import LocalDatasetStorageConfig
 
 
 async def import_dataset(
@@ -79,6 +80,15 @@ async def import_dataset(
             description=dataset_object.description,
             audio_dir=dataset_dir.relative_to(audio_dir),
             uuid=dataset_object.uuid,
+        )
+        await common.create_object(
+            session,
+            models.DatasetStorage,
+            dataset_id=dataset.id,
+            storage_type="local",
+            config=LocalDatasetStorageConfig(base_path=dataset_dir).model_dump(
+                mode="json"
+            ),
         )
 
     path_mapping = {

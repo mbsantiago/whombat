@@ -80,7 +80,7 @@ async def create_dataset(
         session,
         name=dataset.name,
         description=dataset.description,
-        dataset_dir=dataset.audio_dir,
+        storage=dataset.storage,
     )
     await session.commit()
     return created

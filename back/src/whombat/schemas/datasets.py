@@ -1,4 +1,4 @@
-"""Schemas for handling Datasets."""
+"""Schemas for handling datasets."""
 
 from enum import Enum
 from pathlib import Path
@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, DirectoryPath, Field
 
+from whombat.core.storages import LocalDatasetStorageConfig
 from whombat.schemas.base import BaseSchema
 from whombat.schemas.recordings import Recording
 
@@ -13,23 +14,57 @@ __all__ = [
     "Dataset",
     "DatasetRecording",
     "DatasetCreate",
+    "DatasetStorage",
+    "DatasetStorageConfig",
+    "DatasetStorageConfigCreate",
+    "DatasetStorageCreate",
     "DatasetUpdate",
     "DatasetRecordingCreate",
     "FileState",
 ]
 
 
+class DatasetStorageCreate(BaseModel):
+    """Schema for dataset storage objects created by the user."""
+
+    storage_type: str = Field(default="local", min_length=1)
+    """The storage backend type."""
+
+    config: "DatasetStorageConfigCreate"
+    """The storage backend configuration."""
+
+
+class DatasetStorage(BaseModel):
+    """Schema for dataset storage objects returned to the user."""
+
+    storage_type: str
+    """The storage backend type."""
+
+    config: "DatasetStorageConfig"
+    """The storage backend configuration."""
+
+
+class LocalDatasetStorageConfigCreate(BaseModel):
+    """Configuration used when creating a local dataset storage."""
+
+    base_path: DirectoryPath
+
+
+DatasetStorageConfigCreate = LocalDatasetStorageConfigCreate
+DatasetStorageConfig = LocalDatasetStorageConfig
+
+
 class DatasetCreate(BaseModel):
     """Schema for Dataset objects created by the user."""
-
-    audio_dir: DirectoryPath
-    """The path to the directory containing the audio files."""
 
     name: str = Field(..., min_length=1)
     """The name of the dataset."""
 
     description: str | None = Field(None)
     """The description of the dataset."""
+
+    storage: DatasetStorageCreate
+    """The storage configuration for the dataset."""
 
 
 class Dataset(BaseSchema):
@@ -50,15 +85,15 @@ class Dataset(BaseSchema):
     description: str | None
     """The description of the dataset."""
 
+    storage: DatasetStorage | None = None
+    """The storage configuration of the dataset."""
+
     recording_count: int = 0
     """The number of recordings in the dataset."""
 
 
 class DatasetUpdate(BaseModel):
     """Schema for Dataset objects updated by the user."""
-
-    audio_dir: DirectoryPath | None = None
-    """The path to the directory containing the audio files."""
 
     name: str | None = Field(default=None, min_length=1)
     """The name of the dataset."""
