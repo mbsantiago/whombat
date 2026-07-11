@@ -3,7 +3,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import pool
-from sqlalchemy.engine import URL, Connection, engine_from_config
+from sqlalchemy.engine import URL, Connection, Engine, engine_from_config
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from whombat import models
@@ -18,7 +18,7 @@ config = context.config
 # This line sets up loggers basically.
 if config.config_file_name is not None:
     try:
-        fileConfig(config.config_file_name)
+        fileConfig(config.config_file_name, disable_existing_loggers=False)
     except KeyError:
         # Ignore KeyError as it is raised when the config file does not contain
         pass
@@ -87,6 +87,16 @@ def do_run_migrations(connection: Connection) -> None:
 
 def run_migrations() -> None:
     """Run migrations synchronously."""
+    connectable = config.attributes.get("connection", None)
+    if connectable is not None:
+        if not isinstance(connectable, Engine):
+            do_run_migrations(connectable)
+            return
+
+        with connectable.connect() as connection:
+            do_run_migrations(connection)
+            return
+
     configuration = get_configurations()
 
     connectable = engine_from_config(

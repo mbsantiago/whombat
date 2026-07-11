@@ -355,8 +355,9 @@ git commit -m "feat: add dataset storage model"
   - Alembic upgrade that creates `dataset_storage`
   - Backfill that copies `dataset.audio_dir` into `dataset_storage.config` as local filesystem config
   - Audit query that detects `recording` rows without `dataset_recording`
+  - Warning log and cleanup of orphan recordings during upgrade
 
-- [ ] **Step 1: Write a failing migration test for storage backfill**
+- [x] **Step 1: Write a failing migration test for storage backfill**
 
 ```python
 def test_upgrade_backfills_dataset_storage(alembic_runner, migrated_dataset_row):
@@ -369,18 +370,20 @@ def test_upgrade_backfills_dataset_storage(alembic_runner, migrated_dataset_row)
     ]
 ```
 
-- [ ] **Step 2: Write a failing migration test for orphan recording audit**
+- [x] **Step 2: Write a failing migration test for orphan recording audit**
 
 ```python
 import pytest
 
 
-def test_upgrade_fails_when_orphan_recording_exists(alembic_runner, orphan_recording_row):
-    with pytest.raises(RuntimeError, match="orphan recording"):
+def test_upgrade_deletes_orphan_recordings_and_logs_warning(alembic_runner, orphan_recording_row, alembic_engine, caplog):
+    with caplog.at_level("WARNING"):
         alembic_runner.migrate_up_one()
+
+    assert "Deleting orphan recording" in caplog.text
 ```
 
-- [ ] **Step 3: Run the migration tests to verify they fail**
+- [x] **Step 3: Run the migration tests to verify they fail**
 
 Run: `pytest back/tests/test_database/test_migrations.py -k "dataset_storage or orphan_recording" -v`
 Expected: FAIL because the migration does not exist.
@@ -404,15 +407,24 @@ def upgrade() -> None:
     )
 
     bind = op.get_bind()
-    orphan_count = bind.execute(sa.text(
-        "SELECT COUNT(*) FROM recording r LEFT JOIN dataset_recording dr ON dr.recording_id = r.id WHERE dr.recording_id IS NULL"
-    )).scalar_one()
+    orphan_rows = bind.execute(sa.text(
+        "SELECT r.id, r.uuid, r.hash, r.path FROM recording r LEFT JOIN dataset_recording dr ON dr.recording_id = r.id WHERE dr.recording_id IS NULL"
+    )).fetchall()
 
-    if orphan_count:
-        raise RuntimeError("Cannot migrate: orphan recording rows detected")
+    if orphan_rows:
+        logger.warning("Deleting %s orphan recording rows during dataset storage backfill migration.", len(orphan_rows))
+        for orphan_id, orphan_uuid, orphan_hash, orphan_path in orphan_rows:
+            logger.warning(
+                "Deleting orphan recording during dataset storage backfill migration: id=%s uuid=%s hash=%s path=%s",
+                orphan_id,
+                orphan_uuid,
+                orphan_hash,
+                orphan_path,
+            )
+        bind.execute(sa.text("DELETE FROM recording WHERE id IN (SELECT r.id FROM recording AS r LEFT JOIN dataset_recording AS dr ON dr.recording_id = r.id WHERE dr.recording_id IS NULL)"))
 ```
 
-- [ ] **Step 5: Run the migration tests to verify they pass**
+- [x] **Step 5: Run the migration tests to verify they pass**
 
 Run: `pytest back/tests/test_database/test_migrations.py -k "dataset_storage or orphan_recording" -v`
 Expected: PASS.
