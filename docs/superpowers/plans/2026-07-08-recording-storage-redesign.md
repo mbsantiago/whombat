@@ -429,7 +429,7 @@ def upgrade() -> None:
 Run: `pytest back/tests/test_database/test_migrations.py -k "dataset_storage or orphan_recording" -v`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add back/src/whombat/migrations/versions back/tests/test_database/test_migrations.py
