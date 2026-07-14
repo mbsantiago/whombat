@@ -4,7 +4,7 @@ from enum import Enum
 from pathlib import Path
 from uuid import UUID
 
-from pydantic import BaseModel, DirectoryPath, Field
+from pydantic import BaseModel, ConfigDict, DirectoryPath, Field
 
 from whombat.core.storages import LocalDatasetStorageConfig
 from whombat.schemas.base import BaseSchema
@@ -36,6 +36,8 @@ class DatasetStorageCreate(BaseModel):
 
 class DatasetStorage(BaseModel):
     """Schema for dataset storage objects returned to the user."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     storage_type: str
     """The storage backend type."""

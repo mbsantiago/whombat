@@ -439,117 +439,85 @@ git commit -m "feat: backfill dataset storage migration"
 ## Task 4: Implement Deterministic Dataset Recording Resolution Service
 
 **Files:**
-- Create: `back/src/whombat/api/recording_resolution.py`
+- Modify: `back/src/whombat/api/recordings.py`
 - Create: `back/tests/test_api/test_recording_resolution.py`
 
 **Interfaces:**
 - Consumes:
   - `resolve_path(self, locator: Path) -> Path` on `LocalFilesystemStorage`
 - Produces:
-  - `resolve_dataset_recording(recording_uuid: UUID, dataset_uuid: UUID | None = None, preferred_dataset_uuid: UUID | None = None, session: Session) -> models.DatasetRecording`
-  - `open_dataset_recording(dataset_recording: models.DatasetRecording) -> Path`
-  - `AmbiguousDatasetRecordingError`
+  - `RecordingAPI.resolve_dataset_recording(session: AsyncSession, recording_uuid: UUID, dataset_uuid: UUID | None = None) -> models.DatasetRecording`
+  - `RecordingAPI.resolve_recording_storage(session: AsyncSession, recording_uuid: UUID, dataset_uuid: UUID | None = None) -> tuple[models.DatasetRecording, DatasetStorage]`
 
-- [ ] **Step 1: Write a failing explicit-dataset resolution test**
+- [x] **Step 1: Write a failing explicit-dataset resolution test**
 
 ```python
 def test_resolve_dataset_recording_prefers_explicit_dataset(session, recording, dataset_a, dataset_b):
-    resolved = resolve_dataset_recording(
-        recording_uuid=recording.uuid,
+    resolved = await api.recordings.resolve_dataset_recording(
+        session,
+        recording.uuid,
         dataset_uuid=dataset_b.uuid,
-        preferred_dataset_uuid=dataset_a.uuid,
-        session=session,
     )
 
     assert resolved.dataset_id == dataset_b.id
 ```
 
-- [ ] **Step 2: Write a failing fallback-resolution test**
+- [x] **Step 2: Write a failing deterministic fallback selection test**
 
 ```python
-def test_resolve_dataset_recording_uses_preferred_dataset_then_deterministic_fallback(session, recording):
-    resolved = resolve_dataset_recording(
-        recording_uuid=recording.uuid,
-        preferred_dataset_uuid=None,
-        dataset_uuid=None,
-        session=session,
+async def test_resolve_dataset_recording_uses_deterministic_fallback(session, recording, dataset_a, dataset_b):
+    resolved = await api.recordings.resolve_dataset_recording(
+        session,
+        recording.uuid,
     )
 
-    assert resolved.recording_id == recording.id
+    assert resolved.dataset_id == expected_dataset.id
 ```
 
-- [ ] **Step 3: Write a failing ambiguity test**
+- [x] **Step 3: Write a failing storage-resolution test**
 
 ```python
-import pytest
+async def test_resolve_recording_storage_returns_binding_and_storage(session, recording, dataset_a, dataset_b):
+    binding, storage = await api.recordings.resolve_recording_storage(
+        session,
+        recording.uuid,
+    )
 
-
-def test_resolve_dataset_recording_raises_on_unbreakable_ambiguity(session, recording):
-    with pytest.raises(AmbiguousDatasetRecordingError):
-        resolve_dataset_recording(recording_uuid=recording.uuid, session=session)
+    assert binding.recording_id == recording.id
+    assert storage.resolve_path(binding.path).is_file()
 ```
 
-- [ ] **Step 4: Run the resolution tests to verify they fail**
+- [x] **Step 4: Run the resolution tests to verify they fail**
 
 Run: `pytest back/tests/test_api/test_recording_resolution.py -v`
 Expected: FAIL because the module and functions do not exist.
 
-- [ ] **Step 5: Implement the resolution service**
+- [x] **Step 5: Implement the resolution service**
 
 ```python
-class AmbiguousDatasetRecordingError(RuntimeError):
-    pass
+async def resolve_dataset_recording(self, session, recording_uuid, dataset_uuid=None):
+    ...
 
 
-def resolve_dataset_recording(recording_uuid, dataset_uuid=None, preferred_dataset_uuid=None, session=None):
-    stmt = select(models.DatasetRecording).join(models.Recording).join(models.Dataset)
-    stmt = stmt.where(models.Recording.uuid == recording_uuid)
-
-    if dataset_uuid is not None:
-        result = session.scalar(stmt.where(models.Dataset.uuid == dataset_uuid))
-        if result is None:
-            raise LookupError("Dataset-scoped recording binding not found")
-        return result
-
-    candidates = list(session.scalars(stmt))
-    if preferred_dataset_uuid is not None:
-        for candidate in candidates:
-            if candidate.dataset.uuid == preferred_dataset_uuid:
-                return candidate
-
-    if len(candidates) == 1:
-        return candidates[0]
-
-    candidates = sorted(candidates, key=lambda candidate: str(candidate.dataset.uuid))
-    if not candidates:
-        raise LookupError("No dataset recording binding found")
-
-    if len({candidate.dataset.uuid for candidate in candidates}) != len(candidates):
-        raise AmbiguousDatasetRecordingError("Could not deterministically resolve dataset binding")
-
-    return candidates[0]
+async def resolve_recording_storage(self, session, recording_uuid, dataset_uuid=None):
+    binding = await self.resolve_dataset_recording(
+        session,
+        recording_uuid,
+        dataset_uuid=dataset_uuid,
+    )
+    storage = self.get_storage_for_dataset_recording(binding)
+    return binding, storage
 ```
 
-```python
-def open_dataset_recording(dataset_recording: models.DatasetRecording) -> Path:
-    storage = dataset_recording.dataset.storage
-    if storage is None:
-        raise LookupError("Dataset storage is not configured")
-
-    parsed_config = storage.parsed_config
-    storage_impl = create_dataset_storage(storage.storage_type, parsed_config)
-    return storage_impl.resolve_path(dataset_recording.path)
-```
-
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 Run: `pytest back/tests/test_api/test_recording_resolution.py -v`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
-git add back/src/whombat/api/recording_resolution.py back/tests/test_api/test_recording_resolution.py
+git add back/src/whombat/api/recordings.py back/tests/test_api/test_recording_resolution.py
 git commit -m "feat: add dataset recording resolver"
 ```
 

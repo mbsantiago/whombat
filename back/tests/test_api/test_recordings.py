@@ -12,6 +12,30 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.api.recordings import (
+    select_dataset_recording_from_available_storages,
+)
+from whombat.core.storages import LocalFilesystemStorage
+
+
+async def _create_dataset(
+    session: AsyncSession,
+    name: str,
+    dataset_dir: Path,
+) -> schemas.Dataset:
+    dataset = await api.datasets.create(
+        session,
+        name=name,
+        description=name,
+        storage=schemas.DatasetStorageCreate(
+            storage_type="local",
+            config=schemas.LocalDatasetStorageConfigCreate(
+                base_path=dataset_dir
+            ),
+        ),
+    )
+    await session.commit()
+    return await api.datasets.get(session, dataset.uuid)
 
 
 async def test_create_recording(
@@ -1049,3 +1073,164 @@ async def test_create_recordings_with_time_expansion(
     assert recording_list[0].time_expansion == 5
     assert recording_list[0].duration == 1 / 5
     assert recording_list[0].samplerate == 8000 * 5
+
+
+class TestResolveDatasetRecording:
+    async def test_prefers_explicit_dataset(
+        self,
+        session: AsyncSession,
+        audio_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        dataset_a_dir = audio_dir / "dataset-a"
+        dataset_b_dir = audio_dir / "dataset-b"
+        dataset_a_dir.mkdir(parents=True, exist_ok=True)
+        dataset_b_dir.mkdir(parents=True, exist_ok=True)
+
+        source = random_wav_factory(path=dataset_a_dir / "recording.wav")
+
+        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
+        recordings, _ = await api.datasets.get_recordings(
+            session, dataset_a, limit=-1
+        )
+        recording = recordings[0]
+        shutil.copy(source, dataset_b_dir / "recording.wav")
+        await api.datasets.add_recording(session, dataset_b, recording)
+        await session.commit()
+
+        resolved = await api.recordings.resolve_dataset_recording(
+            session,
+            recording.uuid,
+            dataset_uuid=dataset_b.uuid,
+        )
+
+        assert resolved.dataset_id == dataset_b.id
+
+    async def test_uses_deterministic_fallback(
+        self,
+        session: AsyncSession,
+        audio_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        dataset_a_dir = audio_dir / "dataset-a"
+        dataset_b_dir = audio_dir / "dataset-b"
+        dataset_a_dir.mkdir(parents=True, exist_ok=True)
+        dataset_b_dir.mkdir(parents=True, exist_ok=True)
+
+        source = random_wav_factory(path=dataset_a_dir / "recording.wav")
+
+        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
+        recordings, _ = await api.datasets.get_recordings(
+            session, dataset_a, limit=-1
+        )
+        recording = recordings[0]
+        shutil.copy(source, dataset_b_dir / "recording.wav")
+        await api.datasets.add_recording(session, dataset_b, recording)
+        await session.commit()
+
+        resolved = await api.recordings.resolve_dataset_recording(
+            session,
+            recording.uuid,
+        )
+
+        expected = min(
+            [dataset_a, dataset_b], key=lambda dataset: str(dataset.uuid)
+        )
+        assert resolved.dataset_id == expected.id
+
+    async def test_fails_when_explicit_dataset_missing(
+        self,
+        session: AsyncSession,
+        audio_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        dataset_a_dir = audio_dir / "dataset-a"
+        dataset_b_dir = audio_dir / "dataset-b"
+        dataset_a_dir.mkdir(parents=True, exist_ok=True)
+        dataset_b_dir.mkdir(parents=True, exist_ok=True)
+
+        random_wav_factory(path=dataset_a_dir / "recording.wav")
+
+        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
+        recordings, _ = await api.datasets.get_recordings(
+            session, dataset_a, limit=-1
+        )
+        recording = recordings[0]
+
+        with pytest.raises(exceptions.NotFoundError):
+            await api.recordings.resolve_dataset_recording(
+                session,
+                recording.uuid,
+                dataset_uuid=dataset_b.uuid,
+            )
+
+
+class TestSelectDatasetRecordingFromAvailableStorages:
+    async def test_prefers_local_storage(
+        self,
+        session: AsyncSession,
+        audio_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        dataset_a_dir = audio_dir / "dataset-a"
+        dataset_b_dir = audio_dir / "dataset-b"
+        dataset_a_dir.mkdir(parents=True, exist_ok=True)
+        dataset_b_dir.mkdir(parents=True, exist_ok=True)
+
+        source = random_wav_factory(path=dataset_a_dir / "recording.wav")
+
+        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
+        recordings, _ = await api.datasets.get_recordings(
+            session, dataset_a, limit=-1
+        )
+        recording = recordings[0]
+        shutil.copy(source, dataset_b_dir / "recording.wav")
+        await api.datasets.add_recording(session, dataset_b, recording)
+        await session.commit()
+
+        binding_a = await api.recordings.resolve_dataset_recording(
+            session, recording.uuid, dataset_uuid=dataset_a.uuid
+        )
+        binding_b = await api.recordings.resolve_dataset_recording(
+            session, recording.uuid, dataset_uuid=dataset_b.uuid
+        )
+
+        resolved = select_dataset_recording_from_available_storages(
+            [binding_b, binding_a]
+        )
+
+        assert resolved.dataset_id == dataset_b.id
+
+
+class TestResolveRecordingStorage:
+    async def test_returns_binding_and_storage(
+        self,
+        session: AsyncSession,
+        audio_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        dataset_dir = audio_dir / "dataset-a"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+        random_wav_factory(path=dataset_dir / "recording.wav")
+
+        dataset = await _create_dataset(session, "dataset-a", dataset_dir)
+        recordings, _ = await api.datasets.get_recordings(
+            session, dataset, limit=-1
+        )
+        recording = recordings[0]
+
+        binding, storage = await api.recordings.resolve_recording_storage(
+            session,
+            recording.uuid,
+            dataset_uuid=dataset.uuid,
+        )
+
+        assert binding.recording_id == recording.id
+        assert isinstance(storage, LocalFilesystemStorage)
+        assert (
+            storage.resolve_path(binding.path) == dataset_dir / "recording.wav"
+        )

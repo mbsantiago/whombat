@@ -20,7 +20,7 @@ from whombat.api.recordings import recordings
 from whombat.core import files
 from whombat.core.storages import (
     LocalDatasetStorageConfig,
-    create_dataset_storage,
+    instantiate_dataset_storage,
 )
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
@@ -43,6 +43,18 @@ class DatasetAPI(
 ):
     _model = models.Dataset
     _schema = schemas.Dataset
+
+    @staticmethod
+    def _instantiate_storage_from_dataset(
+        dataset: schemas.Dataset,
+    ):
+        if dataset.storage is None:
+            raise LookupError("Dataset storage is not configured")
+
+        return instantiate_dataset_storage(
+            dataset.storage.storage_type,
+            dataset.storage.config,
+        )
 
     async def update(
         self,
@@ -259,7 +271,9 @@ class DatasetAPI(
         ValueError
             If the recording is not part of the dataset audio directory.
         """
-        if not recording.path.is_relative_to(obj.audio_dir):
+        storage = self._instantiate_storage_from_dataset(obj)
+
+        if not storage.resolve_path(recording.path).is_file():
             raise ValueError(
                 "The recording is not part of the dataset audio directory."
             )
@@ -300,8 +314,9 @@ class DatasetAPI(
             The recordings to add to the dataset.
         """
         data = []
+        storage = self._instantiate_storage_from_dataset(obj)
         for recording in recordings:
-            if not recording.path.is_relative_to(obj.audio_dir):
+            if not storage.resolve_path(recording.path).is_file():
                 warnings.warn(
                     "The recording is not part of the dataset audio "
                     f"directory. \ndataset = {obj}\nrecording = {recording}",
@@ -491,8 +506,9 @@ class DatasetAPI(
         dataset : schemas.Dataset
             The dataset.
         """
-        obj = await self.create_from_data(
+        db_obj = await common.create_object(
             session,
+            models.Dataset,
             audio_dir=dataset_audio_dir,
             name=data.name,
             description=data.description,
@@ -502,17 +518,14 @@ class DatasetAPI(
         await common.create_object(
             session,
             models.DatasetStorage,
-            dataset_id=obj.id,
+            dataset_id=db_obj.id,
             storage_type="local",
             config=LocalDatasetStorageConfig(
                 base_path=dataset_audio_dir
             ).model_dump(mode="json"),
         )
-        obj = self._schema.model_validate(
-            await common.get_object(
-                session, models.Dataset, models.Dataset.id == obj.id
-            )
-        )
+        await session.refresh(db_obj, ["storage"])
+        obj = self._schema.model_validate(db_obj)
 
         for rec in data.recordings:
             recording = await recordings.from_soundevent(
@@ -611,13 +624,14 @@ class DatasetAPI(
             storage=storage,
         )
 
-        storage_obj = create_dataset_storage(
+        storage_obj = instantiate_dataset_storage(
             data.storage.storage_type,
             data.storage.config,
         )
 
-        obj = await self.create_from_data(
+        db_obj = await common.create_object(
             session,
+            models.Dataset,
             name=data.name,
             description=data.description,
             audio_dir=Path(),
@@ -626,15 +640,12 @@ class DatasetAPI(
         await common.create_object(
             session,
             models.DatasetStorage,
-            dataset_id=obj.id,
+            dataset_id=db_obj.id,
             storage_type=data.storage.storage_type,
-            config=storage_obj.config.model_dump(mode="json"),
+            config=data.storage.config.model_dump(mode="json"),
         )
-        obj = self._schema.model_validate(
-            await common.get_object(
-                session, models.Dataset, models.Dataset.id == obj.id
-            )
-        )
+        await session.refresh(db_obj, ["storage"])
+        obj = self._schema.model_validate(db_obj)
 
         file_list = storage_obj.list_audio_files()
 

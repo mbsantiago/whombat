@@ -330,11 +330,15 @@ async def dataset(
         session,
         name="test_dataset",
         description="test_description",
-        dataset_dir=dataset_dir,
-        audio_dir=audio_dir,
+        storage=schemas.DatasetStorageCreate(
+            storage_type="local",
+            config=schemas.LocalDatasetStorageConfigCreate(
+                base_path=dataset_dir
+            ),
+        ),
     )
     await session.commit()
-    return dataset
+    return await api.datasets.get(session, dataset.uuid)
 
 
 @pytest.fixture
@@ -345,10 +349,12 @@ async def dataset_recording(
     dataset_dir: Path,
     random_wav_factory: Callable[..., Path],
 ):
+    assert dataset.storage is not None
+    dataset_audio_dir = Path(dataset.storage.config.base_path)
     recording = await api.recordings.create(
         session,
         path=random_wav_factory(path=dataset_dir / "test_audio.wav"),
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
     await api.datasets.add_recording(session, dataset, recording)
     await session.commit()

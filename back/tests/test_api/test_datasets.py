@@ -11,6 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import api, exceptions, models, schemas
 
 
+def local_storage(base_path: Path) -> schemas.DatasetStorageCreate:
+    return schemas.DatasetStorageCreate(
+        storage_type="local",
+        config=schemas.LocalDatasetStorageConfigCreate(base_path=base_path),
+    )
+
+
+def dataset_base_path(dataset: schemas.Dataset) -> Path:
+    assert dataset.storage is not None
+    return Path(dataset.storage.config.base_path)
+
+
 async def test_created_dataset_is_stored_in_the_database(
     session: AsyncSession,
     dataset: schemas.Dataset,
@@ -36,15 +48,14 @@ async def test_dataset_is_stored_with_relative_audio_dir(
         session,
         name="test_dataset",
         description="This is a test dataset.",
-        dataset_dir=dataset_audio_dir,
-        audio_dir=audio_dir,
+        storage=local_storage(dataset_audio_dir),
     )
     # Make sure the audio dir is stored as a relative path
     stmt = select(models.Dataset).where(models.Dataset.id == dataset.id)
     result = await session.execute(stmt)
     retrieved_dataset = result.unique().scalar_one_or_none()
     assert retrieved_dataset is not None
-    assert retrieved_dataset.audio_dir == Path("dataset_audio_dir")
+    assert retrieved_dataset.audio_dir == Path()
 
 
 async def test_create_empty_dataset(session: AsyncSession, audio_dir: Path):
@@ -55,8 +66,7 @@ async def test_create_empty_dataset(session: AsyncSession, audio_dir: Path):
         session,
         name="test_dataset",
         description="This is a test dataset.",
-        dataset_dir=dataset_audio_dir,
-        audio_dir=audio_dir,
+        storage=local_storage(dataset_audio_dir),
     )
     assert isinstance(dataset, schemas.Dataset)
     assert dataset.name == "test_dataset"
@@ -76,16 +86,14 @@ async def test_create_dataset_fails_if_name_is_not_unique(
         session,
         name="test_dataset",
         description="This is a test dataset.",
-        dataset_dir=audio_dir1,
-        audio_dir=audio_dir,
+        storage=local_storage(audio_dir1),
     )
     with pytest.raises(exceptions.DuplicateObjectError):
         await api.datasets.create(
             session,
             name="test_dataset",
             description="This is a test dataset.",
-            dataset_dir=audio_dir2,
-            audio_dir=audio_dir,
+            storage=local_storage(audio_dir2),
         )
 
 
@@ -142,12 +150,10 @@ async def test_get_dataset_by_audio_dir_fails_when_audio_dir_does_not_exist(
     audio_dir: Path,
 ):
     """Test getting a dataset by audio_dir fails if does not exist."""
-    audio_dir = audio_dir / "nonexisting_audio_dir"
-    audio_dir.mkdir()
     with pytest.raises(exceptions.NotFoundError):
         await api.datasets.get_by_audio_dir(
             session,
-            audio_dir=audio_dir,
+            audio_dir=Path("nonexisting_audio_dir"),
         )
 
 
@@ -160,8 +166,7 @@ async def test_get_datasets(session: AsyncSession, audio_dir: Path):
         session,
         name="test_dataset_1",
         description="This is a test dataset.",
-        dataset_dir=audio_dir_1,
-        audio_dir=audio_dir,
+        storage=local_storage(audio_dir_1),
     )
     audio_dir_2 = audio_dir / "audio_2"
     audio_dir_2.mkdir()
@@ -169,8 +174,7 @@ async def test_get_datasets(session: AsyncSession, audio_dir: Path):
         session,
         name="test_dataset_2",
         description="This is a test dataset.",
-        dataset_dir=audio_dir_2,
-        audio_dir=audio_dir,
+        storage=local_storage(audio_dir_2),
     )
 
     # Act
@@ -179,8 +183,10 @@ async def test_get_datasets(session: AsyncSession, audio_dir: Path):
     # Assert
     assert isinstance(retrieved_datasets, list)
     assert len(retrieved_datasets) == 2
-    assert dataset1 in retrieved_datasets
-    assert dataset2 in retrieved_datasets
+    assert {dataset.id for dataset in retrieved_datasets} == {
+        dataset1.id,
+        dataset2.id,
+    }
 
     # Act (with limit)
     retrieved_datasets, _ = await api.datasets.get_many(session, limit=1)
@@ -227,22 +233,6 @@ async def test_update_dataset_description(
     assert updated_dataset.description == "This is an updated test dataset."
 
 
-async def test_update_dataset_audio_dir(
-    session: AsyncSession, audio_dir: Path, dataset: schemas.Dataset
-):
-    """Test updating a dataset's audio directory."""
-    audio_dir_2 = audio_dir / "audio_2"
-    audio_dir_2.mkdir()
-    updated_dataset = await api.datasets.update(
-        session,
-        dataset,
-        data=schemas.DatasetUpdate(audio_dir=audio_dir_2),
-        audio_dir=audio_dir,
-    )
-    assert isinstance(updated_dataset, schemas.Dataset)
-    assert updated_dataset.audio_dir == Path("audio_2")
-
-
 async def test_delete_dataset(session: AsyncSession, dataset: schemas.Dataset):
     """Test deleting a dataset."""
     await api.datasets.delete(session, dataset)
@@ -257,7 +247,7 @@ async def test_get_dataset_files(
 ):
     """Test getting a dataset's files."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
 
     audio_file_1 = dataset_audio_dir / "audio_file_1.wav"
     audio_file_1.touch()
@@ -268,7 +258,7 @@ async def test_get_dataset_files(
     retrieved_files = await api.datasets.get_state(
         session,
         dataset,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # Assert
@@ -288,12 +278,12 @@ async def test_get_dataset_files_with_existing_files(
     audio_dir: Path,
 ):
     """Test getting a dataset's files when some files already exist."""
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path = random_wav_factory(dataset_audio_dir / "audio_file.wav")
     recording = await api.recordings.create(
         session,
         path=path,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     await api.datasets.add_recording(
@@ -305,7 +295,7 @@ async def test_get_dataset_files_with_existing_files(
     retrieved_files = await api.datasets.get_state(
         session,
         dataset,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     assert len(retrieved_files) == 1
@@ -320,13 +310,13 @@ async def test_get_dataset_files_with_missing_files(
 ):
     """Test getting a dataset's files when some files are missing."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path = random_wav_factory(dataset_audio_dir / "audio_file.wav")
 
     recording = await api.recordings.create(
         session,
         path=path,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # add the recording to the dataset
@@ -343,7 +333,7 @@ async def test_get_dataset_files_with_missing_files(
     retrieved_files = await api.datasets.get_state(
         session,
         dataset,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     assert isinstance(retrieved_files, list)
@@ -359,13 +349,13 @@ async def test_add_recording_to_dataset(
 ):
     """Test adding a recording to a dataset."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     audio_file = random_wav_factory(path=dataset_audio_dir / "audio_file.wav")
 
     recording = await api.recordings.create(
         session,
         path=audio_file,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # Act
@@ -390,7 +380,7 @@ async def test_get_dataset_recordings(
 ):
     """Test getting a dataset's recordings."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path_1 = random_wav_factory(
         path=dataset_audio_dir / "audio_file_1.wav",
         duration=1,
@@ -400,7 +390,7 @@ async def test_get_dataset_recordings(
     recording_1 = await api.recordings.create(
         session,
         path=path_1,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     path_2 = random_wav_factory(
@@ -412,7 +402,7 @@ async def test_get_dataset_recordings(
     recording_2 = await api.recordings.create(
         session,
         path=path_2,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     await api.datasets.add_recording(session, dataset, recording_1)
@@ -440,7 +430,7 @@ async def test_add_file_to_dataset(
 ):
     """Test adding a file to a dataset."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path = random_wav_factory(
         path=dataset_audio_dir / "audio_file.wav",
         duration=1,
@@ -453,13 +443,13 @@ async def test_add_file_to_dataset(
         session,
         dataset,
         path=path,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # Assert
     # Make sure the recording was created
     query = select(models.Recording).where(
-        models.Recording.path == str(path.relative_to(audio_dir)),
+        models.Recording.path == str(path.relative_to(dataset_audio_dir)),
     )
     result = await session.execute(query)
     assert result.scalars().first() is not None
@@ -468,7 +458,7 @@ async def test_add_file_to_dataset(
     recording_list, _ = await api.datasets.get_recordings(session, dataset)
 
     assert len(recording_list) == 1
-    assert recording_list[0].path == path.relative_to(audio_dir)
+    assert recording_list[0].path == path.relative_to(dataset_audio_dir)
 
 
 async def test_add_file_to_dataset_fails_if_file_not_in_audio_dir(
@@ -479,7 +469,7 @@ async def test_add_file_to_dataset_fails_if_file_not_in_audio_dir(
 ):
     """Test adding a file to a dataset fails if not in audio dir."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     other_dir = dataset_audio_dir.parent / "other_dir"
     other_dir.mkdir()
     path = random_wav_factory(
@@ -495,7 +485,7 @@ async def test_add_file_to_dataset_fails_if_file_not_in_audio_dir(
             session,
             dataset,
             path=path,
-            audio_dir=audio_dir,
+            audio_dir=dataset_audio_dir,
         )
 
 
@@ -507,7 +497,7 @@ async def test_add_file_to_dataset_with_existing_recording(
 ):
     """Test adding a file to a dataset that already exists in the dataset."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path = random_wav_factory(
         path=dataset_audio_dir / "audio_file.wav",
         duration=1,
@@ -515,21 +505,23 @@ async def test_add_file_to_dataset_with_existing_recording(
         channels=1,
     )
 
-    await api.recordings.create(session, path=path, audio_dir=audio_dir)
+    await api.recordings.create(
+        session, path=path, audio_dir=dataset_audio_dir
+    )
 
     # Act
     await api.datasets.add_file(
         session,
         dataset,
         path=path,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # Assert
     recording_list, _ = await api.datasets.get_recordings(session, dataset)
 
     assert len(recording_list) == 1
-    assert recording_list[0].path == path.relative_to(audio_dir)
+    assert recording_list[0].path == path.relative_to(dataset_audio_dir)
 
 
 async def test_add_recordings_to_dataset(
@@ -540,7 +532,7 @@ async def test_add_recordings_to_dataset(
 ):
     """Test adding multiple recordings to a dataset."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path_1 = random_wav_factory(
         path=dataset_audio_dir / "audio_file_1.wav",
         duration=1,
@@ -550,7 +542,7 @@ async def test_add_recordings_to_dataset(
     recording_1 = await api.recordings.create(
         session,
         path=path_1,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     path_2 = random_wav_factory(
@@ -562,7 +554,7 @@ async def test_add_recordings_to_dataset(
     recording_2 = await api.recordings.create(
         session,
         path=path_2,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # Act
@@ -586,7 +578,7 @@ async def test_add_recordings_to_dataset_ignores_files_not_in_audio_dir(
 ):
     """Test adding recordings to a dataset ignores files not in audio dir."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     other_dir = dataset_audio_dir.parent / "other_dir"
     other_dir.mkdir()
 
@@ -594,14 +586,14 @@ async def test_add_recordings_to_dataset_ignores_files_not_in_audio_dir(
     recording_1 = await api.recordings.create(
         session,
         path=path_1,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     path_2 = random_wav_factory(path=other_dir / "audio_file_2.wav")
     recording_2 = await api.recordings.create(
         session,
         path=path_2,
-        audio_dir=audio_dir,
+        audio_dir=other_dir,
     )
 
     # Act
@@ -624,7 +616,7 @@ async def test_add_recordings_to_dataset_ignores_duplicate_recordings(
 ):
     """Test adding recordings to a dataset ignores duplicate recordings."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path_1 = random_wav_factory(
         path=dataset_audio_dir / "audio_file_1.wav",
         duration=1,
@@ -634,7 +626,7 @@ async def test_add_recordings_to_dataset_ignores_duplicate_recordings(
     recording_1 = await api.recordings.create(
         session,
         path=path_1,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     path_2 = random_wav_factory(
@@ -646,7 +638,7 @@ async def test_add_recordings_to_dataset_ignores_duplicate_recordings(
     recording_2 = await api.recordings.create(
         session,
         path=path_2,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     # Act
@@ -670,7 +662,7 @@ async def test_add_recordings_to_dataset_ignores_recordings_already_in_dataset(
 ):
     """Test adding multiple recordings ignores already in dataset."""
     # Arrange
-    dataset_audio_dir = audio_dir / dataset.audio_dir
+    dataset_audio_dir = dataset_base_path(dataset)
     path_1 = random_wav_factory(
         path=dataset_audio_dir / "audio_file_1.wav",
         duration=1,
@@ -680,7 +672,7 @@ async def test_add_recordings_to_dataset_ignores_recordings_already_in_dataset(
     recording_1 = await api.recordings.create(
         session,
         path=path_1,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     path_2 = random_wav_factory(
@@ -692,7 +684,7 @@ async def test_add_recordings_to_dataset_ignores_recordings_already_in_dataset(
     recording_2 = await api.recordings.create(
         session,
         path=path_2,
-        audio_dir=audio_dir,
+        audio_dir=dataset_audio_dir,
     )
 
     await api.datasets.add_recording(
@@ -742,21 +734,20 @@ async def test_create_dataset_registers_all_recordings(
         session,
         name="test_dataset",
         description="This is a test dataset.",
-        dataset_dir=dataset_audio_dir,
-        audio_dir=audio_dir,
+        storage=local_storage(dataset_audio_dir),
     )
 
     # Assert
     assert isinstance(dataset, schemas.Dataset)
-    assert dataset.audio_dir == Path("audio")
+    assert dataset.audio_dir == Path()
     assert dataset.name == "test_dataset"
     assert dataset.description == "This is a test dataset."
 
     dataset_recordings, _ = await api.datasets.get_recordings(session, dataset)
     assert len(dataset_recordings) == 2
     assert {rec.path for rec in dataset_recordings} == {
-        audio_file_1.relative_to(audio_dir),
-        audio_file_2.relative_to(audio_dir),
+        audio_file_1.relative_to(dataset_audio_dir),
+        audio_file_2.relative_to(dataset_audio_dir),
     }
 
     all_recordings, _ = await api.recordings.get_many(session)
@@ -814,8 +805,7 @@ async def test_recordings_belonging_to_multiple_datastes_are_not_deleted(
         session,
         name="other_dataset",
         description="other dataset",
-        dataset_dir=dataset_dir,
-        audio_dir=audio_dir,
+        storage=local_storage(dataset_dir),
     )
 
     await api.datasets.add_recording(session, dataset2, dataset_recording)

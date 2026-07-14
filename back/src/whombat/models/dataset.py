@@ -97,6 +97,7 @@ class Dataset(Base):
         "DatasetStorage",
         init=False,
         repr=False,
+        lazy="joined",
         back_populates="dataset",
         cascade="all, delete-orphan",
         uselist=False,

@@ -12,8 +12,9 @@ import cachetools
 import soundfile as sf
 from soundevent import data
 from soundevent.audio import MediaInfo, compute_md5_checksum, get_media_info
-from sqlalchemy import and_
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from whombat import exceptions, models, schemas
 from whombat.api import common
@@ -24,6 +25,7 @@ from whombat.api.tags import tags
 from whombat.api.users import users
 from whombat.core import files
 from whombat.core.common import remove_duplicates
+from whombat.core.storages import DatasetStorage, instantiate_dataset_storage
 from whombat.system import get_settings
 
 __all__ = [
@@ -130,6 +132,68 @@ class RecordingAPI(
             models.Recording.path == recording_path,
         )
         return schemas.Recording.model_validate(recording)
+
+    async def resolve_dataset_recording(
+        self,
+        session: AsyncSession,
+        recording_uuid: UUID,
+        dataset_uuid: UUID | None = None,
+    ) -> models.DatasetRecording:
+        """Resolve a recording to a dataset binding."""
+        stmt = (
+            select(models.DatasetRecording)
+            .join(models.DatasetRecording.recording)
+            .join(models.DatasetRecording.dataset)
+            .options(
+                selectinload(models.DatasetRecording.dataset).selectinload(
+                    models.Dataset.storage
+                )
+            )
+            .where(models.Recording.uuid == recording_uuid)
+        )
+
+        if dataset_uuid is not None:
+            stmt = stmt.where(models.Dataset.uuid == dataset_uuid)
+
+        result = await session.execute(stmt)
+        candidates = list(result.unique().scalars().all())
+
+        if not candidates:
+            raise exceptions.NotFoundError("No dataset recording found")
+
+        if len(candidates) == 1:
+            return candidates[0]
+
+        ordered_candidates = sorted(
+            candidates,
+            key=lambda candidate: str(candidate.dataset.uuid),
+        )
+        return select_dataset_recording_from_available_storages(
+            ordered_candidates
+        )
+
+    async def resolve_recording_storage(
+        self,
+        session: AsyncSession,
+        recording_uuid: UUID,
+        dataset_uuid: UUID | None = None,
+    ) -> tuple[models.DatasetRecording, DatasetStorage]:
+        """Resolve a recording binding together with its instantiated storage."""
+        dataset_recording = await self.resolve_dataset_recording(
+            session,
+            recording_uuid,
+            dataset_uuid=dataset_uuid,
+        )
+
+        storage_model = dataset_recording.dataset.storage
+        if storage_model is None:
+            raise LookupError("Dataset storage is not configured")
+
+        storage = instantiate_dataset_storage(
+            storage_model.storage_type,
+            storage_model.parsed_config,
+        )
+        return dataset_recording, storage
 
     async def create(
         self,
@@ -985,6 +1049,21 @@ def _assemble_recording_data(
             path=data.path.relative_to(audio_dir),
         ),
     }
+
+
+def select_dataset_recording_from_available_storages(
+    candidates: Sequence[models.DatasetRecording],
+) -> models.DatasetRecording:
+    """Select a dataset recording from the available storage bindings."""
+    if len(candidates) == 1:
+        return candidates[0]
+
+    for candidate in candidates:
+        storage = candidate.dataset.storage
+        if storage is not None and storage.storage_type == "local":
+            return candidate
+
+    return candidates[0]
 
 
 recordings = RecordingAPI()
