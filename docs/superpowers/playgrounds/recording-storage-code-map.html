@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Whombat Recording Storage Redesign Map</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080b10;
+      --panel: #101722;
+      --panel-2: #121c2a;
+      --text: #e6edf7;
+      --muted: #94a3b8;
+      --line: #243044;
+      --blue: #60a5fa;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #fb7185;
+      --purple: #c084fc;
+      --cyan: #22d3ee;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at top left, rgba(96, 165, 250, 0.18), transparent 32rem),
+        radial-gradient(circle at 80% 10%, rgba(52, 211, 153, 0.12), transparent 28rem),
+        var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 14px;
+      min-height: 100vh;
+      padding: 14px;
+    }
+
+    aside, main, .prompt-box {
+      background: linear-gradient(180deg, rgba(18, 28, 42, 0.96), rgba(11, 18, 28, 0.96));
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 18px;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.32);
+    }
+
+    aside {
+      padding: 18px;
+      overflow: auto;
+      max-height: calc(100vh - 28px);
+    }
+
+    main {
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    h1 {
+      font-size: 20px;
+      line-height: 1.1;
+      margin: 0 0 6px;
+      letter-spacing: -0.03em;
+    }
+
+    h2 {
+      color: #cbd5e1;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      margin: 20px 0 10px;
+      text-transform: uppercase;
+    }
+
+    p {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+      margin: 0 0 12px;
+    }
+
+    button, label, select, textarea {
+      font: inherit;
+    }
+
+    .preset-grid {
+      display: grid;
+      gap: 8px;
+    }
+
+    button {
+      background: #172235;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      color: var(--text);
+      cursor: pointer;
+      padding: 9px 11px;
+      text-align: left;
+      transition: border-color 140ms, background 140ms, transform 140ms;
+    }
+
+    button:hover {
+      background: #1d2a40;
+      border-color: rgba(96, 165, 250, 0.55);
+      transform: translateY(-1px);
+    }
+
+    button.active {
+      border-color: rgba(52, 211, 153, 0.75);
+      box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.35);
+    }
+
+    .toggle-list {
+      display: grid;
+      gap: 9px;
+    }
+
+    .toggle {
+      align-items: center;
+      background: rgba(15, 23, 42, 0.62);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 12px;
+      color: #dbeafe;
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+    }
+
+    .toggle input { accent-color: var(--green); }
+
+    .swatch {
+      border-radius: 999px;
+      height: 10px;
+      width: 10px;
+    }
+
+    .zoom-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .notes {
+      display: grid;
+      gap: 8px;
+    }
+
+    .note {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+      padding: 10px;
+    }
+
+    .note strong {
+      display: block;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .note span {
+      color: var(--muted);
+      display: block;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .note button {
+      font-size: 11px;
+      margin-top: 8px;
+      padding: 5px 8px;
+    }
+
+    .canvas-wrap {
+      min-height: 0;
+      overflow: auto;
+      padding: 18px;
+    }
+
+    .toolbar {
+      align-items: center;
+      display: flex;
+      gap: 10px;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .badge {
+      background: rgba(96, 165, 250, 0.12);
+      border: 1px solid rgba(96, 165, 250, 0.32);
+      border-radius: 999px;
+      color: #bfdbfe;
+      font-size: 12px;
+      padding: 6px 10px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .legend span {
+      align-items: center;
+      color: var(--muted);
+      display: flex;
+      font-size: 12px;
+      gap: 6px;
+    }
+
+    svg {
+      background: rgba(8, 13, 21, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 18px;
+      min-width: 960px;
+    }
+
+    .node rect {
+      cursor: pointer;
+      filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.28));
+    }
+
+    .node text {
+      pointer-events: none;
+    }
+
+    .node-title {
+      fill: #f8fafc;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .node-subtitle {
+      fill: #b6c2d1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+    }
+
+    .node-status {
+      fill: #0f172a;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .lane-label {
+      fill: rgba(203, 213, 225, 0.56);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .conn-label {
+      fill: #dbeafe;
+      font-size: 10px;
+      paint-order: stroke;
+      stroke: #080b10;
+      stroke-width: 4px;
+    }
+
+    .prompt-box {
+      border-radius: 0;
+      border-width: 1px 0 0;
+      padding: 14px 18px 18px;
+    }
+
+    .prompt-head {
+      align-items: center;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .prompt-head h2 { margin: 0; }
+
+    pre {
+      background: #07101c;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 14px;
+      color: #d1fae5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      margin: 0;
+      max-height: 190px;
+      overflow: auto;
+      padding: 12px;
+      white-space: pre-wrap;
+    }
+
+    dialog {
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 18px;
+      color: var(--text);
+      max-width: 520px;
+      padding: 18px;
+      width: calc(100vw - 32px);
+    }
+
+    dialog::backdrop { background: rgba(0, 0, 0, 0.62); }
+
+    textarea {
+      background: #07101c;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      color: var(--text);
+      min-height: 130px;
+      padding: 10px;
+      resize: vertical;
+      width: 100%;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; }
+      aside { max-height: none; }
+      main { min-height: 760px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <h1>Recording Storage Redesign</h1>
+      <p>Interactive map of the current branch: what changed, what still uses legacy paths, and how the target storage abstraction should work.</p>
+
+      <h2>View Presets</h2>
+      <div class="preset-grid" id="presets"></div>
+
+      <h2>Layers</h2>
+      <div class="toggle-list" id="layers"></div>
+
+      <h2>Relationships</h2>
+      <div class="toggle-list" id="connections"></div>
+
+      <h2>Zoom</h2>
+      <div class="zoom-row">
+        <button id="zoomOut">−</button>
+        <button id="zoomReset">Reset</button>
+        <button id="zoomIn">+</button>
+      </div>
+
+      <h2>Component Comments</h2>
+      <p>Click a node in the diagram to add design notes or questions. They will be included in the prompt.</p>
+      <div class="notes" id="notes"></div>
+    </aside>
+
+    <main>
+      <section class="canvas-wrap">
+        <div class="toolbar">
+          <span class="badge" id="summaryBadge">Full system</span>
+          <div class="legend" id="legend"></div>
+        </div>
+        <svg id="diagram" viewBox="0 0 1260 820" role="img" aria-label="Whombat recording storage architecture diagram"></svg>
+      </section>
+
+      <section class="prompt-box">
+        <div class="prompt-head">
+          <h2>Prompt Output</h2>
+          <button id="copyPrompt">Copy Prompt</button>
+        </div>
+        <pre id="prompt"></pre>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="commentDialog">
+    <h1 id="commentTitle">Component note</h1>
+    <p id="commentSubtitle"></p>
+    <textarea id="commentText" placeholder="Add a design question, concern, or decision here..."></textarea>
+    <div class="modal-actions">
+      <button id="cancelComment">Cancel</button>
+      <button id="saveComment">Save Comment</button>
+    </div>
+  </dialog>
+
+  <script>
+    const DEFAULTS = {
+      preset: 'target',
+      zoom: 1,
+      layers: {
+        schema: true,
+        storage: true,
+        resolution: true,
+        routes: true,
+        workflows: true,
+        legacy: true,
+        future: true
+      },
+      connectionTypes: {
+        identity: true,
+        locator: true,
+        resolves: true,
+        legacy: true,
+        future: true,
+        gap: true
+      },
+      comments: []
+    };
+
+    const state = structuredClone(DEFAULTS);
+
+    const layerMeta = {
+      schema: { label: 'Database models', color: '#60a5fa' },
+      storage: { label: 'Storage abstraction', color: '#34d399' },
+      resolution: { label: 'Resolution service', color: '#c084fc' },
+      routes: { label: 'Byte-producing routes', color: '#fbbf24' },
+      workflows: { label: 'Workflow/export surfaces', color: '#22d3ee' },
+      legacy: { label: 'Legacy path dependencies', color: '#fb7185' },
+      future: { label: 'Deferred target work', color: '#94a3b8' }
+    };
+
+    const connectionMeta = {
+      identity: { label: 'Identity relationship', color: '#60a5fa', dash: '' },
+      locator: { label: 'Locator/config ownership', color: '#34d399', dash: '' },
+      resolves: { label: 'Runtime resolution', color: '#c084fc', dash: '7 4' },
+      legacy: { label: 'Legacy direct path use', color: '#fb7185', dash: '3 4' },
+      future: { label: 'Future extension', color: '#94a3b8', dash: '9 5' },
+      gap: { label: 'Known design gap', color: '#f97316', dash: '2 6' }
+    };
+
+    const presets = {
+      target: {
+        label: 'Target Architecture',
+        layers: ['schema', 'storage', 'resolution', 'routes', 'workflows', 'future'],
+        connectionTypes: ['identity', 'locator', 'resolves', 'future']
+      },
+      current: {
+        label: 'Implemented So Far',
+        layers: ['schema', 'storage', 'resolution', 'routes', 'legacy'],
+        connectionTypes: ['identity', 'locator', 'resolves', 'legacy']
+      },
+      byteFlow: {
+        label: 'Audio/Spectrogram Flow',
+        layers: ['schema', 'storage', 'resolution', 'routes', 'legacy'],
+        connectionTypes: ['locator', 'resolves', 'legacy']
+      },
+      migration: {
+        label: 'Migration & Backfill',
+        layers: ['schema', 'storage', 'legacy'],
+        connectionTypes: ['locator', 'legacy', 'gap']
+      },
+      gaps: {
+        label: 'Remaining Gaps',
+        layers: ['schema', 'storage', 'resolution', 'routes', 'workflows', 'legacy', 'future'],
+        connectionTypes: ['legacy', 'gap', 'future']
+      }
+    };
+
+    const nodes = [
+      { id: 'recording', label: 'Recording', subtitle: 'models/recording.py', status: 'transitional', layer: 'schema', x: 70, y: 95, w: 190, h: 76, body: 'Global audio identity and metadata. Still stores path today, but target removes it.' },
+      { id: 'dataset', label: 'Dataset', subtitle: 'models/dataset.py', status: 'transitional', layer: 'schema', x: 355, y: 95, w: 190, h: 76, body: 'Logical collection. Still has audio_dir as transitional state.' },
+      { id: 'datasetStorage', label: 'DatasetStorage', subtitle: 'models/dataset.py', status: 'implemented', layer: 'schema', x: 640, y: 95, w: 205, h: 76, body: 'One storage config per dataset: storage_type plus JSON config.' },
+      { id: 'datasetRecording', label: 'DatasetRecording', subtitle: 'models/dataset.py', status: 'implemented', layer: 'schema', x: 925, y: 95, w: 220, h: 76, body: 'Authoritative dataset-scoped locator. Unique on dataset_id plus recording_id.' },
+
+      { id: 'registry', label: 'Storage Registry', subtitle: 'core/storages/registry.py', status: 'implemented', layer: 'storage', x: 545, y: 250, w: 210, h: 76, body: 'Maps storage_type to a config model and concrete storage implementation.' },
+      { id: 'localStorage', label: 'LocalFilesystemStorage', subtitle: 'core/storages/filesystem.py', status: 'implemented', layer: 'storage', x: 805, y: 250, w: 225, h: 76, body: 'Current backend. Resolves a dataset locator by joining base_path and locator.' },
+      { id: 'futureStorage', label: 'S3 / Other Storage', subtitle: 'future backend', status: 'deferred', layer: 'future', x: 1060, y: 250, w: 165, h: 76, body: 'Deferred. The registry shape is intended to make this addable later.' },
+
+      { id: 'resolver', label: 'Recording Resolver', subtitle: 'api/recordings.py', status: 'implemented', layer: 'resolution', x: 430, y: 405, w: 235, h: 82, body: 'resolve_dataset_recording and resolve_recording_storage choose a binding and instantiate storage.' },
+      { id: 'fallback', label: 'Fallback Rule', subtitle: 'api/recordings.py', status: 'partial', layer: 'resolution', x: 720, y: 405, w: 210, h: 82, body: 'Explicit dataset wins. Without explicit context, current deterministic fallback sorts by dataset UUID and prefers local storage.' },
+      { id: 'provenance', label: 'Workflow Provenance', subtitle: 'planned membership fields', status: 'not started', layer: 'future', x: 985, y: 405, w: 210, h: 82, body: 'Spec calls for preferred dataset provenance on workflow membership records; not implemented yet.' },
+
+      { id: 'audioRoutes', label: 'Audio Routes', subtitle: 'routes/audio.py', status: 'in progress', layer: 'routes', x: 205, y: 570, w: 210, h: 82, body: 'New dataset-scoped download and stream routes resolve through DatasetRecording.' },
+      { id: 'spectrogramRoutes', label: 'Spectrogram Routes', subtitle: 'routes/spectrograms.py', status: 'in progress', layer: 'routes', x: 485, y: 570, w: 235, h: 82, body: 'New dataset-scoped spectrogram route passes resolved absolute path to compute_spectrogram.' },
+      { id: 'audioApi', label: 'load_audio / compute_spectrogram', subtitle: 'api/audio.py, api/spectrograms.py', status: 'in progress', layer: 'routes', x: 785, y: 570, w: 265, h: 82, body: 'Now accepts explicit absolute path, which lets routes bypass recording.path when they have dataset context.' },
+
+      { id: 'legacyPath', label: 'Recording.path', subtitle: 'legacy canonical path', status: 'still present', layer: 'legacy', x: 70, y: 250, w: 190, h: 76, body: 'Still on model, schema, filters, AOEF conversions, old routes, and get_by_path.' },
+      { id: 'legacyAudioDir', label: 'Dataset.audio_dir / settings.audio_dir', subtitle: 'legacy root path', status: 'still present', layer: 'legacy', x: 285, y: 250, w: 215, h: 76, body: 'Backfilled into DatasetStorage, but still threaded through several APIs and exports.' },
+
+      { id: 'workflowExports', label: 'Workflow Exports', subtitle: 'annotation/evaluation/model-run', status: 'not started', layer: 'workflows', x: 205, y: 715, w: 235, h: 76, body: 'Target is lean recording-identity-based exports with optional provenance, rather than full path payloads.' },
+      { id: 'filtersSchemas', label: 'Public Schemas & Filters', subtitle: 'schemas/recordings.py, filters/*', status: 'not started', layer: 'workflows', x: 500, y: 715, w: 235, h: 76, body: 'Recording.path remains exposed and selected. Planned cleanup removes path from public recording shape.' },
+      { id: 'finalDrop', label: 'Drop Recording.path', subtitle: 'final migration', status: 'not started', layer: 'future', x: 795, y: 715, w: 220, h: 76, body: 'Only safe after all file-backed flows and exports stop depending on Recording.path.' }
+    ];
+
+    const connections = [
+      { from: 'dataset', to: 'datasetStorage', type: 'locator', label: 'owns one config' },
+      { from: 'dataset', to: 'datasetRecording', type: 'locator', label: 'has bindings' },
+      { from: 'recording', to: 'datasetRecording', type: 'identity', label: 'global identity' },
+      { from: 'datasetStorage', to: 'registry', type: 'locator', label: 'storage_type + config' },
+      { from: 'registry', to: 'localStorage', type: 'locator', label: 'instantiate local' },
+      { from: 'registry', to: 'futureStorage', type: 'future', label: 'extension point' },
+      { from: 'datasetRecording', to: 'resolver', type: 'resolves', label: 'candidate binding' },
+      { from: 'datasetStorage', to: 'resolver', type: 'resolves', label: 'joined storage' },
+      { from: 'resolver', to: 'fallback', type: 'resolves', label: 'choose binding' },
+      { from: 'fallback', to: 'provenance', type: 'gap', label: 'preferred dataset missing' },
+      { from: 'resolver', to: 'audioRoutes', type: 'resolves', label: 'absolute path' },
+      { from: 'resolver', to: 'spectrogramRoutes', type: 'resolves', label: 'absolute path' },
+      { from: 'localStorage', to: 'audioApi', type: 'resolves', label: 'base_path / locator' },
+      { from: 'audioRoutes', to: 'audioApi', type: 'resolves', label: 'load bytes' },
+      { from: 'spectrogramRoutes', to: 'audioApi', type: 'resolves', label: 'compute image' },
+      { from: 'legacyPath', to: 'recording', type: 'legacy', label: 'column remains' },
+      { from: 'legacyAudioDir', to: 'dataset', type: 'legacy', label: 'column remains' },
+      { from: 'legacyPath', to: 'audioApi', type: 'legacy', label: 'fallback default' },
+      { from: 'legacyAudioDir', to: 'audioRoutes', type: 'legacy', label: 'old routes' },
+      { from: 'legacyPath', to: 'filtersSchemas', type: 'legacy', label: 'public exposure' },
+      { from: 'legacyAudioDir', to: 'workflowExports', type: 'legacy', label: 'AOEF export root' },
+      { from: 'provenance', to: 'workflowExports', type: 'future', label: 'lean imports need resolution' },
+      { from: 'filtersSchemas', to: 'finalDrop', type: 'future', label: 'cleanup gate' },
+      { from: 'workflowExports', to: 'finalDrop', type: 'future', label: 'cleanup gate' },
+      { from: 'audioApi', to: 'finalDrop', type: 'future', label: 'no direct path needed' }
+    ];
+
+    const svg = document.getElementById('diagram');
+    const prompt = document.getElementById('prompt');
+    const notesEl = document.getElementById('notes');
+    const dialog = document.getElementById('commentDialog');
+    const commentTitle = document.getElementById('commentTitle');
+    const commentSubtitle = document.getElementById('commentSubtitle');
+    const commentText = document.getElementById('commentText');
+    let activeNode = null;
+
+    function nodeById(id) { return nodes.find(n => n.id === id); }
+
+    function applyPreset(name) {
+      const preset = presets[name];
+      state.preset = name;
+      Object.keys(state.layers).forEach(key => state.layers[key] = preset.layers.includes(key));
+      Object.keys(state.connectionTypes).forEach(key => state.connectionTypes[key] = preset.connectionTypes.includes(key));
+      updateAll();
+    }
+
+    function renderControls() {
+      const presetWrap = document.getElementById('presets');
+      presetWrap.innerHTML = '';
+      Object.entries(presets).forEach(([key, preset]) => {
+        const btn = document.createElement('button');
+        btn.textContent = preset.label;
+        btn.className = state.preset === key ? 'active' : '';
+        btn.addEventListener('click', () => applyPreset(key));
+        presetWrap.appendChild(btn);
+      });
+
+      const layers = document.getElementById('layers');
+      layers.innerHTML = '';
+      Object.entries(layerMeta).forEach(([key, meta]) => {
+        layers.appendChild(makeToggle(key, meta, state.layers, () => { state.preset = 'custom'; updateAll(); }));
+      });
+
+      const conns = document.getElementById('connections');
+      conns.innerHTML = '';
+      Object.entries(connectionMeta).forEach(([key, meta]) => {
+        conns.appendChild(makeToggle(key, meta, state.connectionTypes, () => { state.preset = 'custom'; updateAll(); }));
+      });
+    }
+
+    function makeToggle(key, meta, target, onChange) {
+      const label = document.createElement('label');
+      label.className = 'toggle';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = target[key];
+      input.addEventListener('change', () => { target[key] = input.checked; onChange(); });
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = meta.color;
+      const text = document.createElement('span');
+      text.textContent = meta.label;
+      label.append(input, swatch, text);
+      return label;
+    }
+
+    function renderLegend() {
+      const legend = document.getElementById('legend');
+      legend.innerHTML = '';
+      Object.entries(connectionMeta).forEach(([key, meta]) => {
+        if (!state.connectionTypes[key]) return;
+        const item = document.createElement('span');
+        const swatch = document.createElement('i');
+        swatch.className = 'swatch';
+        swatch.style.background = meta.color;
+        item.append(swatch, document.createTextNode(meta.label));
+        legend.appendChild(item);
+      });
+    }
+
+    function renderDiagram() {
+      svg.innerHTML = '';
+      svg.style.width = `${1260 * state.zoom}px`;
+      svg.style.height = `${820 * state.zoom}px`;
+      addDefs();
+      drawLanes();
+
+      const visibleNodes = nodes.filter(n => state.layers[n.layer]);
+      const visibleIds = new Set(visibleNodes.map(n => n.id));
+
+      connections.forEach(conn => {
+        if (!state.connectionTypes[conn.type]) return;
+        if (!visibleIds.has(conn.from) || !visibleIds.has(conn.to)) return;
+        drawConnection(conn);
+      });
+
+      visibleNodes.forEach(drawNode);
+      document.getElementById('summaryBadge').textContent = `${visibleNodes.length} components, ${connections.filter(c => state.connectionTypes[c.type] && visibleIds.has(c.from) && visibleIds.has(c.to)).length} relationships`;
+    }
+
+    function addDefs() {
+      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      Object.entries(connectionMeta).forEach(([key, meta]) => {
+        const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+        marker.setAttribute('id', `arrow-${key}`);
+        marker.setAttribute('markerWidth', '8');
+        marker.setAttribute('markerHeight', '6');
+        marker.setAttribute('refX', '7');
+        marker.setAttribute('refY', '3');
+        marker.setAttribute('orient', 'auto');
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        poly.setAttribute('points', '0 0, 8 3, 0 6');
+        poly.setAttribute('fill', meta.color);
+        marker.appendChild(poly);
+        defs.appendChild(marker);
+      });
+      svg.appendChild(defs);
+    }
+
+    function drawLanes() {
+      const lanes = [
+        { y: 54, label: 'Data Model' },
+        { y: 210, label: 'Storage & Legacy Path Roots' },
+        { y: 365, label: 'Resolution' },
+        { y: 530, label: 'Byte-Producing API' },
+        { y: 675, label: 'Remaining Export / Cleanup Work' }
+      ];
+      lanes.forEach(lane => {
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', '35');
+        line.setAttribute('x2', '1225');
+        line.setAttribute('y1', lane.y);
+        line.setAttribute('y2', lane.y);
+        line.setAttribute('stroke', 'rgba(148, 163, 184, 0.12)');
+        svg.appendChild(line);
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', '38');
+        text.setAttribute('y', lane.y - 10);
+        text.setAttribute('class', 'lane-label');
+        text.textContent = lane.label;
+        svg.appendChild(text);
+      });
+    }
+
+    function drawConnection(conn) {
+      const from = nodeById(conn.from);
+      const to = nodeById(conn.to);
+      const meta = connectionMeta[conn.type];
+      const x1 = from.x + from.w;
+      const y1 = from.y + from.h / 2;
+      const x2 = to.x;
+      const y2 = to.y + to.h / 2;
+      const dx = Math.max(70, Math.abs(x2 - x1) * 0.42);
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', meta.color);
+      path.setAttribute('stroke-width', '2');
+      if (meta.dash) path.setAttribute('stroke-dasharray', meta.dash);
+      path.setAttribute('marker-end', `url(#arrow-${conn.type})`);
+      path.setAttribute('opacity', '0.9');
+      svg.appendChild(path);
+
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (x1 + x2) / 2);
+      label.setAttribute('y', (y1 + y2) / 2 - 8);
+      label.setAttribute('class', 'conn-label');
+      label.setAttribute('text-anchor', 'middle');
+      label.textContent = conn.label;
+      svg.appendChild(label);
+    }
+
+    function drawNode(node) {
+      const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      group.setAttribute('class', 'node');
+      group.setAttribute('transform', `translate(${node.x}, ${node.y})`);
+      group.addEventListener('click', () => openComment(node));
+
+      const hasComment = state.comments.some(c => c.target === node.id);
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('width', node.w);
+      rect.setAttribute('height', node.h);
+      rect.setAttribute('rx', '16');
+      rect.setAttribute('fill', nodeFill(node));
+      rect.setAttribute('stroke', hasComment ? '#fbbf24' : 'rgba(226, 232, 240, 0.25)');
+      rect.setAttribute('stroke-width', hasComment ? '3' : '1');
+      group.appendChild(rect);
+
+      const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      title.setAttribute('x', '14');
+      title.setAttribute('y', '25');
+      title.setAttribute('class', 'node-title');
+      title.textContent = node.label;
+      group.appendChild(title);
+
+      const subtitle = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      subtitle.setAttribute('x', '14');
+      subtitle.setAttribute('y', '43');
+      subtitle.setAttribute('class', 'node-subtitle');
+      subtitle.textContent = node.subtitle;
+      group.appendChild(subtitle);
+
+      const pill = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      pill.setAttribute('x', '12');
+      pill.setAttribute('y', node.h - 25);
+      pill.setAttribute('width', Math.min(node.status.length * 7 + 20, node.w - 24));
+      pill.setAttribute('height', '16');
+      pill.setAttribute('rx', '8');
+      pill.setAttribute('fill', statusColor(node.status));
+      group.appendChild(pill);
+
+      const status = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      status.setAttribute('x', '22');
+      status.setAttribute('y', node.h - 13);
+      status.setAttribute('class', 'node-status');
+      status.textContent = node.status;
+      group.appendChild(status);
+
+      if (hasComment) {
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', node.w - 18);
+        dot.setAttribute('cy', '18');
+        dot.setAttribute('r', '6');
+        dot.setAttribute('fill', '#fbbf24');
+        group.appendChild(dot);
+      }
+
+      svg.appendChild(group);
+    }
+
+    function nodeFill(node) {
+      const color = layerMeta[node.layer].color;
+      return `color-mix(in srgb, ${color} 25%, #0f172a)`;
+    }
+
+    function statusColor(status) {
+      if (status === 'implemented') return '#34d399';
+      if (status === 'in progress') return '#fbbf24';
+      if (status === 'partial' || status === 'transitional') return '#60a5fa';
+      if (status === 'still present') return '#fb7185';
+      return '#94a3b8';
+    }
+
+    function openComment(node) {
+      activeNode = node;
+      commentTitle.textContent = node.label;
+      commentSubtitle.textContent = `${node.subtitle}: ${node.body}`;
+      const existing = state.comments.find(c => c.target === node.id);
+      commentText.value = existing ? existing.text : '';
+      dialog.showModal();
+      commentText.focus();
+    }
+
+    function saveComment() {
+      const text = commentText.value.trim();
+      if (!activeNode) return;
+      state.comments = state.comments.filter(c => c.target !== activeNode.id);
+      if (text) {
+        state.comments.push({
+          id: Date.now(),
+          target: activeNode.id,
+          targetLabel: activeNode.label,
+          targetFile: activeNode.subtitle,
+          text
+        });
+      }
+      dialog.close();
+      updateAll();
+    }
+
+    function renderNotes() {
+      notesEl.innerHTML = '';
+      if (!state.comments.length) {
+        const p = document.createElement('p');
+        p.textContent = 'No comments yet.';
+        notesEl.appendChild(p);
+        return;
+      }
+      state.comments.forEach(comment => {
+        const box = document.createElement('div');
+        box.className = 'note';
+        const title = document.createElement('strong');
+        title.textContent = comment.targetLabel;
+        const text = document.createElement('span');
+        text.textContent = comment.text;
+        const remove = document.createElement('button');
+        remove.textContent = 'Delete';
+        remove.addEventListener('click', () => {
+          state.comments = state.comments.filter(c => c.id !== comment.id);
+          updateAll();
+        });
+        box.append(title, text, remove);
+        notesEl.appendChild(box);
+      });
+    }
+
+    function updatePrompt() {
+      const visibleLayers = Object.entries(state.layers)
+        .filter(([, enabled]) => enabled)
+        .map(([key]) => layerMeta[key].label.toLowerCase());
+      const visibleConnections = Object.entries(state.connectionTypes)
+        .filter(([, enabled]) => enabled)
+        .map(([key]) => connectionMeta[key].label.toLowerCase());
+
+      const parts = [];
+      parts.push('Use the Whombat recording storage redesign map to reason about the branch.');
+      parts.push('The intended design separates recording identity from storage location: Recording should be global metadata, DatasetStorage should hold one storage configuration per dataset, and DatasetRecording should be the authoritative dataset-scoped locator binding.');
+
+      if (state.preset !== DEFAULTS.preset) {
+        parts.push(`Focus the review on the ${presets[state.preset]?.label || 'custom'} view.`);
+      }
+      if (visibleLayers.length !== Object.keys(layerMeta).length) {
+        parts.push(`Visible layers are ${visibleLayers.join(', ')}.`);
+      }
+      if (visibleConnections.length !== Object.keys(connectionMeta).length) {
+        parts.push(`Relationship filters are ${visibleConnections.join(', ')}.`);
+      }
+
+      parts.push('Implemented so far: DatasetStorage and the storage registry exist, local filesystem storage is registered, existing datasets are backfilled into local storage configs, DatasetRecording is unique per dataset and recording, resolver functions choose a binding and instantiate storage, and new dataset-scoped audio/spectrogram routes pass resolved absolute paths into the media APIs.');
+      parts.push('Remaining transitional areas: Recording.path and Dataset.audio_dir still exist, public recording schemas and filters still expose/select path, old audio routes still use settings.audio_dir plus recording.path, workflow exports/imports still need the lean identity/provenance redesign, and final removal of Recording.path is deferred until those dependencies are gone.');
+
+      if (state.comments.length) {
+        parts.push('Component-specific notes:');
+        state.comments.forEach(comment => {
+          parts.push(`${comment.targetLabel} (${comment.targetFile}): ${comment.text}`);
+        });
+      }
+
+      prompt.textContent = parts.join('\n\n');
+    }
+
+    function updateAll() {
+      renderControls();
+      renderLegend();
+      renderDiagram();
+      renderNotes();
+      updatePrompt();
+    }
+
+    document.getElementById('zoomOut').addEventListener('click', () => { state.zoom = Math.max(0.65, state.zoom - 0.1); updateAll(); });
+    document.getElementById('zoomReset').addEventListener('click', () => { state.zoom = 1; updateAll(); });
+    document.getElementById('zoomIn').addEventListener('click', () => { state.zoom = Math.min(1.45, state.zoom + 0.1); updateAll(); });
+    document.getElementById('cancelComment').addEventListener('click', () => dialog.close());
+    document.getElementById('saveComment').addEventListener('click', saveComment);
+    document.getElementById('copyPrompt').addEventListener('click', async (event) => {
+      await navigator.clipboard.writeText(prompt.textContent);
+      const button = event.currentTarget;
+      const original = button.textContent;
+      button.textContent = 'Copied!';
+      setTimeout(() => button.textContent = original, 1100);
+    });
+
+    updateAll();
+  </script>
+</body>
+</html>

@@ -21,6 +21,7 @@ def compute_spectrogram(
     audio_parameters: schemas.AudioParameters,
     spectrogram_parameters: schemas.SpectrogramParameters,
     audio_dir: Path | None = None,
+    path: Path | None = None,
 ) -> np.ndarray:
     """Compute a spectrogram for a recording.
 
@@ -36,6 +37,9 @@ def compute_spectrogram(
         The directory where the audio files are stored.
     spectrogram_parameters : SpectrogramParameters
         Spectrogram parameters.
+    path
+        The absolute path to the audio file. If given, it takes precedence over
+        `audio_dir` and `recording.path`.
 
     Returns
     -------
@@ -51,6 +55,7 @@ def compute_spectrogram(
         end_time,
         audio_parameters=audio_parameters,
         audio_dir=audio_dir,
+        path=path,
     )
 
     # Select channel. Do this early to avoid unnecessary computation.

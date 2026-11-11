@@ -25,6 +25,7 @@ def load_audio(
     start_time: float | None = None,
     end_time: float | None = None,
     audio_dir: Path | None = None,
+    path: Path | None = None,
     audio_parameters: schemas.AudioParameters | None = None,
 ):
     """Load audio.
@@ -39,6 +40,9 @@ def load_audio(
         End time in seconds.
     audio_dir
         The directory where the audio files are stored.
+    path
+        The absolute path to the audio file. If given, it takes precedence over
+        `audio_dir` and `recording.path`.
     audio_parameters
         Audio parameters.
 
@@ -60,10 +64,13 @@ def load_audio(
     if end_time is None:
         end_time = recording.duration
 
+    if path is None:
+        path = audio_dir / recording.path
+
     clip = data.Clip(
         recording=data.Recording(
             uuid=recording.uuid,
-            path=audio_dir / recording.path,
+            path=path,
             duration=recording.duration,
             samplerate=recording.samplerate,
             channels=recording.channels,
