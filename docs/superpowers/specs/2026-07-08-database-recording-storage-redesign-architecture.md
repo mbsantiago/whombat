@@ -1,286 +1,305 @@
-# Database Recording And Storage Redesign: Architecture And Python API
+# Database Recording and Storage Redesign: Architecture and Python API
 
-> Companion to [Database Recording And Storage Redesign](2026-07-08-database-recording-storage-redesign.md).
-> This document is for specifying implementation architecture and the Python API shape.
+> Companion to [Database Recording and Storage Redesign](2026-07-08-database-recording-storage-redesign.md).
+> This document specifies the Python API and implementation boundaries.
+> Examples describe the intended shape, not exact final signatures.
 
-## Purpose
+## Scope and principles
 
-This document is to help guide the refactor and creation of code for adopting the Storage concept in whombat.
-It gives some more detail oriented rules and guides on how to actually implement it.
-Pseudo code provided should be taken as a guide or ideal to fulfill, although it is not set in stone.
-If during implementation more simple solutions are identified or friction is generated due to the spec, please reconvene with the dev team to resolve the issues.
+- `Recording` is global metadata and identity, not a file location.
+  `DatasetRecording` binds a recording to one dataset and one storage-relative locator.
+  Each dataset has one storage configuration.
+- Storage implementations locate, list, open, and write audio objects.
+  Domain objects such as clips remain storage-agnostic.
+- Python dataset creation configures storage but does not scan it.
+  Scanning and registration are explicit Python API operations.
+- Code must be well typed and pass the type checker.
+  Use generics where they clarify backend-specific configuration types.
+- This phase implements local filesystem storage.
+  Other backends must be able to implement the same protocol without changing dataset or audio APIs.
 
-## Architecture
+## Storage architecture
 
-### Components and responsibilities
+### Protocol, configuration, and registry
 
-The key new concept introduced in this feature is the Storage component.
-Its main responsibility is to resolve information about locations of recording (which could be file paths, URLs, S3 identifiers, etc) to the files and file contents.
-It abstracts the device that stores the actual file and thus helps support different storage mechanisms.
-It holds information about which recordings are stored within, and help resolve the path to it.
+Core storage code lives under `whombat.core.storages`.
+The backend protocol lives in `whombat.core.storages.types`; the registry and factory live in `whombat.core.storages.registry`.
+The protocol uses structural typing (`Protocol`), not required ABC inheritance.
+Split modules by responsibility without artificial fragmentation.
 
-## Requirements
+Each backend defines a Pydantic configuration model.
+Configurations include `schema_version: int` and `storage_type: str`, plus backend-specific fields.
+Prefer flat, clearly named fields unless a nested value is justified.
+The local filesystem config owns an **absolute** root path, including paths on external drives.
+There is no global application audio/storage root in the target API.
+A temporarily unmounted root can be structurally valid even when unavailable.
 
-- All code should be well typed and pass the type checker.
-  Use type generics where appropriate.
+Persist the storage type both as a `DatasetStorage` column and in the serialized config.
+Validate agreement on every create, update, and load; reject mismatches.
+Write both values in one database transaction.
+Reject unknown storage types and unsupported config versions rather than interpreting them as another type.
+Config-version migrations are deferred until another version is needed.
+Do not store credentials in exportable config JSON.
 
-## API
-
-All core storage definitions should live in the `whombat.core.storages` module.
-Submodules are to be used to separate responsibilities and keep module size relatively small (but don't split modules artificially).
-
-### Storage Types
-
-As mentioned in the other spec, storages can have different types to support different storage solutions.
-However a single interface should be adhered to, which should be a Protocol (duck typing, not ABC inheritance).
-Storage type should live in `whombat.core.storages.types` module.
-
-Storages configurations, including for example the root directory of a folder in the local filesystem storage, are all bundled into a pydantic BaseModel for easier validation.
-Possible storage configurations should have an explicit schema using pydantic models.
-Ideally the configuration should be flat to avoid complex serialisation etc, but fields should be clear and if groups are needed prefixes should be used, but in rare cases lists/objects can be used as values for config if well justified.
-Storage type and config should be stored in the database.
-
-All configs should have at least two fields: 1.
-schema_version, 2.
-storage_type: str.
-The storage type can be used as a descriminator field in storage factories or elsewhere.
-All other configs are storage specific.
-
-Storage types are to be registered in a registry.
-The registry is to be used to retrieve all information about storages, i.e. which ones exist, what is the config schema of each.
-Storage instantiation should be clearly defined via a clear contract using the info that the registry holds.
-This means that adding and using a new storage type will not (and should not) require modifying any existing code.
-This also allows in the future to create plugins that implement new storage types.
-Storage registry and factory should live in `whombat.core.storages.registry`.
-
-### Storage Core API
-
-To build a storage
+Register each type under a stable key with its config schema and implementation factory.
+Explicitly bootstrap the built-in local backend before loading saved configurations.
+Expose a registration hook for future backends; automatic discovery of installed plugins is outside this phase.
 
 ```python
-# Import location
 from whombat.core import build_storage
+from whombat.core.storages import register_builtin_storages
 
-# Have a storage factory
-storage = build_storage(storage_type, config)
+register_builtin_storages()
+storage = build_storage(config)  # config includes type and schema version
 ```
 
-Once a storage is instantiated.
+Every storage implementation provides `update_config(new_config)` as part of the core storage protocol. Implement and test this operation before adding the dataset API wrapper. It validates a complete replacement against the backend's Pydantic schema, rejects a change of `storage_type`, and replaces the instance's configuration only after validation succeeds. It does not access the database. `storage.config` exposes the resulting validated configuration for inspection; callers do not mutate its fields directly.
 
 ```python
-# Get some notion of state. For example for local storages it may check if the local folder is available (could have been moved/renamed or maybe it was an external drive and it's not mounted)
-status = storage.check_status()
-
-# boolean flags to check if it's all ok
-status.is_healthy
-status.is_error
-
-# Optional error type with clear message
-status.error
+storage = build_storage(config)
+storage.update_config(new_config)  # validate and update this instance; no DB write
+validated_config = storage.config
 ```
 
-In order to manage the config we have a getter and setter, which should be validated wrt to the config schema.
-Ideally configs should be flat just to make it easy.
+`api.datasets.update_storage_config` is a convenience wrapper: instantiate the dataset's storage, call its `update_config`, then persist the validated config and matching type column using the caller's session. It does not reimplement backend validation or commit the transaction. Changing a local root preserves its storage-relative recording locators. Deleting a dataset deletes its one-to-one storage configuration.
+
+### Locators and discovery
+
+A **locator** identifies an object relative to one storage.
+It is neither a universal URI nor a recording identity.
+Backends define and validate their locator syntax.
+Local filesystem locators must not be absolute or escape the configured root through `..` or symlinks.
+
+Listing is read-only discovery of supported audio objects; it does not register database recordings.
+Start with a simple iterable for local storage.
+Local scanning recursively discovers supported audio files beneath the configured root.
 
 ```python
-storage.config.get("<field>")
-
-storage.config.set("<field>", value)
-
-storage.config.dump()
+locators = storage.list_locators()  # iterable of locator strings
+exists = storage.has_locator(locator)  # False only if the object is absent
 ```
 
-Storages should also be able to list all recordings that it currently stores.
-Items within a storage are identified by a "locator" string (need to think about the name of this concept.
-It is similar to URI but it is not an URI because it is relative to the storage, not universal).
-What that string is and how they are formatted can be different depending on the storage type.
+A backend also provides `generate_locator(metadata)` for new uploads.
+The canonical recording hash should inform the generated locator when the backend permits it; shared naming helpers may be used across backends.
+Neither generated nor caller-supplied locators may overwrite unrelated content.
+
+### File access and errors
+
+`open_recording(locator)` returns a context manager for a seekable binary reader accepted by `soundfile`.
+It must not require loading the entire encoded recording into memory.
+The caller closes the reader.
+A future remote backend may use buffered range reads while preserving this contract.
 
 ```python
-# location list should be a list of locator strings.
-location_list = storage.list_recordings()
+import soundfile as sf
+
+with storage.open_recording(locator) as file_obj:
+    info = sf.info(file_obj)
+    file_obj.seek(0)
+    samples, sample_rate = sf.read(file_obj, start=15000, stop=18000)
 ```
 
-Sometimes it is helpful to identify if a single recording is within the storage
+Storage operations distinguish malformed or unsafe locators (`InvalidLocatorError`), missing objects (`RecordingNotFoundError`), unavailable backends (`StorageUnavailableError`), and denied access (a permission error).
+`has_locator` returns `False` only for absence; it propagates other errors.
+`check_status()` returns a diagnostic snapshot, including health and an optional error, but is not a prerequisite for an operation or a guarantee that it will succeed.
+
+Storage supports writing uploaded bytes to a locator and reports whether it created a new object.
+Storage writes are not part of a database transaction.
+
+## Dataset Python API
+
+### Creation and configuration
 
 ```python
-storage.has_recording(locator_string)  # return a boolean
+from whombat import api
+
+dataset = await api.datasets.create(
+    session, name="dataset name", storage=storage_config, description="description"
+)
+storage = await api.datasets.get_storage(session, dataset)
+updated = await api.datasets.update_storage_config(session, dataset, new_config)
+# Internally: storage.update_config(new_config), then persist storage.config.
 ```
 
-and the most important bit is being able to load the recordings.
-Loading recordings should be providing an object that can be read as a normal file (or often can be a normal file).
-Ideally the object can be passed into the `audio` functions (now currently in the `whombat.api.audio` module) to read either the whole file, the recording metadata or chunks of the audio as needed.
-Whenever possible the storage should avoid loading the full recording into memory and support on demand loading.
+`create` stores the dataset and its storage config without scanning or registering recordings.
+Neither `storage.update_config` nor `api.datasets.update_storage_config` can change the storage type; both use the backend's validated replacement config.
+These methods use the caller's session and do not commit it.
+
+The web app's default scan-after-creation workflow is separate from this Python API contract.
+
+### Registration and scanning
+
+Registering an existing locator opens the object, computes its canonical hash and media metadata, creates or reuses a global `Recording`, then persists a `DatasetRecording` binding.
+It does not copy or upload bytes.
+Remove the old `add_file` versus `add_recording` distinction.
 
 ```python
-# Can get the full recording. The return type should be a BytesIO object that can be read by soundfile.
-recording_file = storage.get_recording(locator_string)
+recording = await api.datasets.register_recording(session, dataset, locator)
+report = await api.datasets.register_recordings(session, dataset, locators)
+report = await api.datasets.scan_and_register_recordings(session, dataset)
 
-# the recording file should follow the bytesio interface so that soundfile can easily read from it
-# ideally without needing to load the full file
-from soundfile import sf
-
-full_wav_array = sf.read(recording_file)
-chunk = sf.read(recording_file, start=15000, end=18000)
-info = sf.info(recording_file)
+report.registered     # new bindings: recording and locator
+report.already_bound  # existing bindings, including their Recording
+report.duplicates     # duplicate-content locators, including their Recording
+report.failures       # per-locator errors with locator and reason
 ```
 
-Ideally this should work even with remote files stored in S3 buckets or as URLs hosted in remote servers.
+`register_recording` returns a `Recording` or raises.
+Both batch methods return a typed `RegistrationReport` with counts and the categories above.
+Continue after individual file failures and keep successful changes pending in the caller's transaction.
+A storage-wide discovery failure raises instead of returning a completed scan report.
 
-It should be possible to add/upload a new recording into the storage.
-For example in the local filesystem storage it could be just saving the content to the provided path, but in S3 storage it would mean uploading etc.
+Sort discovered locators lexicographically.
+For identical bytes in one dataset, the first locator wins on initial scan; subsequent scans retain the existing binding even if a newly discovered duplicate sorts earlier.
+Report duplicates rather than replacing bindings.
+Repeated scans must not create duplicate bindings.
+Removing a binding is separate from deleting its underlying storage object:
 
 ```python
-# blob could be a BytesIO etc.
-status = await storage.add_recording(blob, locator)
+await api.datasets.remove_recording(session, dataset, locator)
+await api.datasets.remove_recordings(session, dataset, locators)
 ```
 
-It is important to return information about the added file, including whether it was succesfully added or not and other verification relevant info.
+**Transactions:** API methods never commit or roll back the caller's outer transaction.
+Batch registration isolates database writes per locator, for example with nested transactions, so a per-file error does not leave a half-created recording/binding pair.
+Successful entries remain pending until the caller commits.
+Opening a SQLAlchemy savepoint may flush unrelated pending changes before the per-locator savepoint starts.
+The caller is responsible for flushing its own changes when necessary; failures in that preliminary flush propagate as session errors, not per-locator failures.
+The caller decides whether to roll back the outer transaction.
 
-### Dataset/Storage API
+### Uploads
 
-Storages are low-level components and do not need a direct python module in the `whombat.api` module.
-Instead, the main way it can appear is via using new methods of the `whombat.api.datasets` module.
-When a user creates a new dataset, they should provide the storage config
+`upload_recording` writes bytes to storage, then registers the file and returns the resulting identity and locator:
 
 ```python
-dataset = await api.dataset.create(
-    session, name="dataset name", storage=storage_config, description="lorem ipsum"
+upload = await api.datasets.upload_recording(session, dataset, blob, locator=None)
+upload.recording     # global Recording, pending in the caller's transaction
+upload.locator       # actual storage-relative locator
+upload.created_new   # whether this call created an object in storage
+```
+
+If registration fails after a new object was written, the method deletes only that newly created object.
+It must not delete or overwrite a preexisting object.
+If cleanup fails, raise an error containing the orphaned locator and both failure causes.
+A later caller rollback does **not** remove a successfully uploaded object; document this and provide explicit, guarded cleanup for an unregistered upload.
+Cleanup must refuse to remove a preexisting or still-referenced object.
+Transactional storage promotion is outside this phase.
+
+## Recording identity and migration
+
+New recordings use `sha256:<lowercase hex>` of the original encoded file bytes as their canonical hash.
+Derive their public UUID deterministically from the normalized, algorithm-prefixed hash using one fixed project namespace.
+Metadata-only creation of a new SHA-256 recording requires that canonical hash and may leave it unbound; reading its audio then fails clearly.
+Legacy MD5 recordings imported without verifiable files are the migration exception.
+Registration must not bind a file whose computed hash disagrees with an existing recording's claimed identity.
+
+```python
+recording = await api.recordings.create(
+    session, hash=canonical_hash, duration=duration,
+    samplerate=samplerate, channels=channels,
+)
+recording = await api.recordings.get_by_hash(session, canonical_hash)
+recording = await api.recordings.get_by_id(session, recording_id)
+```
+
+A recording cannot be looked up globally by a locator: locators are only meaningful within a storage.
+Locator searches must use dataset/storage context or explicitly return multiple matches.
+
+During migration, prefix legacy hashes as `md5:<lowercase hex>`.
+Rehash accessible legacy recordings to SHA-256 and replace their public UUID with the SHA-256-derived UUID.
+Previous UUIDs remain lookup aliases **only during migration**.
+An unreadable legacy recording retains its MD5 hash and old UUID until it becomes accessible or is removed by the user.
+Users may remove unbound, unusable legacy recordings; an automated purge command is outside this phase.
+Normal new registration computes SHA-256 only; it does not compute MD5 to search for legacy rows.
+
+If rehashing a legacy row finds an existing SHA-256 recording, merge the legacy row into that survivor in a transaction.
+Move dependent references and legacy-only dataset bindings; preserve populated scalar metadata on the SHA-256 row, fill missing values from the legacy row, union compatible notes/tags/owners/features without duplicates, and report conflicting nonempty scalars.
+If both rows are bound to one dataset, keep the SHA-256 locator when readable; otherwise use the readable legacy locator and report the substitution.
+Defer the merge if neither locator is readable.
+Record unselected locators in a migration audit/recovery report.
+A failed merge leaves both rows and their references intact.
+Keep the legacy UUID as a migration-only alias to the survivor.
+
+## Resolution and audio API
+
+### Binding resolution
+
+The database-aware API retrieves candidate `DatasetRecording` bindings; pure preference ordering lives in `whombat.core.storages.resolver`.
+Resolution selects a **binding and its storage**, not a storage alone, because the binding supplies the locator.
+
+1. An explicit dataset is authoritative: if its binding or file is unavailable, fail without falling back.
+2. Otherwise try stored workflow provenance.
+   Report its failure if it cannot be used, then try other bindings.
+3. Prefer available local bindings over remote bindings.
+   Within a tier, use stable dataset UUID order, never database query order.
+
+If none can be opened, raise a storage-resolution error listing attempted bindings and typed failures.
+
+```python
+resolved = await api.recordings.resolve_storage(session, recording)
+locator = resolved.binding.locator
+storage = resolved.storage
+```
+
+### Core and API audio
+
+`whombat.core.audio` contains synchronous, storage- and database-agnostic `soundfile` decoding functions that accept an already-open seekable binary reader.
+They do not close it.
+Export an `AudioAPI` instance as `whombat.api.audio`; it resolves the binding, opens and closes the reader, and invokes core audio.
+The async API must offload potentially blocking file I/O/decoding rather than running it on the event loop.
+
+```python
+from whombat import api
+from whombat.core import audio as core_audio
+
+wave = await api.audio.read_recording(session, recording, dataset=dataset)
+wave = await api.audio.read_recording(session, recording)  # resolver fallback
+wave = await api.audio.read_clip(session, clip)
+wave = await api.audio.read_samples(
+    session, recording, start_frame=15000, frame_count=3000, dataset=dataset
+)
+encoded_bytes = await api.audio.read_bytes(
+    session, recording, byte_offset=0, byte_count=65536, dataset=dataset
+)
+
+# Core audio has no database or storage-resolution dependency.
+media_info = core_audio.get_media_info(file_obj)
+wave = core_audio.read(file_obj, start_time=None, end_time=None)
+```
+
+`read_samples` returns decoded audio with frame-based arguments; `read_bytes` returns original encoded file bytes at byte offsets.
+Neither is the existing HTTP endpoint's generated WAV/PCM range response.
+
+## Dataset import and export
+
+Dataset exports include recording identities and metadata, storage-relative locators, and a portable storage descriptor (type and schema version).
+They **omit** the source machine's absolute local root.
+The descriptor is not a complete runtime config.
+Local imports require a caller-supplied config with a new absolute root; never infer one from the export or global settings.
+
+```python
+from pathlib import Path
+
+exported = await api.datasets.export_dataset(session, dataset)
+imported = await api.datasets.import_dataset(
+    session, exported,
+    storage=LocalDatasetStorageConfig(
+        storage_type="local", schema_version=1, root=Path("/mnt/audio")
+    ),
 )
 ```
 
-After creation the storage object itself can be retrieved
+Import the exported recording identities and metadata, including when their files are unavailable.
+For each locator, verify the file against the exported hash **before** creating a dataset binding.
+Missing or mismatched files leave an unbound recording and produce a per-locator failure in the import report.
+For a legacy MD5 export with an accessible file, compute MD5 once to verify the exported identity, then compute SHA-256 and create or reuse the corresponding recording; report the old-to-new identity mapping and use migration-only UUID aliases where needed.
+An unavailable legacy file remains MD5-identified until it can be verified.
+Imported database changes remain pending until the caller commits.
 
-```python
-# Get the storage object
-storage = await api.dataset.get_storage(db, dataset)
-```
+## Implementation audit
 
-Dataset storages cannot be modified after creation, but storage configuration can be changed if needed.
-Storage info are stored in the database in a one-to-one relation as specified by the other spec document.
-Whenever a dataset is deleted the corresponding storage info should also be deleted.
-
-### Dataset Recording API
-
-Once the storage and dataset is created, the recordings it contains should not be automatically added to the dataset.
-Instead the user must specify what recordings to add manually.
-
-```python
-# One by one. Recording object should be returned, not dataset recording
-recording = await api.dataset.add_recording(session, dataset, locator)
-
-# In batch. List of recording objects
-recordings = await api.dataset.add_recordings(session, dataset, locator_list)
-```
-
-It should be also possible to remove recordings in a similar fashion
-
-```python
-# one by one
-await api.dataset.remove_recording(session, dataset, locator)
-
-# in batch
-await api.dataset.remove_recordings(session, dataset, locator_list)
-```
-
-Right now there is a distinction between adding a file and adding a recording because before you could first create a pure recording (which had path) but it no longer makes sense.
-So we should only keep the `add_recording{s}` methods.
-
-However it would be good if directly using the dataset API the user could `upload` a recording.
-
-```python
-await api.dataset.upload_recording(session, dataset, blob, locator=None)
-```
-
-Where the user may choose a locator string, or one is computed automatically (ideally from the hash of the recording).
-Maybe `upload` recording is not the right name, and we should use `add` instead of `upload` and `register` instead of `add`.
-`register` may be more appropriate because it somehow reflects the fact that the file is already there (in the storage).
-
-### Recording API
-
-Now, loading the actual file feels more intuitive if it's a Recording thing.
-Something like
-
-```python
-# Recordings can be retrieved by database id
-recording = await api.recordings.get(recording_id)
-
-# or by hash
-recording = await api.recordings.get_by_hash(recording_hash)
-
-# but not by path/locator as path is not universally defined, nor locator is garanteed to be unique.
-# however it should be possible to search by locator
-recordings = await api.recordings.find(filters=LocatorFilter(eq="my-location"))
-```
-
-Now the creation of recordings should be quite simple, as it no longer has any path info and thus cannot read any info from the file, it should basically just be registering the recording metadata.
-Any metadata reading from the file only happens in the dataset.add_recording from locator, as there it will load the needed media info from the file in the storage and then register the recording automatically.
-Most often the user and web app will create recordings through a dataset and a locator, or by uploading a recording to a dataset.
-But in some cases you may want to create a recording with just it's metadata, without having any dataset recording associated to it (such as when importing dataset\annotation project metadata, although this is of little use without access to the underlying file).
-
-### Resolver API
-
-Because a single recording may belong to multiple datasets, whenever the actual file underlying a recording is needed,
-and the context does not clarify it (i.e. there is no explicit dataset under which the operations are happening), there
-needs to be a way to select a single source for the recording file. This is the storage resolver.
-
-This should be a function that takes in a set of storages and returns a single one.
-This should live in `whombat.core.storages.resolver`.
-
-```python
-selected = resolve_recording_storage(recording, storage_list, config=None)
-```
-
-For now the config can be empty. Ideally we should prioritise local filesytem storage first whenever available to any other solution (especially if they are remote storages or wherever accessing them has a bigger latency).
-
-Then we should have a private method/function in the `whombat.api.recordings` module that looks for available storages and then resolves it
-
-```python
-resolved_storage = api.recordings.resolve_storage(session, recording)
-```
-
-### Audio API
-
-Currently the `whombat.api.audio` holds the functions that loads the audio content as numpy arrays.
-However it mixes two responsibilities:
-
-1. Locates the recording path (storage).
-2. Uses soundfile to load the required info from the file.
-
-I'd like to change this so that we have API-agnostic audio code living in `whombat.core.audio`. These functions should take in a BytesIO object (or whatever that a storage method `get_recording` returns) and uses `soundfile` to get the right info: mediainfo, whole recording, recording chunk. And then the `whombat.api.audio` should be API aware. So
-
-```python
-# Load whole recording as a numpy array for a recording in the specified dataset
-wave = await api.audio.read_recording(session, recording, dataset=dataset)
-
-# Same but without specifying the dataset. In this case the resolver should be used to 
-# get one potential storage solution where to find the recording. Else it should
-# clearly fail with a helpful message.
-wave = await api.audio.read_recording(session, recording)
-
-# Get clip (i.e. recording + start_time + end_time) as numpy array
-wave = await api.audio.read_clip(session, clip)
-
-# Get chunk
-wave = await api.audio.read_chunk(session, recording, offset, num_bytes)
-```
-
-These functions should resolve the recording storage and locator, use the storage to get the recording file object and then use the `whombat.core.audio` functions to read the audio data.
-
-While core audio should have similar functions but completely pure:
-
-```python
-from whombat.core import audio
-
-# Information that can be used to fill in the metadata of the Recording object.
-media_info = await audio.get_media_info(file_obj)
-
-# Read full or bits of file
-wave = await audio.read(file_obj, start_time=None, end_time=None, ...)
-
-# Other things that makes sense to move from current api.audio module.
-...
-```
-
-## Decisions to Specify
-
-## Open Questions
+- Remove global audio-directory settings from target file-resolution paths.
+  Audit `api.datasets`, `api.recordings`, `api.audio`, `api.spectrograms`, workflow APIs, import/export helpers, routes, schemas, and `system.settings` for `audio_dir` arguments or implicit settings lookups; use storage context or binding resolution instead.
+- Before removing the legacy setting, resolve existing relative `Dataset.audio_dir` and `Recording.path` against it and migrate each dataset to an absolute local storage root with relative locators.
+  Preserve existing file resolvability.
+- Inspect each legacy `audio_dir` parameter before removal: it may represent storage context, import/export remapping, or a compatibility path.

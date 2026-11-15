@@ -88,7 +88,7 @@ It stores:
 
 - internal numeric database ID
 - canonical hash string
-- deterministic public UUID derived from that hash
+- public UUID (deterministic from SHA-256 for new and migrated recordings; unchanged only for unresolved MD5 legacy rows)
 - duration, sample rate, channels
 - recording date and time
 - coordinates
@@ -109,8 +109,7 @@ This preserves the current mental model while decoupling the dataset from a hard
 A new first-class `DatasetStorage` concept is introduced.
 It is attached one-to-one to a dataset and represents how files for that dataset are resolved.
 
-In this phase, only a local filesystem storage variant is implemented.
-The schema and service boundary should still be designed so future backends like S3 can be added without reworking the higher-level API.
+In this phase, only a local filesystem storage variant is implemented. Its config owns an absolute root directory, including paths on external drives; there is no global application audio/storage root in the target model. Dataset-recording locators remain relative to this storage root and may not escape it through absolute paths, `..`, or symlinks. The schema and service boundary should still be designed so future backends like S3 can be added without reworking the higher-level API.
 
 ### DatasetRecording
 
@@ -148,7 +147,9 @@ Examples include dataset browsing, annotation tasks, evaluation set membership, 
 
 ### Recording UUID
 
-The public recording identifier should be a deterministic UUID derived from the canonical recording hash.
+New and successfully migrated recordings use a deterministic public UUID derived from their canonical SHA-256 hash (`sha256:<lowercase hex>`). Use one fixed, documented project namespace and the normalized algorithm-prefixed hash string as input; specify the namespace and exact derivation before implementation so all installations produce identical UUIDs. Never derive a new UUID from a database-local ID.
+
+When an accessible legacy recording is rehashed, update its public UUID alongside the hash. During migration, resolve its previous UUID through a temporary alias so references can be transitioned. Retire alias lookup and alias rows after migration; old external links to upgraded recordings then intentionally stop resolving. Legacy rows whose bytes cannot be read retain their MD5 hash and existing UUID until they can be migrated or otherwise resolved.
 
 Reasons:
 
@@ -159,8 +160,7 @@ Reasons:
 
 ### Recording hash
 
-The canonical hash string remains the true integrity and deduplication key.
-It may include algorithm prefixes such as `sha256:`.
+The canonical hash is algorithm-prefixed. New registrations compute only `sha256:<lowercase hex>` of the original encoded file bytes. During migration, prefix existing MD5 hashes as `md5:<lowercase hex>`, then compute and replace them with SHA-256 when their bytes are available through a dataset binding. Do not compute MD5 for each new registration to search for legacy rows. Unavailable legacy recordings remain MD5-based temporarily; this can produce two rows for identical bytes when a new usable SHA-256 registration cannot be matched to an inaccessible MD5 row. When the legacy bytes become available and yield an existing SHA-256 hash, merge the legacy row into the existing SHA-256 row rather than inserting a duplicate hash. Migrate dependent references and dataset bindings transactionally; temporarily alias the legacy UUID to the surviving row. Preserve populated scalar fields on the surviving SHA-256 row, fill missing values from the legacy row, union compatible tags/notes/owners/features without duplicates, and report conflicting nonempty scalar values. If both rows have a binding in the same dataset, keep the SHA-256 row's locator when it is readable. If that locator is unavailable but the legacy locator is readable, keep the legacy locator instead and report the substitution. If neither locator is readable, do not merge those rows until the binding can be repaired. Record the unselected locator and the decision in the migration audit/recovery report.
 
 ### Internal numeric IDs
 
@@ -195,7 +195,7 @@ Long-term target:
 
 - keep `id`
 - keep `hash`
-- replace random public identity with deterministic UUID from hash
+- derive deterministic public UUIDs from SHA-256 hashes for new and migrated recordings; retain old UUIDs temporarily for unresolved MD5 rows
 - remove `path`
 
 ### Dataset
@@ -203,8 +203,8 @@ Long-term target:
 Long-term target:
 
 - keep dataset as the logical collection
-- remove the idea that `audio_dir` alone is the defining storage model
-- attach exactly one `DatasetStorage`
+- remove `Dataset.audio_dir` and the global audio-directory setting from the target file-resolution model
+- attach exactly one `DatasetStorage`; local storage config supplies its absolute root
 
 ### DatasetStorage
 
@@ -239,8 +239,7 @@ If a file-backed operation is invoked from a dataset-scoped view or route, the s
 
 ### Provenance is preferred, not mandatory
 
-Collection and workflow objects may remember which dataset context was used when they were created or assembled.
-When explicit dataset context is missing, this provenance should be preferred.
+Collection and workflow objects may remember which dataset context was used when they were created or assembled. When explicit dataset context is missing, try that provenance first. If its binding or underlying file is unavailable, report the failed preference and try another available binding deterministically. Do not silently hide the provenance failure. Explicit dataset context is authoritative: if its binding or file is unavailable, return an error rather than falling back.
 
 ### Deterministic fallback is allowed
 
@@ -248,9 +247,9 @@ If neither explicit dataset context nor valid provenance is available, the syste
 
 Preferred order:
 
-1. explicit dataset context
-2. stored provenance dataset
-3. any available local dataset binding chosen by deterministic rule
+1. explicit dataset context (never fall back on failure)
+2. stored provenance dataset, if available (report failure before falling back)
+3. another available binding chosen by a documented deterministic rule, preferring local storage over remote storage
 
 ### Why fallback is allowed
 
@@ -259,30 +258,34 @@ Those artifacts should not require the exact original dataset structure in order
 
 ### Ambiguity rule
 
-If multiple candidate bindings exist and the deterministic rule cannot produce a clear winner, the system should surface an ambiguity error rather than silently choosing a random source.
-
-The implementation plan should make the tie-break rule explicit so resolution behavior is reproducible and testable.
+Candidates of the same storage preference tier should be ordered by stable dataset UUID. If a chosen candidate is unavailable, try the next candidate and report failures; if none can be opened, return a storage-resolution error with the attempted bindings. Never choose based on database query order. An ambiguity error is reserved for cases where the documented ordering cannot distinguish candidates.
 
 ## Main Workflows
 
-### Dataset registration and scanning
+### Dataset creation and explicit recording registration
 
-When a dataset is registered:
+At the Python API level, creating a dataset stores one storage configuration but does not scan the storage or register recordings. API callers can register individual locators, register a supplied batch, or explicitly invoke scan-and-register. Listing files in a storage does not itself change the database.
 
-1. a dataset is created with one storage configuration
-2. the storage is scanned for audio files
-3. each file is hashed using the canonical algorithm
-4. the recording UUID is derived from that canonical hash
-5. the global `Recording` is created or reused
-6. the dataset-scoped `DatasetRecording` binding is created
+At the web-app level, creating a dataset should, by default, invoke scan-and-register immediately after dataset creation. For local filesystem storage, discovery recursively walks supported audio files under the configured root. This is a web-app workflow composed from explicit Python API operations, not implicit behavior of `api.datasets.create`. The current UI has no way to register recordings afterward, so the default must be full scan; an opt-out may be added later alongside a registration UI. Scan failures must be surfaced to the user rather than presenting an empty dataset as a successful import. Keep the dataset and successfully registered recordings if individual files fail; report counts and per-file failures, and allow the scan to be retried. Retrying must not duplicate bindings or silently replace an existing binding's locator. A storage-wide discovery failure should also leave the created dataset in place and report that no scan completed.
+
+For each locator selected for registration:
+
+1. validate that the locator belongs to the dataset's storage and resolves to an available audio file
+2. hash the file using the canonical algorithm
+3. derive the recording UUID from the SHA-256 hash or reuse an existing SHA-256 recording with that hash
+4. create or reuse the global `Recording`
+5. create the dataset-scoped `DatasetRecording` binding
+
+The explicit scan-and-register operation applies these steps to discovered files. The web app calls it as part of its default creation workflow; the Python dataset-creation method does not.
 
 ### Duplicate content inside one dataset
 
 If multiple files inside the same dataset resolve to the same recording hash:
 
 - import should not fail
-- only one `DatasetRecording` binding should be kept
-- duplicates should be reported through logging in this phase
+- only one `DatasetRecording` binding should be kept: sort discovered locators lexicographically and bind the first on an initial scan
+- on subsequent scans, preserve an existing binding's locator even if an earlier-sorting duplicate appears; report other locators as duplicates rather than replacing it
+- duplicates should be reported through logging and included in the scan result in this phase
 - the model should leave room for future UI surfacing of duplicate-location issues
 
 ### Dataset browsing
@@ -317,6 +320,8 @@ Dataset exports remain the rich transport for:
 - dataset-scoped locator information
 - dataset-specific structure needed to reconstruct the dataset locally
 
+An absolute local storage root is installation-specific and must **not** be included in dataset exports. Export the storage type, configuration schema version, recording identities, and storage-relative locators without the machine's absolute root. Import of a local-backed dataset requires the caller to supply a new absolute root through local storage configuration; fail clearly if none is provided. Before creating a dataset-recording binding, open each locator under that root and verify its file content against the exported recording identity. For a legacy `md5:<digest>` export, compute MD5 to verify that identity **only in this legacy import/migration path**, then compute SHA-256 and create or reuse the SHA-256 recording/UUID. Report old-to-new identity mappings and handle any old UUID as a migration-only alias when applicable. Normal new-file registration still computes SHA-256 only. Missing files and hash mismatches are per-locator failures, not bindings to unusable paths. Still import the exported recording identity and metadata as an unbound recording, and report its failed locator and reason clearly. A legacy MD5 recording without readable bytes keeps its `md5:<digest>` hash and existing UUID until it can be upgraded. Report successful bindings and failures separately; the caller owns the database commit. This portable export descriptor is not the same as the complete persisted runtime storage config.
+
 ### Annotation project, evaluation set, and model run exports
 
 These exports should become leaner by default.
@@ -332,7 +337,7 @@ Future work can add a selectable richer or self-contained export mode for cases 
 
 Lean imports should:
 
-- resolve recordings by deterministic recording UUID or canonical hash identity
+- resolve recordings by public UUID or algorithm-prefixed canonical hash, accepting old UUID aliases for upgraded rows only during migration
 - not require the exact original dataset structure
 - not fabricate provenance if none is provided
 - remain usable as long as matching recordings exist locally through at least one dataset binding
@@ -363,10 +368,13 @@ This should be implemented as a staged migration rather than a single cut-over.
 
 Suggested phases:
 
-1. introduce `DatasetStorage` and deterministic recording UUID behavior
-2. add or migrate all file-resolution flows to use dataset bindings and resolution services
-3. redesign exports and imports to use lean recording-identity-based non-dataset artifacts
-4. remove remaining dependency on `Recording.path`
+1. introduce `DatasetStorage`, SHA-256 hashing and deterministic UUID derivation for new recordings
+2. prefix existing MD5 hashes, audit their bindings, and rehash accessible legacy files; update the UUID of each upgraded row and temporarily alias its previous UUID
+3. leave unreadable legacy rows with their MD5 hash and old UUID; report them instead of fabricating SHA-256 identities. If a later rehash matches an existing SHA-256 row, merge references and bindings into that row transactionally, preserving the former UUID as a migration-only alias
+4. add or migrate all file-resolution flows to use dataset bindings and resolution services
+5. redesign exports and imports to use lean recording-identity-based non-dataset artifacts
+6. remove remaining dependency on `Recording.path` only after the migration safety audit passes
+7. retire migration-only UUID aliases at a documented cutover; old links to upgraded rows then cease to resolve
 
 ### Migration safety requirement
 
@@ -383,7 +391,7 @@ The migration plan should include an audit step that verifies whether any `Recor
 ### Legacy compatibility window
 
 During the transition period, old call sites may still exist.
-The implementation plan should include a repo-wide audit of every path that reads `Recording.path` or directly assumes `Dataset.audio_dir` semantics.
+The implementation plan should include a repo-wide audit of every path that reads `Recording.path`, assumes `Dataset.audio_dir` semantics, or resolves a file through the global audio-directory setting. Migrating existing relative paths must reconstruct their absolute roots from the legacy configuration before removing that setting; do not lose existing resolvability.
 
 ## Testing Strategy
 
@@ -403,10 +411,11 @@ The most important tests for this redesign are:
 Tests should verify that:
 
 - recordings deduplicate correctly by hash
-- deterministic recording UUIDs are stable
+- SHA-256-derived recording UUIDs are stable; upgraded legacy UUIDs change with temporary migration-only aliases
 - `DatasetRecording` uniqueness is enforced
 - fallback resolution is deterministic
 - the system does not silently resolve to the wrong dataset when an explicit dataset or preferred provenance should have been used
+- partial batch registration leaves commits and outer rollbacks to the caller; errors while flushing the caller's preexisting pending changes are not mislabeled as per-locator failures
 
 ## Open Future Work
 
