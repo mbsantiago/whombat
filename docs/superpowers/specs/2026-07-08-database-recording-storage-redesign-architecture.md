@@ -53,7 +53,11 @@ register_builtin_storages()
 storage = build_storage(config)  # config includes type and schema version
 ```
 
-Every storage implementation provides `update_config(new_config)` as part of the core storage protocol. Implement and test this operation before adding the dataset API wrapper. It validates a complete replacement against the backend's Pydantic schema, rejects a change of `storage_type`, and replaces the instance's configuration only after validation succeeds. It does not access the database. `storage.config` exposes the resulting validated configuration for inspection; callers do not mutate its fields directly.
+Every storage implementation provides `update_config(new_config)` as part of the core storage protocol.
+Implement and test this operation before adding the dataset API wrapper.
+It validates a complete replacement against the backend's Pydantic schema, rejects a change of `storage_type`, and replaces the instance's configuration only after validation succeeds.
+It does not access the database.
+`storage.config` exposes the resulting validated configuration for inspection; callers do not mutate its fields directly.
 
 ```python
 storage = build_storage(config)
@@ -61,7 +65,10 @@ storage.update_config(new_config)  # validate and update this instance; no DB wr
 validated_config = storage.config
 ```
 
-`api.datasets.update_storage_config` is a convenience wrapper: instantiate the dataset's storage, call its `update_config`, then persist the validated config and matching type column using the caller's session. It does not reimplement backend validation or commit the transaction. Changing a local root preserves its storage-relative recording locators. Deleting a dataset deletes its one-to-one storage configuration.
+`api.datasets.update_storage_config` is a convenience wrapper: instantiate the dataset's storage, call its `update_config`, then persist the validated config and matching type column using the caller's session.
+It does not reimplement backend validation or commit the transaction.
+Changing a local root preserves its storage-relative recording locators.
+Deleting a dataset deletes its one-to-one storage configuration.
 
 ### Locators and discovery
 
@@ -138,10 +145,10 @@ recording = await api.datasets.register_recording(session, dataset, locator)
 report = await api.datasets.register_recordings(session, dataset, locators)
 report = await api.datasets.scan_and_register_recordings(session, dataset)
 
-report.registered     # new bindings: recording and locator
+report.registered  # new bindings: recording and locator
 report.already_bound  # existing bindings, including their Recording
-report.duplicates     # duplicate-content locators, including their Recording
-report.failures       # per-locator errors with locator and reason
+report.duplicates  # duplicate-content locators, including their Recording
+report.failures  # per-locator errors with locator and reason
 ```
 
 `register_recording` returns a `Recording` or raises.
@@ -173,9 +180,9 @@ The caller decides whether to roll back the outer transaction.
 
 ```python
 upload = await api.datasets.upload_recording(session, dataset, blob, locator=None)
-upload.recording     # global Recording, pending in the caller's transaction
-upload.locator       # actual storage-relative locator
-upload.created_new   # whether this call created an object in storage
+upload.recording  # global Recording, pending in the caller's transaction
+upload.locator  # actual storage-relative locator
+upload.created_new  # whether this call created an object in storage
 ```
 
 If registration fails after a new object was written, the method deletes only that newly created object.
@@ -185,18 +192,214 @@ A later caller rollback does **not** remove a successfully uploaded object; docu
 Cleanup must refuse to remove a preexisting or still-referenced object.
 Transactional storage promotion is outside this phase.
 
+## Python result and error contracts
+
+This section defines the public result and exception shapes used by storage, registration, upload, resolution, and import APIs.
+
+### Registration reports
+
+Batch registration returns a report.
+Successful entries retain the locator and resulting `Recording`; duplicate entries identify both the duplicate locator and the locator of the binding retained for that recording.
+
+Note that when registering a single recording, the chosen route is to raise the appropriate exception to signal if a. the recording was not found (locator not found) b. its a duplicated recording c.
+file was found but the recording could not be created due to missing metadata (for example if it was not readeable) d. other errors like database errors etc.
+
+```python
+# Single registration should either succeed and return a recording or fail and raise
+# an appropriate exception
+recording = await api.datasets.register_recording(session, dataset, locator)
+```
+
+However for registering multiple locators simultaneously we don't want to raise an exception as that may block valuable registrations, so it's best to return a full report of what happened.
+For each locator there are three options:
+
+1. It succeeded and so the report should include a RegistrationEntry in this case.
+2. It was a duplicate entry and so it was not registered.
+   If the duplicate was created within the same batch, the first should be a successfull registration (RegistrationEntry), and the second one a DuplicateEntry.
+3. It fails to register, and so the report should include the information about why it failed, if possible a human readeable message and type of error, as well as the exception.
+   Exceptions used should mirror the single locator register function.
+
+```python
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class RegistrationEntry:
+    locator: str
+    recording: Recording
+
+
+@dataclass(frozen=True)
+class DuplicateEntry:
+    locator: str
+    recording: Recording
+    retained_locator: str
+
+
+@dataclass(frozen=True)
+class RegistrationFailure:
+    locator: str
+    code: str
+    message: str
+    error: Exception
+
+
+@dataclass(frozen=True)
+class RegistrationCounts:
+    registered: int
+    already_bound: int
+    duplicates: int
+    failures: int
+
+
+@dataclass
+class RegistrationReport:
+    registered: list[RegistrationEntry]
+    already_bound: list[RegistrationEntry]
+    duplicates: list[DuplicateEntry]
+    failures: list[RegistrationFailure]
+
+    @property
+    def counts(self) -> RegistrationCounts: ...
+```
+
+A per-locator failure is represented in `failures`.
+Storage-wide discovery failures and failures opening the caller's SQLAlchemy transaction/savepoint raise to the caller and do not produce a completed report.
+I.e. if the full operation fails (not due to individual locators) then the function should raise an appropriate exception.
+
+### Upload result and cleanup errors
+
+When an upload occurrs
+
+```python
+result = await api.datasets.upload_recording(session, dataset, blob)
+```
+
+it should return info about the operation, including whether it did create a new recording (because it may be that it was already present and no new recording was necessary) and the assigned locator (which could be automatically assigned if not user-provided)
+
+```python
+@dataclass(frozen=True)
+class UploadResult:
+    recording: Recording
+    locator: str
+    created_new: bool
+```
+
+The function should raise appropriate exceptions if the upload process itself fails.
+If the upload succeeds but the registration fails, it should use the same exceptions as the register_recording function and clean up the uploaded recording (in fact it should use the register_recording function).
+If cleanup itself fails, it should raise `UploadCleanupError` with `locator`, `registration_error`, and `cleanup_error` attributes and chain the registration error as the cause.
+Explicit cleanup of an upload whose database transaction was rolled back returns a success result or raises a typed cleanup error; it refuses removal when the object pre-existed or is referenced by a binding.
+
+### Error hierarchy
+
+Storage operation errors distinguish malformed or unsafe locators, absent objects, unavailable storage, and denied access.
+Proposed public hierarchy:
+
+```python
+class StorageError(Exception): ...
+
+
+class InvalidLocatorError(StorageError): ...
+
+
+class RecordingNotFoundError(StorageError): ...
+
+
+class StorageUnavailableError(StorageError): ...
+
+
+class StoragePermissionError(StorageError): ...
+
+
+class RegistrationError(Exception): ...
+
+
+class RecordingIdentityMismatchError(RegistrationError): ...
+
+
+class StorageResolutionError(StorageError): ...
+
+
+class UploadCleanupError(Exception): ...
+```
+
+All exceptions should inherit from a common whombat exception but can also inherit from other built in exceptions whenever appropriate.
+Preserve the original exception through exception chaining, expose stable `code` values for errors serialized into reports, and catch only expected storage/recording errors as per-locator failures.
+Programming errors and caller-session failures propagate.
+
+When a trying to resolve a recording storage, it may fail to do so, even in the case where there are datasets (and so storages) that do have it registered.
+In this cases it should throw a meaningful exception, `StorageResolutionError`, which carries ordered attempts so callers can diagnose resolution without parsing its message:
+
+```python
+@dataclass(frozen=True)
+class ResolutionAttempt:
+    dataset_uuid: UUID
+    locator: str
+    error: StorageError
+
+
+class StorageResolutionError(StorageError):
+    attempts: tuple[ResolutionAttempt, ...]
+```
+
+The exception contains failed candidates only; successful resolution returns the selected binding, storage, and locator.
+
+### Dataset import report
+
+Each exported recording has one import outcome. Verified files become dataset bindings; missing, unreadable, or mismatched files appear in the returned report and create no recording or binding for that item. The caller can inspect the report and roll back the import for an exact copy, or commit the available subset. Import completeness is reported at import time. Existing recordings in the database remain unchanged when their exported locator fails verification.
+
+```python
+from dataclasses import dataclass
+from uuid import UUID
+
+
+@dataclass(frozen=True)
+class ImportEntry:
+    source_uuid: UUID
+    source_hash: str
+    locator: str
+    recording: Recording | None
+    binding: DatasetRecording | None
+    error: Exception | None
+
+
+@dataclass
+class DatasetImportReport:
+    dataset: Dataset
+    entries: list[ImportEntry]
+```
+
+A successful entry contains a `recording` and verified `binding`; a failed entry contains an `error` and leaves both fields empty. Compare `source_uuid` and `source_hash` with the successful entry's recording to detect a legacy-to-current identity mapping. Artifact-wide, storage-wide, database, and caller-session failures raise. The caller owns the transaction.
+
+### Migration reports
+
+The resumable legacy identity migration reports unresolved rows, merges, scalar conflicts, locator substitutions, and recovery/audit details.
+Use a separate migration report with recording UUIDs, hashes, attempted locators, outcome, and recovery notes; persist migration audit records when changes to identities, bindings, or references occur.
+
+### Operational logging
+
+Use structured logs for storage config changes, scans, batch registration, uploads and cleanup, dataset imports, storage resolution failures, and identity migration. Include the operation, dataset/recording UUID where available, outcome, counts, and stable error codes. Log a batch summary at `INFO` and an incomplete-import summary at `WARNING`. Log actionable item failures with a bounded number of per-item warnings; keep the full list in the returned report. Log unexpected operation failures and failed upload cleanup at `ERROR` with exception details. Keep routine per-file successes at `DEBUG` to avoid noisy scans.
+
+Log database changes as **pending in the caller's transaction**; an API return or log entry does not imply a commit. Import warnings describe the report returned to the caller, including failed-item counts, so a later rollback is not misrepresented as a completed import. Record identity merges and recovery details in the migration audit as well as operational logs. Logs support diagnosis; the returned import report is the import-time source of completeness information.
+
+Avoid logging audio bytes, credentials, absolute storage roots, and full locator lists. Include individual locators only when diagnosing a specific failure and apply the application's path/redaction policy. Never rely on logs to reconstruct failed imports or deleted data.
+
 ## Recording identity and migration
 
 New recordings use `sha256:<lowercase hex>` of the original encoded file bytes as their canonical hash.
-Derive their public UUID deterministically from the normalized, algorithm-prefixed hash using one fixed project namespace.
+Derive their public UUID with UUIDv5 from the normalized, algorithm-prefixed hash using the fixed project namespace `e4fb3188-3350-5ec0-89e6-8816f025fc5a`, itself UUIDv5 of `https://github.com/mbsantiago/whombat/recordings` in `NAMESPACE_URL`.
 Metadata-only creation of a new SHA-256 recording requires that canonical hash and may leave it unbound; reading its audio then fails clearly.
 Legacy MD5 recordings imported without verifiable files are the migration exception.
 Registration must not bind a file whose computed hash disagrees with an existing recording's claimed identity.
 
 ```python
 recording = await api.recordings.create(
-    session, hash=canonical_hash, duration=duration,
-    samplerate=samplerate, channels=channels,
+    session,
+    hash=canonical_hash,
+    duration=duration,
+    samplerate=samplerate,
+    channels=channels,
 )
 recording = await api.recordings.get_by_hash(session, canonical_hash)
 recording = await api.recordings.get_by_id(session, recording_id)
@@ -225,7 +428,7 @@ Keep the legacy UUID as a migration-only alias to the survivor.
 ### Binding resolution
 
 The database-aware API retrieves candidate `DatasetRecording` bindings; pure preference ordering lives in `whombat.core.storages.resolver`.
-Resolution selects a **binding and its storage**, not a storage alone, because the binding supplies the locator.
+Resolution selects a **locator, dataset and its storage**, not a storage alone.
 
 1. An explicit dataset is authoritative: if its binding or file is unavailable, fail without falling back.
 2. Otherwise try stored workflow provenance.
@@ -237,7 +440,8 @@ If none can be opened, raise a storage-resolution error listing attempted bindin
 
 ```python
 resolved = await api.recordings.resolve_storage(session, recording)
-locator = resolved.binding.locator
+dataset = resolved.dataset
+locator = resolved.locator
 storage = resolved.storage
 ```
 
@@ -282,19 +486,15 @@ from pathlib import Path
 
 exported = await api.datasets.export_dataset(session, dataset)
 imported = await api.datasets.import_dataset(
-    session, exported,
+    session,
+    exported,
     storage=LocalDatasetStorageConfig(
         storage_type="local", schema_version=1, root=Path("/mnt/audio")
     ),
 )
 ```
 
-Import the exported recording identities and metadata, including when their files are unavailable.
-For each locator, verify the file against the exported hash **before** creating a dataset binding.
-Missing or mismatched files leave an unbound recording and produce a per-locator failure in the import report.
-For a legacy MD5 export with an accessible file, compute MD5 once to verify the exported identity, then compute SHA-256 and create or reuse the corresponding recording; report the old-to-new identity mapping and use migration-only UUID aliases where needed.
-An unavailable legacy file remains MD5-identified until it can be verified.
-Imported database changes remain pending until the caller commits.
+For each exported locator, verify its file against the exported hash before creating or reusing a recording and its dataset binding. Missing, unreadable, or mismatched files create neither a recording nor a binding for that import item; report the failure so the caller can roll back for an exact copy or commit the available subset. For a legacy MD5 export with an accessible file, verify the MD5, then compute SHA-256 and create or reuse the corresponding recording; report the old-to-new identity mapping and use migration-only UUID aliases where needed. Imported database changes remain pending until the caller commits.
 
 ## Implementation audit
 
