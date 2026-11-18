@@ -109,7 +109,7 @@ This preserves the current mental model while decoupling the dataset from a hard
 A new first-class `DatasetStorage` concept is introduced.
 It is attached one-to-one to a dataset and represents how files for that dataset are resolved.
 
-In this phase, only a local filesystem storage variant is implemented. Its config owns an absolute root directory, including paths on external drives; there is no global application audio/storage root in the target model. Dataset-recording locators remain relative to this storage root and may not escape it through absolute paths, `..`, or symlinks. The schema and service boundary should still be designed so future backends like S3 can be added without reworking the higher-level API.
+In this phase, only a local filesystem storage variant is implemented. Its config owns an absolute root directory, including paths on external drives; there is no global application audio/storage root in the target model. Dataset-recording locators are stored relative to this storage root. Local storage operations also accept concrete absolute paths within the root as input and normalize them to relative locators; `..` and symlink escapes are rejected. The schema and service boundary should still be designed so future backends like S3 can be added without reworking the higher-level API.
 
 ### DatasetRecording
 

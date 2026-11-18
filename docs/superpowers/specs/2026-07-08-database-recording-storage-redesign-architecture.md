@@ -30,7 +30,7 @@ Split modules by responsibility without artificial fragmentation.
 Each backend defines a Pydantic configuration model.
 Configurations include `schema_version: int` and `storage_type: str`, plus backend-specific fields.
 Prefer flat, clearly named fields unless a nested value is justified.
-The local filesystem config owns an **absolute** root path, including paths on external drives.
+The local filesystem config owns an **absolute** root path, including paths on external drives. A `~/...` input expands to an absolute path before validation and persistence.
 There is no global application audio/storage root in the target API.
 A temporarily unmounted root can be structurally valid even when unavailable.
 
@@ -50,12 +50,12 @@ from whombat.core import build_storage
 from whombat.core.storages import register_builtin_storages
 
 register_builtin_storages()
-storage = build_storage(config)  # config includes type and schema version
+storage = build_storage(config)  # model or mapping with type and version
 ```
 
 Every storage implementation provides `update_config(new_config)` as part of the core storage protocol.
 Implement and test this operation before adding the dataset API wrapper.
-It validates a complete replacement against the backend's Pydantic schema, rejects a change of `storage_type`, and replaces the instance's configuration only after validation succeeds.
+It accepts a backend config model or a mapping of config fields, validates the complete replacement against the backend's Pydantic schema, rejects a change of `storage_type`, and replaces the instance's configuration only after validation succeeds.
 It does not access the database.
 `storage.config` exposes the resulting validated configuration for inspection; callers do not mutate its fields directly.
 
@@ -75,7 +75,7 @@ Deleting a dataset deletes its one-to-one storage configuration.
 A **locator** identifies an object relative to one storage.
 It is neither a universal URI nor a recording identity.
 Backends define and validate their locator syntax.
-Local filesystem locators must not be absolute or escape the configured root through `..` or symlinks.
+Local filesystem operations accept relative locators and concrete absolute paths within the configured root. They normalize accepted paths to storage-relative locators before persistence or export and reject paths that escape the root through `..` or symlinks. Home aliases such as `~/audio.wav` are invalid locator inputs.
 
 Listing is read-only discovery of supported audio objects; it does not register database recordings.
 Start with a simple iterable for local storage.
