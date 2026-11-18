@@ -2,9 +2,10 @@
 
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, DirectoryPath, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from whombat.core.storages import LocalDatasetStorageConfig
 from whombat.schemas.base import BaseSchema
@@ -27,11 +28,18 @@ __all__ = [
 class DatasetStorageCreate(BaseModel):
     """Schema for dataset storage objects created by the user."""
 
-    storage_type: str = Field(default="local", min_length=1)
-    """The storage backend type."""
+    storage_type: Literal["local"] = "local"
+    """The local storage backend type."""
 
     config: "DatasetStorageConfigCreate"
     """The storage backend configuration."""
+
+    def to_config(self) -> LocalDatasetStorageConfig:
+        """Return the validated, versioned config for the storage backend."""
+        config = LocalDatasetStorageConfig(base_dir=self.config.base_dir)
+        if self.storage_type != config.storage_type:
+            raise ValueError("Storage type does not match its configuration")
+        return config
 
 
 class DatasetStorage(BaseModel):
@@ -47,9 +55,20 @@ class DatasetStorage(BaseModel):
 
 
 class LocalDatasetStorageConfigCreate(BaseModel):
-    """Configuration used when creating a local dataset storage."""
+    """User input for a local storage root, including unavailable roots."""
 
-    base_path: DirectoryPath
+    model_config = ConfigDict(extra="forbid")
+
+    base_dir: Path
+    """Absolute storage root, with home aliases expanded."""
+
+    @field_validator("base_dir", mode="before")
+    @classmethod
+    def validate_base_dir(cls, value: object) -> Path:
+        """Use the core storage schema to validate and normalize the root."""
+        return LocalDatasetStorageConfig.model_validate(
+            {"base_dir": value}
+        ).base_dir
 
 
 DatasetStorageConfigCreate = LocalDatasetStorageConfigCreate

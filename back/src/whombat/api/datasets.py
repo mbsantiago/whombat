@@ -618,7 +618,8 @@ class DatasetAPI(
             storage=storage,
         )
 
-        storage_obj = build_storage(data.storage.config)
+        storage_config = data.storage.to_config()
+        storage_obj = build_storage(storage_config)
 
         db_obj = await common.create_object(
             session,
@@ -633,7 +634,7 @@ class DatasetAPI(
             models.DatasetStorage,
             dataset_id=db_obj.id,
             storage_type=data.storage.storage_type,
-            config=data.storage.config.model_dump(mode="json"),
+            config=storage_config.model_dump(mode="json"),
         )
         await session.refresh(db_obj, ["storage"])
         obj = self._schema.model_validate(db_obj)
@@ -643,7 +644,6 @@ class DatasetAPI(
         recording_list = await recordings.create_many(
             session,
             [dict(path=file) for file in file_list],
-            audio_dir=storage_obj,
         )
 
         if recording_list is None:

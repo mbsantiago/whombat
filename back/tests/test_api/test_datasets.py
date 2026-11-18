@@ -5,17 +5,65 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
 
 
-def local_storage(base_path: Path) -> schemas.DatasetStorageCreate:
+def local_storage(base_dir: Path) -> schemas.DatasetStorageCreate:
     return schemas.DatasetStorageCreate(
         storage_type="local",
-        config=schemas.LocalDatasetStorageConfigCreate(base_path=base_path),
+        config=schemas.LocalDatasetStorageConfigCreate(base_dir=base_dir),
     )
+
+
+def test_create_storage_config_accepts_unavailable_absolute_root(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "unmounted"
+    request = schemas.DatasetStorageCreate(
+        config=schemas.LocalDatasetStorageConfigCreate(base_dir=root)
+    )
+
+    assert request.config.base_dir == root
+    assert request.to_config().model_dump(mode="json") == {
+        "storage_type": "local",
+        "schema_version": 1,
+        "base_dir": str(root),
+    }
+
+
+def test_create_storage_config_expands_home_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    request = schemas.LocalDatasetStorageConfigCreate(base_dir=Path("~/audio"))
+
+    assert request.base_dir == tmp_path / "audio"
+
+
+def test_create_storage_config_rejects_relative_root() -> None:
+    with pytest.raises(ValidationError):
+        schemas.LocalDatasetStorageConfigCreate(base_dir=Path("relative"))
+
+
+def test_create_storage_config_rejects_unsupported_version(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValidationError):
+        schemas.LocalDatasetStorageConfigCreate.model_validate(
+            {"base_dir": str(tmp_path), "schema_version": 2}
+        )
+
+
+def test_create_storage_config_rejects_mismatched_type(tmp_path: Path) -> None:
+    config = schemas.LocalDatasetStorageConfigCreate(base_dir=tmp_path)
+    with pytest.raises(ValidationError):
+        schemas.DatasetStorageCreate.model_validate(
+            {"storage_type": "remote", "config": config.model_dump()}
+        )
 
 
 def dataset_base_path(dataset: schemas.Dataset) -> Path:

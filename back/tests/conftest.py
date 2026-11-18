@@ -344,7 +344,7 @@ async def dataset(
         storage=schemas.DatasetStorageCreate(
             storage_type="local",
             config=schemas.LocalDatasetStorageConfigCreate(
-                base_path=dataset_dir
+                base_dir=dataset_dir
             ),
         ),
     )
