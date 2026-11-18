@@ -15,7 +15,6 @@ from whombat.core.storages.exceptions import (
     StoragePermissionError,
     StorageUnavailableError,
 )
-from whombat.core.storages.registry import register_dataset_storage_type
 from whombat.core.storages.types import StorageStatus
 from whombat.core.storages.validation import validate_schema_input
 
@@ -340,9 +339,3 @@ class LocalFilesystemStorage:
             Backend configured with the validated local root.
         """
         return cls(config=config)
-
-
-register_dataset_storage_type(
-    LocalDatasetStorageConfig,
-    LocalFilesystemStorage,
-)

@@ -12,6 +12,19 @@ from whombat.core.storages.registry import (
 )
 from whombat.core.storages.types import DatasetStorage, StorageStatus
 
+
+def register_built_in_dataset_storage_types() -> None:
+    """Register the built-in dataset storage backends."""
+    if not get_dataset_storage_config_model("local"):
+        register_dataset_storage_type(
+            LocalDatasetStorageConfig,
+            LocalFilesystemStorage,
+        )
+
+
+register_built_in_dataset_storage_types()
+
+
 __all__ = [
     "DatasetStorage",
     "StorageStatus",
@@ -21,4 +34,5 @@ __all__ = [
     "LocalFilesystemStorage",
     "LocalDatasetStorageConfig",
     "register_dataset_storage_type",
+    "register_built_in_dataset_storage_types",
 ]

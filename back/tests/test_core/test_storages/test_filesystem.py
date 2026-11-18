@@ -1,5 +1,7 @@
 """Local storage locator validation tests."""
 
+import subprocess
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -323,6 +325,24 @@ class TestLocalStorageConfiguration:
         config = LocalDatasetStorageConfig(base_dir=tmp_path)
         storage = build_storage(config.model_dump())
         assert isinstance(storage, LocalFilesystemStorage)
+
+    def test_python_api_bootstraps_built_in_backend(self) -> None:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from pathlib import Path\n"
+                "from whombat.core.storages import *\n"
+                "from whombat.core import build_storage\n"
+                'storage = build_storage({"storage_type": "local", '
+                '"schema_version": 1, "base_dir": str(Path.cwd())})\n'
+                "assert isinstance(storage, LocalFilesystemStorage)\n",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
 
     def test_factory_rejects_unknown_type(self, tmp_path: Path) -> None:
         config = LocalDatasetStorageConfig(base_dir=tmp_path)
