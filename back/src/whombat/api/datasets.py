@@ -3,10 +3,12 @@
 import datetime
 import uuid
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import BinaryIO, Sequence
 
 import pandas as pd
+from pydantic import BaseModel
 from soundevent import data
 from soundevent.io.aoef import AOEFObject, to_aeof
 from sqlalchemy import select, tuple_
@@ -18,10 +20,9 @@ from whombat.api.common import BaseAPI
 from whombat.api.io import aoef
 from whombat.api.recordings import recordings
 from whombat.core import files
-from whombat.core.storages import (
-    LocalDatasetStorageConfig,
-    build_storage,
-)
+from whombat.core.storages import DatasetStorage as StorageBackend
+from whombat.core.storages import LocalDatasetStorageConfig, build_storage
+from whombat.core.storages.exceptions import StorageConfigurationError
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
 from whombat.system import get_settings
@@ -43,6 +44,52 @@ class DatasetAPI(
 ):
     _model = models.Dataset
     _schema = schemas.Dataset
+
+    @staticmethod
+    def _build_storage_from_row(row: models.DatasetStorage) -> StorageBackend:
+        if row.config.get("storage_type") != row.storage_type:
+            raise StorageConfigurationError(
+                "Stored dataset storage type does not match its config"
+            )
+        return build_storage(row.config)
+
+    async def get_storage(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> StorageBackend:
+        """Load the dataset's configured backend from the database."""
+        row = await common.get_object(
+            session,
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id == dataset.id,
+        )
+        return self._build_storage_from_row(row)
+
+    async def update_storage_config(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        config: BaseModel | Mapping[str, object],
+    ) -> StorageBackend:
+        """Validate and persist a replacement config in the caller's session.
+
+        A complete, valid replacement can also repair an inconsistent stored
+        config while regular storage reads report the inconsistency.
+        """
+        row = await common.get_object(
+            session,
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id == dataset.id,
+        )
+        try:
+            storage = self._build_storage_from_row(row)
+        except StorageConfigurationError:
+            storage = build_storage(config)
+        storage.update_config(config)
+        replacement = storage.config.model_dump(mode="json")
+        row.storage_type = replacement["storage_type"]
+        row.config = replacement
+        await session.flush()
+        return storage
 
     @staticmethod
     def _instantiate_storage_from_dataset(
