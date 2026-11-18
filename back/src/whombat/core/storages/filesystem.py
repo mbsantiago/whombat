@@ -1,5 +1,6 @@
 """Local filesystem-backed dataset storage definitions."""
 
+import os
 import stat
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,6 +16,7 @@ from whombat.core.storages.exceptions import (
     StorageUnavailableError,
 )
 from whombat.core.storages.registry import register_dataset_storage_type
+from whombat.core.storages.types import StorageStatus
 from whombat.core.storages.validation import validate_schema_input
 
 __all__ = [
@@ -169,6 +171,32 @@ class LocalFilesystemStorage:
             ) from exc
         if not stat.S_ISDIR(root_mode):
             raise StorageUnavailableError("Local storage root is unavailable")
+
+    def check_status(self) -> StorageStatus:
+        """Check read access to the configured root at this moment.
+
+        Returns
+        -------
+        StorageStatus
+            Health and any storage error observed while opening the root.
+        """
+        try:
+            self._check_root()
+            with os.scandir(self.base_dir):
+                pass
+        except (StorageUnavailableError, StoragePermissionError) as exc:
+            return StorageStatus(healthy=False, error=exc)
+        except PermissionError as exc:
+            error = StoragePermissionError("Access to storage root denied")
+            error.__cause__ = exc
+            return StorageStatus(healthy=False, error=error)
+        except OSError as exc:
+            error = StorageUnavailableError(
+                "Local storage root is unavailable"
+            )
+            error.__cause__ = exc
+            return StorageStatus(healthy=False, error=error)
+        return StorageStatus(healthy=True)
 
     def has_locator(self, locator: str) -> bool:
         """Check whether a regular file exists at a locator.

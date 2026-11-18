@@ -1,13 +1,35 @@
+from __future__ import annotations
+
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Generic, Protocol, Self, TypeVar
+from typing import TYPE_CHECKING, BinaryIO, Generic, Protocol, Self, TypeVar
 
 from pydantic import BaseModel
 
-__all__ = ["DatasetStorage"]
+if TYPE_CHECKING:
+    from whombat.core.storages.exceptions import StorageError
+
+__all__ = ["DatasetStorage", "StorageStatus"]
 
 
 StorageConfig = TypeVar("StorageConfig", bound=BaseModel)
+
+
+@dataclass(frozen=True, slots=True)
+class StorageStatus:
+    """Point-in-time diagnostic for a storage backend.
+
+    Attributes
+    ----------
+    healthy
+        Whether the backend was accessible during the check.
+    error
+        Storage failure observed during the check, if any.
+    """
+
+    healthy: bool
+    error: StorageError | None = None
 
 
 class DatasetStorage(Generic[StorageConfig], Protocol):
@@ -35,6 +57,10 @@ class DatasetStorage(Generic[StorageConfig], Protocol):
 
     def has_locator(self, locator: str) -> bool:
         """Return false only when an object is absent; raise other errors."""
+        ...
+
+    def check_status(self) -> StorageStatus:
+        """Return a diagnostic snapshot of the backend's read access."""
         ...
 
     def open_recording(self, locator: str) -> BinaryIO:

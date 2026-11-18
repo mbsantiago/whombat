@@ -10,12 +10,11 @@ from whombat.core.storages.registry import (
     get_dataset_storage_type,
     register_dataset_storage_type,
 )
-from whombat.core.storages.types import (
-    DatasetStorage,
-)
+from whombat.core.storages.types import DatasetStorage, StorageStatus
 
 __all__ = [
     "DatasetStorage",
+    "StorageStatus",
     "build_storage",
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",

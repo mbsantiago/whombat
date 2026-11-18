@@ -7,6 +7,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from whombat.core import build_storage
+from whombat.core.storages import StorageStatus
 from whombat.core.storages.exceptions import (
     InvalidLocatorError,
     RecordingNotFoundError,
@@ -137,6 +138,104 @@ class TestLocalFilesystemLocators:
             storage.has_locator(locator)
         with pytest.raises(InvalidLocatorError):
             storage.open_recording(locator)
+
+
+class TestLocalStorageStatus:
+    """Check root availability without caching the result."""
+
+    def test_existing_directory_is_healthy(self, tmp_path: Path) -> None:
+        storage = LocalFilesystemStorage({"base_dir": str(tmp_path)})
+
+        assert storage.check_status() == StorageStatus(healthy=True)
+
+    def test_existing_directory_outside_home_is_healthy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root = tmp_path / "external-drive"
+        root.mkdir()
+        monkeypatch.setattr(
+            Path, "home", classmethod(lambda _cls: tmp_path / "other-home")
+        )
+        assert not root.is_relative_to(Path.home())
+        storage = LocalFilesystemStorage({"base_dir": str(root)})
+
+        assert storage.check_status() == StorageStatus(healthy=True)
+
+    def test_missing_root_is_unavailable(self, tmp_path: Path) -> None:
+        root = tmp_path / "missing"
+        storage = LocalFilesystemStorage({"base_dir": str(root)})
+
+        status = storage.check_status()
+        assert status.healthy is False
+        assert isinstance(status.error, StorageUnavailableError)
+        assert isinstance(status.error.__cause__, FileNotFoundError)
+
+        root.mkdir()
+        assert storage.check_status() == StorageStatus(healthy=True)
+
+    def test_file_root_is_unavailable(self, tmp_path: Path) -> None:
+        file = tmp_path / "not-a-directory"
+        file.write_bytes(b"data")
+        storage = LocalFilesystemStorage({"base_dir": str(file)})
+
+        status = storage.check_status()
+        assert status.healthy is False
+        assert isinstance(status.error, StorageUnavailableError)
+
+    def test_denied_root_stat_reports_permission_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        storage = LocalFilesystemStorage({"base_dir": str(tmp_path)})
+        original_stat = Path.stat
+
+        def deny_root_stat(path: Path, *, follow_symlinks: bool = True):
+            if path == tmp_path:
+                raise PermissionError("denied")
+            return original_stat(path, follow_symlinks=follow_symlinks)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "stat", deny_root_stat)
+            status = storage.check_status()
+
+        assert status.healthy is False
+        assert isinstance(status.error, StoragePermissionError)
+        assert isinstance(status.error.__cause__, PermissionError)
+
+    def test_denied_directory_scan_reports_permission_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        storage = LocalFilesystemStorage({"base_dir": str(tmp_path)})
+
+        def deny_scan(_root: Path) -> None:
+            raise PermissionError("denied")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                "whombat.core.storages.filesystem.os.scandir", deny_scan
+            )
+            status = storage.check_status()
+
+        assert status.healthy is False
+        assert isinstance(status.error, StoragePermissionError)
+        assert isinstance(status.error.__cause__, PermissionError)
+
+    def test_directory_scan_io_error_reports_unavailability(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        storage = LocalFilesystemStorage({"base_dir": str(tmp_path)})
+
+        def fail_scan(_root: Path) -> None:
+            raise OSError("Remote filesystem unavailable")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                "whombat.core.storages.filesystem.os.scandir", fail_scan
+            )
+            status = storage.check_status()
+
+        assert status.healthy is False
+        assert isinstance(status.error, StorageUnavailableError)
+        assert isinstance(status.error.__cause__, OSError)
 
 
 class TestLocalStorageConfiguration:
