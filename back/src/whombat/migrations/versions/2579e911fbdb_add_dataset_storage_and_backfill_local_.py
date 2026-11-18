@@ -121,7 +121,9 @@ def upgrade() -> None:
             "storage_type", sa.String(), nullable=False, server_default="local"
         ),
         sa.Column("config", sa.JSON(), nullable=False),
-        sa.ForeignKeyConstraint(["dataset_id"], ["dataset.id"]),
+        sa.ForeignKeyConstraint(
+            ["dataset_id"], ["dataset.id"], ondelete="CASCADE"
+        ),
         sa.PrimaryKeyConstraint("dataset_id"),
     )
 

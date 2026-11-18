@@ -181,12 +181,13 @@ async def test_mismatched_storage_type_can_be_repaired(
     )
 
 
-async def test_deleting_dataset_cascades_to_storage(
+async def test_deleting_dataset_removes_storage(
     session: AsyncSession, dataset: schemas.Dataset
 ) -> None:
     await api.datasets.delete(session, dataset)
 
-    assert await session.get(models.DatasetStorage, dataset.id) is None
+    with pytest.raises(exceptions.NotFoundError):
+        await api.datasets.get_storage(session, dataset)
 
 
 async def test_get_storage_reports_missing_config(

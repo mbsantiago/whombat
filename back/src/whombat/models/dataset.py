@@ -110,7 +110,7 @@ class DatasetStorage(Base):
     __tablename__ = "dataset_storage"
 
     dataset_id: orm.Mapped[int] = orm.mapped_column(
-        ForeignKey("dataset.id"),
+        ForeignKey("dataset.id", ondelete="CASCADE"),
         nullable=False,
         primary_key=True,
     )

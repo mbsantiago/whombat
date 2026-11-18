@@ -1,6 +1,7 @@
 """Function to initialize the database."""
 
 import logging
+import sqlite3
 from contextlib import asynccontextmanager
 from enum import Enum
 from pathlib import Path
@@ -266,6 +267,8 @@ async def get_async_session(
 
 
 def is_sqlite(dbapi_connection: DBAPIConnection) -> bool:
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        return True
     dbapi = getattr(dbapi_connection, "dbapi", None)
     return dbapi is not None and hasattr(dbapi, "sqlite_version")
 
