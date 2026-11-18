@@ -2521,16 +2521,16 @@ wheels = [
 
 [[package]]
 name = "pytest-alembic"
-version = "0.12.1"
+version = "0.13.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
     { name = "pytest" },
     { name = "sqlalchemy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f9/37/ad095d92242fe5c6b4b793191240375c01f6508960f31179de7f0e22cb96/pytest_alembic-0.12.1.tar.gz", hash = "sha256:4e2b477d93464d0cfe80487fdf63922bfd22f29153ca980c1bccf1dbf833cf12", size = 30635, upload-time = "2025-05-27T14:15:29.85Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/f3/cc81c095bdac643b22424e3a906845c547884efbd28188c9e63929501b5a/pytest_alembic-0.13.2.tar.gz", hash = "sha256:b91d09dd1fe6345c0c4b5e78d22e012b8edb3e43800df5e64a98b87e85751505", size = 41668, upload-time = "2026-10-28T16:55:55.875Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/f4/ded73992f972360adf84781b7e58729a3778e4358d482e1fe375c83948b4/pytest_alembic-0.12.1-py3-none-any.whl", hash = "sha256:d0d6be79f1c597278fbeda08c5558e7b8770af099521b0aa164e0df4aed945da", size = 36571, upload-time = "2025-05-27T14:15:28.817Z" },
+    { url = "https://files.pythonhosted.org/packages/93/ec/fd63ae8c7180ab368249836a499e32a11a39f9b7bbfd5e55780ceb981873/pytest_alembic-0.13.2-py3-none-any.whl", hash = "sha256:8e966cc1ce185f00aa5632bd7fc9b1d8527e45e373eaab281a47d461f3a95fc5", size = 46360, upload-time = "2026-10-28T16:55:54.87Z" },
 ]
 
 [[package]]
