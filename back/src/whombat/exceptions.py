@@ -1,6 +1,7 @@
 """Custom exceptions for Whombat."""
 
 __all__ = [
+    "WhombatError",
     "NotFoundError",
     "DuplicateObjectError",
     "MissingDatabaseError",
@@ -14,32 +15,56 @@ class SettingsError(RuntimeError):
     """Raised when a Whombat settings file cannot be loaded."""
 
 
-class NotFoundError(RuntimeError):
-    """Raised when a resource is not found."""
+class WhombatError(Exception):
+    """Base class for application-defined errors.
 
-
-class DuplicateObjectError(RuntimeError):
-    """Raised when a duplicate object was tried to be created.
-
-    This is used for tags or for other resources are uniquely identified
-    by a set of fields.
+    Catch this class at application boundaries to handle Whombat errors while
+    allowing unrelated Python and database exceptions to propagate.
     """
 
 
-class MissingDatabaseError(RuntimeError):
-    """Raised when the database is not available."""
+class NotFoundError(RuntimeError, WhombatError):
+    """Raised when an application resource lookup finds no matching object.
 
-
-class DataIntegrityError(RuntimeError):
-    """Raised if the operation is canceled due to database constraints.
-
-    These could be caused by cascading deletes clashing with foreign keys
-    restrictions.
+    Storage-specific file lookups use ``RecordingNotFoundError`` instead.
     """
 
 
-class DataFormatError(RuntimeError):
-    """Raised if the data is not in the expected format."""
+class DuplicateObjectError(RuntimeError, WhombatError):
+    """Raised when a unique application object already exists.
+
+    Use for tags and other resources identified by a unique set of fields.
+    The message identifies the conflicting object or unique constraint.
+    """
+
+
+class MissingDatabaseError(RuntimeError, WhombatError):
+    """Raised when the configured database cannot be opened or reached.
+
+    The original connection failure can be retained as ``__cause__``.
+    """
+
+
+class DataIntegrityError(RuntimeError, WhombatError):
+    """Raised when database constraints prevent an operation.
+
+    Cascading deletes can conflict with foreign-key restrictions. The
+    message describes the constraint failure and its affected objects.
+    """
+
+
+class DataFormatError(RuntimeError, WhombatError):
+    """Raised when imported or supplied data has an unexpected format.
+
+    Attributes
+    ----------
+    format : str
+        Expected format name.
+    name : str | None
+        Name of the input, if available.
+    details : str | None
+        Additional information about the format error.
+    """
 
     format: str
     """The expected format."""

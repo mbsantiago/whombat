@@ -350,7 +350,7 @@ async def dataset_recording(
     random_wav_factory: Callable[..., Path],
 ):
     assert dataset.storage is not None
-    dataset_audio_dir = Path(dataset.storage.config.base_path)
+    dataset_audio_dir = Path(dataset.storage.config.base_dir)
     recording = await api.recordings.create(
         session,
         path=random_wav_factory(path=dataset_dir / "test_audio.wav"),

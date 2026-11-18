@@ -20,7 +20,7 @@ def local_storage(base_path: Path) -> schemas.DatasetStorageCreate:
 
 def dataset_base_path(dataset: schemas.Dataset) -> Path:
     assert dataset.storage is not None
-    return Path(dataset.storage.config.base_path)
+    return Path(dataset.storage.config.base_dir)
 
 
 async def test_created_dataset_is_stored_in_the_database(

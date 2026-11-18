@@ -5,18 +5,20 @@ from whombat.core.storages.filesystem import (
     LocalFilesystemStorage,
 )
 from whombat.core.storages.registry import (
-    DatasetStorage,
+    build_storage,
     get_dataset_storage_config_model,
     get_dataset_storage_type,
-    instantiate_dataset_storage,
     register_dataset_storage_type,
+)
+from whombat.core.storages.types import (
+    DatasetStorage,
 )
 
 __all__ = [
     "DatasetStorage",
+    "build_storage",
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",
-    "instantiate_dataset_storage",
     "LocalFilesystemStorage",
     "LocalDatasetStorageConfig",
     "register_dataset_storage_type",

@@ -20,7 +20,7 @@ from whombat.api.recordings import recordings
 from whombat.core import files
 from whombat.core.storages import (
     LocalDatasetStorageConfig,
-    instantiate_dataset_storage,
+    build_storage,
 )
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
@@ -51,10 +51,7 @@ class DatasetAPI(
         if dataset.storage is None:
             raise LookupError("Dataset storage is not configured")
 
-        return instantiate_dataset_storage(
-            dataset.storage.storage_type,
-            dataset.storage.config,
-        )
+        return build_storage(dataset.storage.config)
 
     async def update(
         self,
@@ -86,9 +83,6 @@ class DatasetAPI(
         whombat.exceptions.NotFoundError
             If no dataset with the given UUID exists.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
         return await super().update(session, obj, data)
 
     async def get_by_audio_dir(
@@ -521,7 +515,7 @@ class DatasetAPI(
             dataset_id=db_obj.id,
             storage_type="local",
             config=LocalDatasetStorageConfig(
-                base_path=dataset_audio_dir
+                base_dir=dataset_audio_dir
             ).model_dump(mode="json"),
         )
         await session.refresh(db_obj, ["storage"])
@@ -624,10 +618,7 @@ class DatasetAPI(
             storage=storage,
         )
 
-        storage_obj = instantiate_dataset_storage(
-            data.storage.storage_type,
-            data.storage.config,
-        )
+        storage_obj = build_storage(data.storage.config)
 
         db_obj = await common.create_object(
             session,
@@ -647,12 +638,12 @@ class DatasetAPI(
         await session.refresh(db_obj, ["storage"])
         obj = self._schema.model_validate(db_obj)
 
-        file_list = storage_obj.list_audio_files()
+        file_list = storage_obj.list_locators()
 
         recording_list = await recordings.create_many(
             session,
             [dict(path=file) for file in file_list],
-            audio_dir=storage_obj.resolve_path(Path()),
+            audio_dir=storage_obj,
         )
 
         if recording_list is None:

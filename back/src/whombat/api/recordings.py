@@ -25,7 +25,7 @@ from whombat.api.tags import tags
 from whombat.api.users import users
 from whombat.core import files
 from whombat.core.common import remove_duplicates
-from whombat.core.storages import DatasetStorage, instantiate_dataset_storage
+from whombat.core.storages import DatasetStorage, build_storage
 from whombat.system import get_settings
 
 __all__ = [
@@ -189,10 +189,7 @@ class RecordingAPI(
         if storage_model is None:
             raise LookupError("Dataset storage is not configured")
 
-        storage = instantiate_dataset_storage(
-            storage_model.storage_type,
-            storage_model.parsed_config,
-        )
+        storage = build_storage(storage_model.parsed_config)
         return dataset_recording, storage
 
     async def create(
