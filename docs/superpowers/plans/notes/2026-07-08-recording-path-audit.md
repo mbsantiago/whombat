@@ -38,9 +38,7 @@ The initial scan returned **263 matches** across code, signatures, and comments.
 
 ## Existing migration: loss of unbound recordings
 
-Alembic revision `2579e911fbdb` creates `dataset_storage` and copies `dataset.audio_dir` into JSON as `{"base_path": "<relative path>"}`. It then logs and **deletes every recording without a `dataset_recording` row**. `tests/test_database/test_migrations.py:test_upgrade_deletes_orphan_recordings_and_logs_warning` asserts this behavior.
-
-Revision `2579e911fbdb` was introduced on this feature branch and can be corrected in place before the feature ships. Its backfill should preserve unbound recordings and produce the intended storage config. Update the migration test to expect preservation. A database that already ran the current branch revision has lost any deleted rows; restoring those rows and their related data requires a pre-upgrade backup. The migration log records identifiers and paths.
+The baseline form of Alembic revision `2579e911fbdb` created `dataset_storage` with `{"base_path": "<relative path>"}` and deleted every recording without a `dataset_recording` row. The amended revision backfills absolute, versioned local configs and preserves unbound recordings. Missing, invalid, or relative legacy audio settings trigger a logged and user-visible warning before the backfill uses the user's home directory as its root. `tests/test_database/test_migrations/test_2579e911fbdb.py` checks these outcomes. Databases that ran the earlier branch revision use a pre-upgrade backup to restore deleted rows and their related data; the earlier migration log recorded their identifiers and paths.
 
 The [Python fixture generator](../../../../back/tests/test_database/fixtures/recording_storage_stage0.py) demonstrates the migration with synthetic data. Run it from `back/` and supply a new output directory:
 
@@ -48,7 +46,7 @@ The [Python fixture generator](../../../../back/tests/test_database/fixtures/rec
 python tests/test_database/fixtures/recording_storage_stage0.py /tmp/whombat-stage0-example
 ```
 
-With the migration as currently written, `pre-storage.sqlite` has two recordings, including one unbound recording; `post-storage.sqlite` has one recording and a storage config containing `{"base_path":"field/audio"}`. After the feature-branch migration is corrected, the generator should show two recordings after migration. The bundled `back/whombat.db` is at revision `2579e911fbdb` and has zero datasets and recordings, so the generated files provide populated examples for migration tests.
+The generator produces `pre-storage.sqlite` and `post-storage.sqlite` with two recordings each, including one unbound recording. The post-migration config has `storage_type`, `schema_version`, and an absolute `base_dir` beneath the generator's synthetic audio root. The bundled `back/whombat.db` is at revision `2579e911fbdb` and has zero datasets and recordings, so the generated files provide populated examples for migration tests.
 
 ## Test baseline
 
@@ -71,7 +69,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -p pytest_asyncio.plugin \
   tests/test_api/test_audio.py -q
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest \
   -p pytest_asyncio.plugin -p pytest_alembic.plugin.fixtures \
-  tests/test_database/test_migrations.py -q
+  tests/test_database/test_migrations -q
 .venv/bin/ruff check src tests
 .venv/bin/ty check src
 python -m alembic heads

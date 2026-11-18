@@ -5,7 +5,7 @@ import os
 import random
 import shutil
 import string
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import AsyncGenerator, Optional
 
@@ -15,6 +15,10 @@ import soundevent
 import soundfile as sf
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.test_database.fixtures.isolated_settings import (
+    temporary_whombat_settings,
+)
 
 from whombat import api, cache, schemas
 from whombat.system import get_database_url, init_database
@@ -65,6 +69,13 @@ def clear_api_cache() -> None:
     api.clip_evaluations._cache.clear()
     api.sound_event_evaluations._cache.clear()
     api.evaluation_sets._cache.clear()
+
+
+@pytest.fixture
+def isolated_whombat_settings_dir(tmp_path: Path) -> Iterator[Path]:
+    """Provide a temporary settings directory with an isolated audio root."""
+    with temporary_whombat_settings(parent_dir=tmp_path) as settings_dir:
+        yield settings_dir
 
 
 @pytest.fixture

@@ -1,0 +1,262 @@
+"""Upgrade tests for the dataset storage backfill revision."""
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import inspect
+
+from whombat.system.data import get_whombat_settings_file
+from whombat.system.settings import (
+    Settings,
+    get_settings,
+    write_settings_to_file,
+)
+
+
+@pytest.fixture
+def migrated_dataset_row(alembic_runner, alembic_engine):
+    """Create a legacy dataset row before dataset storage backfill."""
+    alembic_runner.migrate_up_to("a8a44e0eea11")
+
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO dataset (id, uuid, name, description, audio_dir, created_on) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                1,
+                str(uuid4()),
+                "dataset-a",
+                "desc",
+                "dataset-a/audio",
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    class Row:
+        id = 1
+        audio_dir = "dataset-a/audio"
+
+    return Row()
+
+
+@pytest.fixture
+def orphan_recording_row(alembic_runner, alembic_engine):
+    """Create a legacy orphan recording row before dataset storage backfill."""
+    alembic_runner.migrate_up_to("a8a44e0eea11")
+
+    orphan_uuid = str(uuid4())
+    orphan_hash = "sha256:orphan"
+    orphan_path = "orphan.wav"
+
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO recording (id, uuid, hash, path, duration, samplerate, channels, time_expansion, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                1,
+                orphan_uuid,
+                orphan_hash,
+                orphan_path,
+                1.0,
+                44100,
+                1,
+                1.0,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    return {
+        "id": 1,
+        "uuid": orphan_uuid,
+        "hash": orphan_hash,
+        "path": orphan_path,
+    }
+
+
+def test_upgrade_backfills_dataset_storage(
+    alembic_runner, migrated_dataset_row, alembic_engine, tmp_path: Path
+):
+    audio_root = tmp_path / "saved-audio-root"
+    write_settings_to_file(Settings(audio_dir=audio_root))
+    alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        storage_rows = conn.exec_driver_sql(
+            "SELECT dataset_id, storage_type, config FROM dataset_storage"
+        ).fetchall()
+
+    assert len(storage_rows) == 1
+    dataset_id, storage_type, config = storage_rows[0]
+
+    assert dataset_id == migrated_dataset_row.id
+    assert storage_type == "local"
+    assert json.loads(config) == {
+        "storage_type": "local",
+        "schema_version": 1,
+        "base_dir": str(audio_root / migrated_dataset_row.audio_dir),
+    }
+
+
+def test_upgrade_resolves_relative_dataset_dir_against_configured_audio_root(
+    alembic_runner,
+    alembic_engine,
+    migrated_dataset_row,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Backfill a relative legacy dataset path beneath the configured root."""
+    audio_root = tmp_path / "whombat-audio"
+    monkeypatch.setenv("WHOMBAT_AUDIO_DIR", str(audio_root))
+    get_settings.cache_clear()
+    try:
+        alembic_runner.migrate_up_one()
+    finally:
+        get_settings.cache_clear()
+
+    with alembic_engine.connect() as conn:
+        config_json = conn.exec_driver_sql(
+            "SELECT config FROM dataset_storage WHERE dataset_id = ?",
+            (migrated_dataset_row.id,),
+        ).scalar_one()
+
+    assert json.loads(config_json) == {
+        "storage_type": "local",
+        "schema_version": 1,
+        "base_dir": str(audio_root / migrated_dataset_row.audio_dir),
+    }, json.loads(config_json)
+
+
+def test_upgrade_preserves_absolute_dataset_audio_dir(
+    alembic_runner,
+    alembic_engine,
+    migrated_dataset_row,
+    tmp_path: Path,
+) -> None:
+    """Retain an existing absolute dataset root without prefixing it."""
+    absolute_root = tmp_path / "external-drive" / "recordings"
+    write_settings_to_file(Settings(audio_dir=tmp_path / "legacy-audio"))
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE dataset SET audio_dir = ? WHERE id = ?",
+            (str(absolute_root), migrated_dataset_row.id),
+        )
+
+    alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        config_json = conn.exec_driver_sql(
+            "SELECT config FROM dataset_storage WHERE dataset_id = ?",
+            (migrated_dataset_row.id,),
+        ).scalar_one()
+
+    assert json.loads(config_json) == {
+        "storage_type": "local",
+        "schema_version": 1,
+        "base_dir": str(absolute_root),
+    }
+
+
+def test_upgrade_warns_on_relative_configured_audio_root(
+    alembic_runner, migrated_dataset_row, alembic_engine, caplog
+) -> None:
+    """Use home with a warning when the configured audio root is relative."""
+    write_settings_to_file(Settings(audio_dir=Path("relative-root")))
+
+    with (
+        caplog.at_level("WARNING"),
+        pytest.warns(UserWarning, match="using home audio root"),
+    ):
+        alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        config_json = conn.exec_driver_sql(
+            "SELECT config FROM dataset_storage WHERE dataset_id = ?",
+            (migrated_dataset_row.id,),
+        ).scalar_one()
+    assert json.loads(config_json)["base_dir"] == str(
+        Path.home() / migrated_dataset_row.audio_dir
+    )
+    assert "Configured audio root relative-root is relative" in caplog.text
+
+
+def test_upgrade_warns_on_invalid_settings_file(
+    alembic_runner, migrated_dataset_row, alembic_engine, caplog
+) -> None:
+    """Log the home fallback while retaining an invalid settings file."""
+    settings_file = get_whombat_settings_file()
+    settings_file.write_text("{invalid")
+
+    with (
+        caplog.at_level("WARNING"),
+        pytest.warns(UserWarning, match="using home audio root"),
+    ):
+        alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        config_json = conn.exec_driver_sql(
+            "SELECT config FROM dataset_storage WHERE dataset_id = ?",
+            (migrated_dataset_row.id,),
+        ).scalar_one()
+    assert json.loads(config_json)["base_dir"] == str(
+        Path.home() / migrated_dataset_row.audio_dir
+    )
+    assert "audio settings could not be loaded" in caplog.text
+    assert settings_file.read_text() == "{invalid"
+
+
+def test_upgrade_warns_on_missing_settings_file(
+    alembic_runner, migrated_dataset_row, alembic_engine, caplog
+) -> None:
+    """Log the home fallback when legacy settings are missing."""
+    with (
+        caplog.at_level("WARNING"),
+        pytest.warns(UserWarning, match="using home audio root"),
+    ):
+        alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        config_json = conn.exec_driver_sql(
+            "SELECT config FROM dataset_storage WHERE dataset_id = ?",
+            (migrated_dataset_row.id,),
+        ).scalar_one()
+    assert json.loads(config_json)["base_dir"] == str(
+        Path.home() / migrated_dataset_row.audio_dir
+    )
+    assert "settings file" in caplog.text
+
+
+def test_upgrade_rejects_relative_dataset_dir_outside_audio_root(
+    alembic_runner,
+    migrated_dataset_row,
+    alembic_engine,
+    tmp_path: Path,
+) -> None:
+    """Reject legacy paths that escape the configured audio root."""
+    write_settings_to_file(Settings(audio_dir=tmp_path / "legacy-audio"))
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE dataset SET audio_dir = ? WHERE id = ?",
+            ("../outside", migrated_dataset_row.id),
+        )
+
+    with pytest.raises(ValueError, match="escapes the configured root"):
+        alembic_runner.migrate_up_one()
+    with alembic_engine.connect() as conn:
+        assert not inspect(conn).has_table("dataset_storage")
+
+
+def test_upgrade_preserves_unbound_recordings(
+    alembic_runner, orphan_recording_row, alembic_engine
+):
+    alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        row = conn.exec_driver_sql(
+            "SELECT id, uuid, hash, path FROM recording WHERE id = ?",
+            (orphan_recording_row["id"],),
+        ).one()
+
+    assert dict(zip(("id", "uuid", "hash", "path"), row, strict=True)) == (
+        orphan_recording_row
+    )

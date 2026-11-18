@@ -9,6 +9,7 @@ The output directory must not exist. No real Whombat database is opened.
 
 import argparse
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,13 @@ from alembic import command
 
 from whombat.system import database
 from whombat.system.settings import Settings
+
+if __package__ is None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from tests.test_database.fixtures.isolated_settings import (
+    temporary_whombat_settings,
+)
 
 LEGACY_REVISION = "a8a44e0eea11"
 BOUND_RECORDING_ID = 1
@@ -128,7 +136,10 @@ def make_review_snapshots(output_dir: Path) -> None:
     before_file = output_dir / "pre-storage.sqlite"
     save_database_snapshot(scratch_file, before_file)
 
-    command.upgrade(config, "head")
+    with temporary_whombat_settings(
+        audio_root=output_dir / "audio-root", parent_dir=output_dir
+    ):
+        command.upgrade(config, "head")
     after_file = output_dir / "post-storage.sqlite"
     save_database_snapshot(scratch_file, after_file)
     scratch_file.unlink()

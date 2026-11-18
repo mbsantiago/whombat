@@ -7,10 +7,17 @@ Create Date: 2026-07-09 11:15:01.533549
 """
 
 import logging
+import os
+import warnings
+from pathlib import Path
 from typing import Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
+from pydantic import ValidationError
+
+from whombat.system.data import get_whombat_settings_file
+from whombat.system.settings import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +28,92 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+def _default_audio_root(reason: str) -> Path:
+    """Warn about a settings problem and use the legacy home default."""
+    home = Path.home()
+    message = (
+        f"{reason}; using home audio root {home} for dataset storage "
+        "backfill. Verify migrated dataset roots after upgrading."
+    )
+    logger.warning(message)
+    warnings.warn(message, UserWarning, stacklevel=2)
+    return home
+
+
+def get_whombat_base_dir() -> Path:
+    """Read the legacy audio root or warn when using its home default."""
+    try:
+        settings_file = get_whombat_settings_file()
+        if settings_file.is_file():
+            Settings.model_validate_json(settings_file.read_text())
+            root = get_settings().audio_dir
+        elif "WHOMBAT_AUDIO_DIR" in os.environ:
+            root = Settings().audio_dir
+        else:
+            return _default_audio_root(
+                f"Whombat settings file {settings_file} is missing"
+            )
+    except (OSError, ValidationError) as exc:
+        return _default_audio_root(
+            f"Whombat audio settings could not be loaded ({type(exc).__name__})"
+        )
+    if not root.is_absolute():
+        return _default_audio_root(f"Configured audio root {root} is relative")
+    return root
+
+
+def get_dataset_rows(
+    bind: sa.engine.Connection,
+) -> Sequence[sa.Row[tuple[int, str]]]:
+    dataset = sa.table(
+        "dataset",
+        sa.column("id", sa.Integer()),
+        sa.column("audio_dir", sa.String()),
+    )
+    return bind.execute(sa.select(dataset.c.id, dataset.c.audio_dir)).all()
+
+
+def resolve_path(base_dir: Path | None, audio_dir: str) -> Path:
+    root = Path(audio_dir)
+    if root.is_absolute():
+        return root
+    if base_dir is None:
+        raise ValueError("Relative dataset paths require an audio root")
+
+    root = Path(os.path.normpath(base_dir / root))
+    if not root.is_relative_to(base_dir):
+        raise ValueError(
+            f"Audio directory {audio_dir} escapes the configured root: {base_dir}"
+        )
+    return root
+
+
+def get_dataset_storage_row(
+    dataset_id: int, audio_dir: str, base_dir: Path | None
+):
+    from whombat.core.storages.filesystem import LocalDatasetStorageConfig
+
+    root = resolve_path(base_dir, audio_dir)
+    config = LocalDatasetStorageConfig(base_dir=root)
+    return {
+        "dataset_id": dataset_id,
+        "storage_type": "local",
+        "config": config.model_dump(mode="json"),
+    }
+
+
 def upgrade() -> None:
+    bind = op.get_bind()
+    rows = get_dataset_rows(bind)
+    base_dir: Path | None = None
+    storage_rows = []
+    for dataset_id, audio_dir in rows:
+        if not Path(audio_dir).is_absolute() and base_dir is None:
+            base_dir = get_whombat_base_dir()
+        storage_rows.append(
+            get_dataset_storage_row(dataset_id, audio_dir, base_dir)
+        )
+
     op.create_table(
         "dataset_storage",
         sa.Column("dataset_id", sa.Integer(), nullable=False),
@@ -33,56 +125,14 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("dataset_id"),
     )
 
-    op.execute(
-        sa.text(
-            """
-            INSERT INTO dataset_storage (dataset_id, storage_type, config)
-            SELECT id, 'local', json_object('base_path', audio_dir)
-            FROM dataset
-            """
+    if storage_rows:
+        storage = sa.table(
+            "dataset_storage",
+            sa.column("dataset_id", sa.Integer()),
+            sa.column("storage_type", sa.String()),
+            sa.column("config", sa.JSON()),
         )
-    )
-
-    bind = op.get_bind()
-    orphan_rows = bind.execute(
-        sa.text(
-            """
-            SELECT r.id, r.uuid, r.hash, r.path
-            FROM recording AS r
-            LEFT JOIN dataset_recording AS dr
-                ON dr.recording_id = r.id
-            WHERE dr.recording_id IS NULL
-            """
-        )
-    ).fetchall()
-
-    if orphan_rows:
-        logger.warning(
-            "Deleting %s orphan recording rows during dataset storage backfill migration.",
-            len(orphan_rows),
-        )
-        for orphan_id, orphan_uuid, orphan_hash, orphan_path in orphan_rows:
-            logger.warning(
-                "Deleting orphan recording during dataset storage backfill migration: id=%s uuid=%s hash=%s path=%s",
-                orphan_id,
-                orphan_uuid,
-                orphan_hash,
-                orphan_path,
-            )
-        bind.execute(
-            sa.text(
-                """
-                DELETE FROM recording
-                WHERE id IN (
-                    SELECT r.id
-                    FROM recording AS r
-                    LEFT JOIN dataset_recording AS dr
-                        ON dr.recording_id = r.id
-                    WHERE dr.recording_id IS NULL
-                )
-                """
-            )
-        )
+        op.bulk_insert(storage, storage_rows)
 
 
 def downgrade() -> None:
