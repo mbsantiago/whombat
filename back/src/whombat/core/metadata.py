@@ -1,5 +1,7 @@
 """Extract recording identity and media information from encoded audio readers."""
 
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
 from re import fullmatch
@@ -9,12 +11,17 @@ from uuid import UUID, uuid5
 import soundfile as sf
 from soundevent.audio import MediaInfo
 
+from whombat.core.storages.exceptions import StorageError
+from whombat.core.storages.types import DatasetStorage
+
 __all__ = [
+    "MetadataScanResult",
     "RecordingMetadata",
     "hash_stream",
     "read_media_info",
     "recording_uuid_from_hash",
     "scan_recording_metadata",
+    "scan_recordings_metadata",
 ]
 
 _PROJECT_NAMESPACE = UUID("e4fb3188-3350-5ec0-89e6-8816f025fc5a")
@@ -29,6 +36,17 @@ class RecordingMetadata:
     hash: str
     uuid: UUID
     media_info: MediaInfo
+
+
+@dataclass(frozen=True, slots=True)
+class MetadataScanResult:
+    """Metadata or the failure observed while scanning one locator."""
+
+    locator: str
+    metadata: RecordingMetadata | None = None
+    error: StorageError | sf.LibsndfileError | OSError | ValueError | None = (
+        None
+    )
 
 
 def hash_stream(reader: BinaryIO, *, chunk_size: int = _CHUNK_SIZE) -> str:
@@ -84,3 +102,29 @@ def scan_recording_metadata(reader: BinaryIO) -> RecordingMetadata:
         uuid=recording_uuid_from_hash(canonical_hash),
         media_info=media_info,
     )
+
+
+def scan_recordings_metadata(
+    storage: DatasetStorage,
+    locators: Iterable[str],
+    *,
+    max_workers: int = 8,
+) -> list[MetadataScanResult]:
+    """Scan locators concurrently and return outcomes in supplied order.
+
+    Each worker opens and closes its own reader. ``max_workers`` limits
+    concurrent storage access and metadata extraction.
+    """
+    if max_workers < 1:
+        raise ValueError("max_workers must be positive")
+
+    def scan_one(locator: str) -> MetadataScanResult:
+        try:
+            with storage.open_recording(locator) as reader:
+                info = scan_recording_metadata(reader)
+        except (StorageError, sf.LibsndfileError, OSError, ValueError) as exc:
+            return MetadataScanResult(locator=locator, error=exc)
+        return MetadataScanResult(locator=locator, metadata=info)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        return list(executor.map(scan_one, locators))
