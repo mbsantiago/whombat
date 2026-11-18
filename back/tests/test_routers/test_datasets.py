@@ -10,6 +10,47 @@ from soundevent.io import aoef
 from whombat import schemas
 
 
+class TestDatasetInfo:
+    def test_detail_shows_zero_recordings(
+        self,
+        client: TestClient,
+        dataset: schemas.Dataset,
+        cookies: dict[str, str],
+    ) -> None:
+        response = client.get(
+            "/api/v1/datasets/detail/",
+            params={"dataset_uuid": str(dataset.uuid)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200
+        assert response.json()["recording_count"] == 0
+
+    def test_detail_and_list_show_registered_recordings(
+        self,
+        client: TestClient,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+        cookies: dict[str, str],
+    ) -> None:
+        assert dataset_recording.id > 0
+        detail = client.get(
+            "/api/v1/datasets/detail/",
+            params={"dataset_uuid": str(dataset.uuid)},
+            cookies=cookies,
+        )
+        listing = client.get("/api/v1/datasets/", cookies=cookies)
+
+        assert detail.status_code == 200
+        assert detail.json()["recording_count"] == 1
+        assert listing.status_code == 200
+        items = listing.json()["items"]
+        info = next(
+            item for item in items if item["uuid"] == str(dataset.uuid)
+        )
+        assert info["recording_count"] == 1
+
+
 class TestExportDataset:
     def test_can_export_empty_dataset(
         self,
@@ -86,7 +127,7 @@ class TestExportDataset:
         response_data = response.json()
         assert response_data["name"] == "test_dataset"
         assert response_data["description"] == "test_description"
-        assert response_data["recording_count"] == 1
+        assert "recording_count" not in response_data
 
         # Check the recording exists
         response = client.get(
@@ -137,7 +178,7 @@ class TestExportDataset:
         response_data = response.json()
         assert response_data["name"] == "test_dataset"
         assert response_data["description"] == "test_description"
-        assert response_data["recording_count"] == 1
+        assert "recording_count" not in response_data
 
         # Check the recording exists
         response = client.get(
@@ -188,7 +229,7 @@ class TestExportDataset:
         response_data = response.json()
         assert response_data["name"] == "test_dataset"
         assert response_data["description"] == "test_description"
-        assert response_data["recording_count"] == 1
+        assert "recording_count" not in response_data
 
         # Check the recording exists
         response = client.get(

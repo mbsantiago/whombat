@@ -368,6 +368,7 @@ async def test_can_get_base_dir_from_project_with_multiple_datasets(
         dataset_name = f"dataset{i}"
         dataset_dir = common_dir / dataset_name
         dataset_dir.mkdir(parents=True, exist_ok=True)
+        # Creation stores metadata only; add_file registers the recording below.
         dataset = await api.datasets.create(
             session,
             name=dataset_name,

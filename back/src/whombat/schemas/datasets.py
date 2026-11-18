@@ -109,9 +109,6 @@ class Dataset(BaseSchema):
     storage: DatasetStorage | None = None
     """The storage configuration of the dataset."""
 
-    recording_count: int = 0
-    """The number of recordings in the dataset."""
-
 
 class DatasetUpdate(BaseModel):
     """Schema for Dataset objects updated by the user."""

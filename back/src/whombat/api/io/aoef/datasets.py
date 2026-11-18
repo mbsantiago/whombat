@@ -86,7 +86,7 @@ async def import_dataset(
             models.DatasetStorage,
             dataset_id=dataset.id,
             storage_type="local",
-            config=LocalDatasetStorageConfig(base_path=dataset_dir).model_dump(
+            config=LocalDatasetStorageConfig(base_dir=dataset_dir).model_dump(
                 mode="json"
             ),
         )

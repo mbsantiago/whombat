@@ -337,6 +337,7 @@ async def dataset(
     session: AsyncSession, audio_dir: Path, dataset_dir: Path
 ) -> schemas.Dataset:
     """Create a dataset for testing."""
+    # Creation stores metadata only; dataset_recording registers files explicitly.
     dataset = await api.datasets.create(
         session,
         name="test_dataset",

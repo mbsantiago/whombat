@@ -282,9 +282,6 @@ class DatasetAPI(
             recording_id=recording.id,
         )
 
-        obj = obj.model_copy(
-            update=dict(recording_count=obj.recording_count + 1)
-        )
         self._update_cache(obj)
         return schemas.DatasetRecording.model_validate(dataset_recording)
 
@@ -337,11 +334,6 @@ class DatasetAPI(
             ),
         )
 
-        obj = obj.model_copy(
-            update=dict(
-                recording_count=obj.recording_count + len(db_recordings)
-            )
-        )
         self._update_cache(obj)
         return [
             schemas.DatasetRecording.model_validate(x) for x in db_recordings
@@ -529,7 +521,6 @@ class DatasetAPI(
             )
             await self.add_recording(session, obj, recording)
 
-        obj = obj.model_copy(update=dict(recording_count=len(data.recordings)))
         self._update_cache(obj)
         return obj
 
@@ -583,9 +574,8 @@ class DatasetAPI(
     ) -> schemas.Dataset:
         """Create a dataset.
 
-        This function will create a dataset and populate it with the audio
-        files found in the given directory. It will look recursively for audio
-        files within the directory.
+        Persist the dataset and its storage configuration in the caller's
+        session. Recordings are registered separately.
 
         Parameters
         ----------
@@ -607,9 +597,9 @@ class DatasetAPI(
         Raises
         ------
         ValueError
-            If a dataset with the given name or audio directory already exists.
+            If a dataset with the given name already exists.
         pydantic.ValidationError
-            If the given audio directory does not exist.
+            If the storage configuration is invalid.
         """
         # Validate the creation data.
         data = schemas.DatasetCreate(
@@ -619,7 +609,6 @@ class DatasetAPI(
         )
 
         storage_config = data.storage.to_config()
-        storage_obj = build_storage(storage_config)
 
         db_obj = await common.create_object(
             session,
@@ -638,24 +627,6 @@ class DatasetAPI(
         )
         await session.refresh(db_obj, ["storage"])
         obj = self._schema.model_validate(db_obj)
-
-        file_list = storage_obj.list_locators()
-
-        recording_list = await recordings.create_many(
-            session,
-            [dict(path=file) for file in file_list],
-        )
-
-        if recording_list is None:
-            raise RuntimeError("No recordings were created.")
-
-        dataset_recordigns = await self.add_recordings(
-            session, obj, recording_list
-        )
-
-        obj = obj.model_copy(
-            update=dict(recording_count=len(dataset_recordigns))
-        )
         self._update_cache(obj)
         return obj
 

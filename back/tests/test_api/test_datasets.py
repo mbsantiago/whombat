@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.storages.filesystem import LocalFilesystemStorage
 
 
 def local_storage(base_dir: Path) -> schemas.DatasetStorageCreate:
@@ -92,6 +93,7 @@ async def test_dataset_is_stored_with_relative_audio_dir(
     """Test that a dataset is stored with a relative audio dir."""
     dataset_audio_dir = audio_dir / "dataset_audio_dir"
     dataset_audio_dir.mkdir()
+    # Creation stores metadata only; registration is a separate operation.
     dataset = await api.datasets.create(
         session,
         name="test_dataset",
@@ -110,6 +112,7 @@ async def test_create_empty_dataset(session: AsyncSession, audio_dir: Path):
     """Test the creation of an empty dataset."""
     dataset_audio_dir = audio_dir / "dataset_audio_dir"
     dataset_audio_dir.mkdir()
+    # Creation stores metadata only; registration is a separate operation.
     dataset = await api.datasets.create(
         session,
         name="test_dataset",
@@ -130,6 +133,7 @@ async def test_create_dataset_fails_if_name_is_not_unique(
     audio_dir2 = audio_dir / "audio2"
     audio_dir1.mkdir()
     audio_dir2.mkdir()
+    # Creation stores metadata only; registration is a separate operation.
     await api.datasets.create(
         session,
         name="test_dataset",
@@ -137,6 +141,7 @@ async def test_create_dataset_fails_if_name_is_not_unique(
         storage=local_storage(audio_dir1),
     )
     with pytest.raises(exceptions.DuplicateObjectError):
+        # Creation stores metadata only; registration is a separate operation.
         await api.datasets.create(
             session,
             name="test_dataset",
@@ -210,6 +215,7 @@ async def test_get_datasets(session: AsyncSession, audio_dir: Path):
     # Arrange
     audio_dir_1 = audio_dir / "audio_1"
     audio_dir_1.mkdir()
+    # Creation stores metadata only; registration is a separate operation.
     dataset1 = await api.datasets.create(
         session,
         name="test_dataset_1",
@@ -218,6 +224,7 @@ async def test_get_datasets(session: AsyncSession, audio_dir: Path):
     )
     audio_dir_2 = audio_dir / "audio_2"
     audio_dir_2.mkdir()
+    # Creation stores metadata only; registration is a separate operation.
     dataset2 = await api.datasets.create(
         session,
         name="test_dataset_2",
@@ -753,31 +760,32 @@ async def test_add_recordings_to_dataset_ignores_recordings_already_in_dataset(
     assert added_paths[0].path == path_1.relative_to(dataset_audio_dir)
 
 
-async def test_create_dataset_registers_all_recordings(
+async def test_create_dataset_does_not_register_existing_recordings(
     session: AsyncSession,
     random_wav_factory: Callable[..., Path],
     audio_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Test creating dataset registers all recordings in the directory."""
+    """Dataset creation persists storage without scanning existing files."""
     dataset_audio_dir = audio_dir / "audio"
 
     if dataset_audio_dir.exists():
         dataset_audio_dir.rmdir()
 
     dataset_audio_dir.mkdir()
-    audio_file_1 = random_wav_factory(
-        path=dataset_audio_dir / "audio_file_1.wav"
-    )
+    random_wav_factory(path=dataset_audio_dir / "audio_file_1.wav")
 
     subdirectory = dataset_audio_dir / "subdirectory"
     subdirectory.mkdir()
+    random_wav_factory(path=subdirectory / "audio_file_2.wav")
+    (dataset_audio_dir / "text_file.txt").touch()
 
-    audio_file_2 = random_wav_factory(path=subdirectory / "audio_file_2.wav")
+    def fail_on_scan(self: LocalFilesystemStorage) -> list[str]:
+        raise AssertionError("Dataset creation scanned storage")
 
-    text_file = dataset_audio_dir / "text_file.txt"
-    text_file.touch()
+    monkeypatch.setattr(LocalFilesystemStorage, "list_locators", fail_on_scan)
 
-    # Act
+    # Creation stores metadata only; registration is a separate operation.
     dataset = await api.datasets.create(
         session,
         name="test_dataset",
@@ -785,21 +793,68 @@ async def test_create_dataset_registers_all_recordings(
         storage=local_storage(dataset_audio_dir),
     )
 
-    # Assert
     assert isinstance(dataset, schemas.Dataset)
     assert dataset.audio_dir == Path()
     assert dataset.name == "test_dataset"
     assert dataset.description == "This is a test dataset."
+    assert dataset.storage is not None
+    assert dataset.storage.config.base_dir == dataset_audio_dir
 
-    dataset_recordings, _ = await api.datasets.get_recordings(session, dataset)
-    assert len(dataset_recordings) == 2
-    assert {rec.path for rec in dataset_recordings} == {
-        audio_file_1.relative_to(dataset_audio_dir),
-        audio_file_2.relative_to(dataset_audio_dir),
+    dataset_recordings, total = await api.datasets.get_recordings(
+        session, dataset
+    )
+    assert dataset_recordings == []
+    assert total == 0
+    all_recordings, total = await api.recordings.get_many(session)
+    assert all_recordings == []
+    assert total == 0
+
+
+async def test_create_dataset_with_unavailable_root(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    root = tmp_path / "unavailable"
+
+    # Creation stores metadata only; registration is a separate operation.
+    dataset = await api.datasets.create(
+        session, name="unavailable", storage=local_storage(root)
+    )
+
+    assert dataset.storage is not None
+    assert dataset.storage.config.base_dir == root
+    stmt = select(models.DatasetStorage).where(
+        models.DatasetStorage.dataset_id == dataset.id
+    )
+    result = await session.execute(stmt)
+    stored = result.scalar_one()
+    assert stored.config == {
+        "storage_type": "local",
+        "schema_version": 1,
+        "base_dir": str(root),
     }
 
-    all_recordings, _ = await api.recordings.get_many(session)
-    assert len(all_recordings) == 2
+
+async def test_create_dataset_remains_in_caller_transaction(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    # Creation stores metadata only; registration is a separate operation.
+    dataset = await api.datasets.create(
+        session, name="rollback", storage=local_storage(tmp_path)
+    )
+    assert session.in_transaction()
+
+    await session.rollback()
+
+    dataset_result = await session.execute(
+        select(models.Dataset).where(models.Dataset.id == dataset.id)
+    )
+    storage_result = await session.execute(
+        select(models.DatasetStorage).where(
+            models.DatasetStorage.dataset_id == dataset.id
+        )
+    )
+    assert dataset_result.scalar_one_or_none() is None
+    assert storage_result.scalar_one_or_none() is None
 
 
 async def test_exported_datasets_paths_are_not_absolute(
@@ -849,6 +904,7 @@ async def test_recordings_belonging_to_multiple_datastes_are_not_deleted(
 ):
     await api.recordings.get(session, dataset_recording.uuid)
 
+    # Creation stores metadata only; registration is a separate operation.
     dataset2 = await api.datasets.create(
         session,
         name="other_dataset",

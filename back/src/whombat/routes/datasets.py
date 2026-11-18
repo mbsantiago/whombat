@@ -2,6 +2,7 @@
 
 import datetime
 import logging
+from collections.abc import Sequence
 from io import StringIO
 from typing import Annotated
 from uuid import UUID
@@ -10,9 +11,10 @@ from fastapi import APIRouter, Body, Depends, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import DirectoryPath
 from soundevent.io.aoef import DatasetObject
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from whombat import api, exceptions, schemas
+from whombat import api, exceptions, models, schemas
 from whombat.filters.datasets import DatasetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
 from whombat.routes.types import Limit, Offset
@@ -26,21 +28,55 @@ dataset_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+class DatasetInfo(schemas.Dataset):
+    """REST dataset details with the current number of registered recordings."""
+
+    recording_count: int
+
+
+async def _with_recording_counts(
+    session: Session, datasets: Sequence[schemas.Dataset]
+) -> list[DatasetInfo]:
+    if not datasets:
+        return []
+
+    result = await session.execute(
+        select(
+            models.DatasetRecording.dataset_id,
+            func.count(models.DatasetRecording.recording_id),
+        )
+        .where(
+            models.DatasetRecording.dataset_id.in_(
+                [dataset.id for dataset in datasets]
+            )
+        )
+        .group_by(models.DatasetRecording.dataset_id)
+    )
+    counts = {dataset_id: count for dataset_id, count in result.tuples()}
+    return [
+        DatasetInfo.model_validate(
+            {**vars(dataset), "recording_count": counts.get(dataset.id, 0)}
+        )
+        for dataset in datasets
+    ]
+
+
 @dataset_router.get(
     "/detail/",
-    response_model=schemas.Dataset,
+    response_model=DatasetInfo,
 )
 async def get_dataset(
     session: Session,
     dataset_uuid: UUID,
 ):
     """Get a dataset by UUID."""
-    return await api.datasets.get(session, dataset_uuid)
+    dataset = await api.datasets.get(session, dataset_uuid)
+    return (await _with_recording_counts(session, [dataset]))[0]
 
 
 @dataset_router.get(
     "/",
-    response_model=schemas.Page[schemas.Dataset],
+    response_model=schemas.Page[DatasetInfo],
 )
 async def get_datasets(
     session: Session,
@@ -60,7 +96,7 @@ async def get_datasets(
     )
 
     return schemas.Page(
-        items=datasets,
+        items=await _with_recording_counts(session, datasets),
         total=total,
         offset=offset,
         limit=limit,
@@ -76,6 +112,7 @@ async def create_dataset(
     dataset: schemas.DatasetCreate,
 ):
     """Create a new dataset."""
+    # TODO: Orchestrate recording registration here; create persists storage only.
     created = await api.datasets.create(
         session,
         name=dataset.name,

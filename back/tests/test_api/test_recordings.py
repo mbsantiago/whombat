@@ -22,7 +22,9 @@ async def _create_dataset(
     session: AsyncSession,
     name: str,
     dataset_dir: Path,
+    recording_path: Path | None = None,
 ) -> schemas.Dataset:
+    # Creation persists storage only; register the test recording explicitly.
     dataset = await api.datasets.create(
         session,
         name=name,
@@ -34,6 +36,11 @@ async def _create_dataset(
             ),
         ),
     )
+    if recording_path is not None:
+        recording = await api.recordings.create(
+            session, path=recording_path, audio_dir=dataset_dir
+        )
+        await api.datasets.add_recording(session, dataset, recording)
     await session.commit()
     return await api.datasets.get(session, dataset.uuid)
 
@@ -1089,7 +1096,9 @@ class TestResolveDatasetRecording:
 
         source = random_wav_factory(path=dataset_a_dir / "recording.wav")
 
-        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_a = await _create_dataset(
+            session, "dataset-a", dataset_a_dir, source
+        )
         dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
         recordings, _ = await api.datasets.get_recordings(
             session, dataset_a, limit=-1
@@ -1120,7 +1129,9 @@ class TestResolveDatasetRecording:
 
         source = random_wav_factory(path=dataset_a_dir / "recording.wav")
 
-        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_a = await _create_dataset(
+            session, "dataset-a", dataset_a_dir, source
+        )
         dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
         recordings, _ = await api.datasets.get_recordings(
             session, dataset_a, limit=-1
@@ -1151,9 +1162,11 @@ class TestResolveDatasetRecording:
         dataset_a_dir.mkdir(parents=True, exist_ok=True)
         dataset_b_dir.mkdir(parents=True, exist_ok=True)
 
-        random_wav_factory(path=dataset_a_dir / "recording.wav")
+        source = random_wav_factory(path=dataset_a_dir / "recording.wav")
 
-        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_a = await _create_dataset(
+            session, "dataset-a", dataset_a_dir, source
+        )
         dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
         recordings, _ = await api.datasets.get_recordings(
             session, dataset_a, limit=-1
@@ -1182,7 +1195,9 @@ class TestSelectDatasetRecordingFromAvailableStorages:
 
         source = random_wav_factory(path=dataset_a_dir / "recording.wav")
 
-        dataset_a = await _create_dataset(session, "dataset-a", dataset_a_dir)
+        dataset_a = await _create_dataset(
+            session, "dataset-a", dataset_a_dir, source
+        )
         dataset_b = await _create_dataset(session, "dataset-b", dataset_b_dir)
         recordings, _ = await api.datasets.get_recordings(
             session, dataset_a, limit=-1
@@ -1215,9 +1230,11 @@ class TestResolveRecordingStorage:
     ):
         dataset_dir = audio_dir / "dataset-a"
         dataset_dir.mkdir(parents=True, exist_ok=True)
-        random_wav_factory(path=dataset_dir / "recording.wav")
+        source = random_wav_factory(path=dataset_dir / "recording.wav")
 
-        dataset = await _create_dataset(session, "dataset-a", dataset_dir)
+        dataset = await _create_dataset(
+            session, "dataset-a", dataset_dir, source
+        )
         recordings, _ = await api.datasets.get_recordings(
             session, dataset, limit=-1
         )
