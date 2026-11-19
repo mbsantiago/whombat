@@ -260,3 +260,70 @@ def test_upgrade_preserves_unbound_recordings(
     assert dict(zip(("id", "uuid", "hash", "path"), row, strict=True)) == (
         orphan_recording_row
     )
+
+
+def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(
+    alembic_runner,
+    alembic_engine,
+    migrated_dataset_row,
+    orphan_recording_row,
+) -> None:
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO dataset_recording (dataset_id, recording_id, path, created_on) VALUES (?, ?, ?, ?)",
+            (
+                migrated_dataset_row.id,
+                orphan_recording_row["id"],
+                orphan_recording_row["path"],
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    alembic_runner.migrate_up_one()
+
+    with alembic_engine.begin() as conn:
+        binding = conn.exec_driver_sql(
+            "SELECT path FROM dataset_recording WHERE dataset_id = ? AND recording_id = ?",
+            (migrated_dataset_row.id, orphan_recording_row["id"]),
+        ).scalar_one()
+        legacy_path = conn.exec_driver_sql(
+            "SELECT path FROM recording WHERE id = ?",
+            (orphan_recording_row["id"],),
+        ).scalar_one()
+        assert binding == orphan_recording_row["path"]
+        assert legacy_path == orphan_recording_row["path"]
+
+        conn.exec_driver_sql(
+            "INSERT INTO recording (uuid, hash, duration, samplerate, channels, time_expansion, created_on) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(uuid4()),
+                "sha256:" + "b" * 64,
+                1.0,
+                8000,
+                1,
+                1.0,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+        assert (
+            conn.exec_driver_sql(
+                "SELECT path FROM recording WHERE hash = ?",
+                ("sha256:" + "b" * 64,),
+            ).scalar_one()
+            is None
+        )
+
+        conn.exec_driver_sql(
+            "DELETE FROM recording WHERE hash = ?",
+            ("sha256:" + "b" * 64,),
+        )
+
+    alembic_runner.migrate_down_one()
+    with alembic_engine.connect() as conn:
+        assert (
+            conn.exec_driver_sql(
+                "SELECT path FROM dataset_recording WHERE dataset_id = ? AND recording_id = ?",
+                (migrated_dataset_row.id, orphan_recording_row["id"]),
+            ).scalar_one()
+            == orphan_recording_row["path"]
+        )

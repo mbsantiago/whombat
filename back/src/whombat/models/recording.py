@@ -1,18 +1,12 @@
-"""Recording model.
+"""Models for recordings and their related notes, tags, and owners.
 
-A recording is the primary source of data in the app, representing a
-single audio file. Currently, the app supports only WAV files, although
-support for additional file formats may be added in the future.
-Recordings are part of a dataset, and each recording has a unique
-identifier (hash) and a path that points to the audio file relative to
-the dataset root directory.
+A recording stores facts about a piece of audio: its content hash, duration,
+sample rate, channel count, and optionally when and where it was recorded.
+Several datasets can contain copies of the same audio. One Recording describes
+the audio shared by those copies.
 
-When a recording is registered, its metadata is scanned and retrieved,
-and this information is stored within the app. This metadata includes
-the duration of the recording, its sample rate, and the number of
-channels. Additionally, recordings can optionally include date and time
-information to indicate when they were recorded, as well as latitude and
-longitude coordinates to indicate where they were recorded.
+For details on how datasets keep track of their copies, see DatasetRecording
+in ``whombat.models.dataset``.
 """
 
 import datetime
@@ -43,26 +37,16 @@ __all__ = [
 
 
 class Recording(Base):
-    """Recording model for recording table.
+    """Shared metadata describing the content of one audio recording.
 
-    This model represents the recording table in the database. It contains the
-    all the information about a recording.
+    The recording is described by its duration, sample rate, and channel count.
+    A hash of the encoded audio uniquely identifies it. Details about who made
+    the recording, when, and where may also be stored.
 
-    Notes
-    -----
-    If the time expansion factor is not 1.0, the duration and samplerate are
-    the duration and samplerate of original recording, not the expanded
-    recording.
-
-    The path of the dataset is the path to the recording file relative to the
-    base audio directory. We dont store the absolute path to the recording file
-    in the database, as this may expose sensitive information, and it makes it
-    easier to share datasets between users.
-
-    The hash of the recording is used to uniquely identify it. It is computed
-    from the recording file, and is used to check if a recording has already
-    been registered in the database. If the hash of a recording is already in
-    the database, the recording is not registered again.
+    This model holds metadata about the audio. Files with different names and
+    locations can contain copies of the same audio, so they share one Recording
+    entry. DatasetRecording links a Recording to a dataset and the location of
+    one of its copies; see that model for more information.
     """
 
     __tablename__ = "recording"
@@ -78,10 +62,13 @@ class Recording(Base):
     """The unique identifier of the recording."""
 
     hash: orm.Mapped[str] = orm.mapped_column(unique=True, index=True)
-    """The md5 hash of the recording."""
+    """Content hash identifying the encoded audio bytes."""
 
-    path: orm.Mapped[Path] = orm.mapped_column(unique=True, index=True)
-    """The path to the recording file relative to the base audio directory."""
+    # TODO: Remove after path-based callers use dataset bindings in this branch.
+    path: orm.Mapped[Path | None] = orm.mapped_column(
+        unique=True, index=True, default=None, kw_only=True
+    )
+    """Temporary relative path for existing path-based callers."""
 
     duration: orm.Mapped[float]
     """The duration of the recording in seconds."""

@@ -26,6 +26,7 @@ from whombat.api.users import users
 from whombat.core import files
 from whombat.core.common import remove_duplicates
 from whombat.core.storages import DatasetStorage, build_storage
+from whombat.schemas.recordings import _PathRecordingCreate
 from whombat.system import get_settings
 
 __all__ = [
@@ -41,7 +42,7 @@ class RecordingAPI(
         UUID,
         models.Recording,
         schemas.Recording,
-        schemas.RecordingCreate,
+        _PathRecordingCreate,
         schemas.RecordingUpdate,
     ]
 ):
@@ -244,7 +245,7 @@ class RecordingAPI(
             audio_dir = get_settings().audio_dir
 
         recording_data = _assemble_recording_data(
-            schemas.RecordingCreate(
+            _PathRecordingCreate(
                 path=path,
                 date=date,
                 time=time,
@@ -311,7 +312,7 @@ class RecordingAPI(
 
         validated_data = remove_duplicates(
             [
-                schemas.RecordingCreate.model_validate(recording)
+                _PathRecordingCreate.model_validate(recording)
                 for recording in data
             ],
             key=lambda x: x.path,
@@ -992,7 +993,7 @@ def validate_path(
 
 
 def _assemble_recording_data(
-    data: schemas.RecordingCreate,
+    data: _PathRecordingCreate,
     audio_dir: Path,
 ) -> dict | None:
     """Get missing recording data from file."""

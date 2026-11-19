@@ -102,6 +102,35 @@ def get_dataset_storage_row(
     }
 
 
+def alter_recording_path_nullable(nullable: bool) -> None:
+    """Change path nullability while retaining SQLite recording bindings."""
+    bind = op.get_bind()
+    sqlite_with_fks = (
+        bind.dialect.name == "sqlite"
+        and bind.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+    )
+    if sqlite_with_fks:
+        # Batch alteration replaces recording; SQLite requires this switch
+        # outside a transaction while other tables reference that table.
+        with op.get_context().autocommit_block():
+            bind.exec_driver_sql("PRAGMA foreign_keys=OFF")
+    try:
+        with op.batch_alter_table("recording") as batch_op:
+            batch_op.alter_column(
+                "path", existing_type=sa.String(), nullable=nullable
+            )
+        if (
+            sqlite_with_fks
+            and bind.exec_driver_sql("PRAGMA foreign_key_check").first()
+            is not None
+        ):
+            raise ValueError("Recording path migration broke a foreign key")
+    finally:
+        if sqlite_with_fks:
+            with op.get_context().autocommit_block():
+                bind.exec_driver_sql("PRAGMA foreign_keys=ON")
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     rows = get_dataset_rows(bind)
@@ -136,6 +165,18 @@ def upgrade() -> None:
         )
         op.bulk_insert(storage, storage_rows)
 
+    alter_recording_path_nullable(nullable=True)
+
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    recording = sa.table("recording", sa.column("path", sa.String()))
+    missing_paths = bind.execute(
+        sa.select(recording.c.path).where(recording.c.path.is_(None)).limit(1)
+    ).first()
+    if missing_paths is not None:
+        raise ValueError(
+            "Assign paths to metadata-only recordings before downgrading"
+        )
+    alter_recording_path_nullable(nullable=False)
     op.drop_table("dataset_storage")

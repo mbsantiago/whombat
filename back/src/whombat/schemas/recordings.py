@@ -2,11 +2,20 @@
 
 import datetime
 from pathlib import Path
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, FilePath, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FilePath,
+    field_validator,
+    model_validator,
+)
 
 from whombat.core import files
+from whombat.core.metadata import recording_uuid_from_hash
 from whombat.schemas.base import BaseSchema
 from whombat.schemas.features import Feature
 from whombat.schemas.notes import Note
@@ -22,8 +31,9 @@ __all__ = [
 ]
 
 
-class RecordingCreate(BaseModel):
-    """Data for Recording creation."""
+# TODO: Remove after RecordingAPI.create/create_many accept metadata inputs.
+class _PathRecordingCreate(BaseModel):
+    """Temporary file input for path-based recording creation."""
 
     date: datetime.date | None = None
     """The date of the recording."""
@@ -56,6 +66,63 @@ class RecordingCreate(BaseModel):
         return v
 
 
+class RecordingCreate(BaseModel):
+    """Precomputed metadata for a recording shared across datasets.
+
+    The hash and UUID identify the encoded audio bytes.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    hash: str = Field(
+        description="SHA-256 hash of the encoded audio bytes, prefixed with 'sha256:'."
+    )
+    uuid: UUID = Field(description="UUID derived from the content hash.")
+    duration: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="Duration of the original recording in seconds.",
+    )
+    samplerate: int = Field(
+        gt=0, description="Sample rate of the original recording in hertz."
+    )
+    channels: int = Field(gt=0, description="Number of audio channels.")
+    date: datetime.date | None = Field(
+        default=None, description="Date the recording was made."
+    )
+    time: datetime.time | None = Field(
+        default=None, description="Time the recording was made."
+    )
+    latitude: float | None = Field(
+        default=None,
+        ge=-90,
+        le=90,
+        description="Latitude of the recording site in degrees.",
+    )
+    longitude: float | None = Field(
+        default=None,
+        ge=-180,
+        le=180,
+        description="Longitude of the recording site in degrees.",
+    )
+    time_expansion: float = Field(
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Ratio of stored audio time to original recording time.",
+    )
+    rights: str | None = Field(
+        default=None, description="Usage rights for the recording."
+    )
+
+    @model_validator(mode="after")
+    def validate_identity(self) -> Self:
+        """Check that the supplied UUID identifies the canonical hash."""
+        if self.uuid != recording_uuid_from_hash(self.hash):
+            raise ValueError("Recording UUID does not match its SHA-256 hash")
+        return self
+
+
 class Recording(BaseSchema):
     """Schema for Recording objects returned to the user."""
 
@@ -65,8 +132,9 @@ class Recording(BaseSchema):
     id: int = Field(..., exclude=True)
     """The database id of the recording."""
 
+    # TODO: Remove after path-based readers use dataset bindings in this branch.
     path: Path
-    """The path to the audio file, relative to the audio directory."""
+    """Temporary relative path used by current path-based callers."""
 
     date: datetime.date | None
     """The date of the recording."""
@@ -84,7 +152,7 @@ class Recording(BaseSchema):
     """The time expansion factor of the recording."""
 
     hash: str
-    """The md5 hash of the audio file."""
+    """The content hash of the encoded audio file."""
 
     duration: float
     """The duration of the audio file in seconds.
