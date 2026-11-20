@@ -1,6 +1,6 @@
 """Tests for how plugin routes are protected."""
 
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
@@ -18,13 +18,9 @@ async def _plain_endpoint(request) -> PlainTextResponse:
     return PlainTextResponse("plain")
 
 
-class _Plugin(ModuleType):
-    module: SimpleNamespace
-
-
 def _plugin(router: APIRouter) -> ModuleType:
-    plugin = _Plugin("whombat_demo")
-    plugin.module = SimpleNamespace(router=router)
+    plugin = ModuleType("whombat_demo")
+    plugin.router = router  # type: ignore[attr-defined]
     return plugin
 
 

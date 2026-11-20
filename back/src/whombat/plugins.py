@@ -34,7 +34,13 @@ def load_plugins() -> Generator[tuple[str, ModuleType], None, None]:
         if not name.startswith("whombat_"):
             continue
 
-        module = importlib.import_module(name)
+        try:
+            module = importlib.import_module(name)
+        except Exception:
+            warnings.warn(
+                f"Plugin {name} could not be imported.", stacklevel=2
+            )
+            continue
 
         if not hasattr(module, "__description__"):
             warnings.warn(
@@ -100,11 +106,10 @@ def add_plugin_routes(
     kind of route is not added, and a warning is issued, so that no plugin
     route can bypass authentication.
     """
-    if not hasattr(plugin.module, "router") or not isinstance(
-        plugin.module.router, APIRouter
-    ):
+    router = getattr(plugin, "router", None)
+    if not isinstance(router, APIRouter):
         return
-    unsupported = _find_unsupported_routes(plugin.module.router)
+    unsupported = _find_unsupported_routes(router)
     if dependencies and unsupported:
         warnings.warn(
             f"Plugin {name} was not added because its routes {unsupported} "
@@ -114,7 +119,7 @@ def add_plugin_routes(
         )
         return
     app.include_router(
-        plugin.module.router,
+        router,
         prefix=f"/plugins/routes/{name}",
         dependencies=dependencies,
     )
@@ -155,7 +160,7 @@ def plugin_has_pages(plugin: ModuleType) -> bool:
     If this is the case it is assumed that the plugin has a `statics`
     directory that contains the plugin's pages.
     """
-    return getattr(plugin.module, "has_pages", False)
+    return bool(getattr(plugin, "has_pages", False))
 
 
 def add_plugin_pages(app: FastAPI, name: str, plugin: ModuleType) -> None:
@@ -182,6 +187,6 @@ def add_plugin_pages(app: FastAPI, name: str, plugin: ModuleType) -> None:
 
     app.mount(
         get_plugin_page_url(name),
-        StaticFiles(packages=[name], html=True),
+        StaticFiles(packages=[(plugin.__name__, "statics")], html=True),
         name=f"{name}",
     )
