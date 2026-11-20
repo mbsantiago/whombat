@@ -10,6 +10,7 @@ from whombat.core.storages.registry import (
     get_dataset_storage_type,
     register_dataset_storage_type,
 )
+from whombat.core.storages.resolver import resolve_storage
 from whombat.core.storages.types import DatasetStorage, StorageStatus
 
 
@@ -27,12 +28,13 @@ register_built_in_dataset_storage_types()
 
 __all__ = [
     "DatasetStorage",
+    "LocalDatasetStorageConfig",
+    "LocalFilesystemStorage",
     "StorageStatus",
     "build_storage",
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",
-    "LocalFilesystemStorage",
-    "LocalDatasetStorageConfig",
-    "register_dataset_storage_type",
     "register_built_in_dataset_storage_types",
+    "register_dataset_storage_type",
+    "resolve_storage",
 ]

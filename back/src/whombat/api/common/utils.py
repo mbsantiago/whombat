@@ -371,7 +371,7 @@ async def get_objects(
 async def create_object(
     session: AsyncSession,
     model: type[A],
-    data: BaseModel | None = None,
+    data: BaseModel | dict | None = None,
     **kwargs: Any,
 ) -> A:
     """Create an object.
@@ -609,7 +609,7 @@ async def get_or_create_object(
     session: AsyncSession,
     model: type[A],
     condition: ColumnExpressionArgument,
-    data: BaseModel,
+    data: BaseModel | dict | None = None,
 ) -> A:
     """Get or create an object.
 

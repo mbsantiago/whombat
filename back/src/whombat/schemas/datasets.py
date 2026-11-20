@@ -163,7 +163,7 @@ class DatasetFile(BaseModel):
 class DatasetRecordingCreate(BaseModel):
     """Schema for DatasetRecording objects created by the user."""
 
-    path: Path
+    path: str
     """The path to the recording in the dataset directory."""
 
 

@@ -53,6 +53,13 @@ class DataIntegrityError(RuntimeError, WhombatError):
     """
 
 
+class InvalidAudioFileError(RuntimeError, WhombatError):
+    """Raised when an audio file is invalid or unreadable.
+
+    The message describes the failure and its affected file.
+    """
+
+
 class DataFormatError(RuntimeError, WhombatError):
     """Raised when imported or supplied data has an unexpected format.
 

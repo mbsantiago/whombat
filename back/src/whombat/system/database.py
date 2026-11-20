@@ -130,7 +130,9 @@ def get_database_url(
     return validate_database_url(url, is_async=is_async)
 
 
-def create_async_db_engine(database_url: str | URL) -> AsyncEngine:
+def create_async_db_engine(
+    database_url: str | URL, *, transactional_sqlite: bool = True
+) -> AsyncEngine:
     """Create the database engine.
 
     Parameters
@@ -154,7 +156,19 @@ def create_async_db_engine(database_url: str | URL) -> AsyncEngine:
         database_url = make_url(database_url)
 
     database_url = validate_database_url(database_url, is_async=True)
-    return create_async_engine(database_url)
+    engine = create_async_engine(database_url)
+    if database_url.get_backend_name() == "sqlite" and transactional_sqlite:
+        # SQLite's legacy transaction mode starts a SAVEPOINT without BEGIN
+        # when the first write occurs inside a nested transaction.
+        @event.listens_for(engine.sync_engine, "connect")
+        def disable_driver_begin(dbapi_connection, _):
+            dbapi_connection.isolation_level = None
+
+        @event.listens_for(engine.sync_engine, "begin")
+        def begin_sqlite_transaction(connection):
+            connection.exec_driver_sql("BEGIN")
+
+    return engine
 
 
 def create_sync_db_engine(database_url: str | URL) -> Engine:
@@ -286,7 +300,8 @@ def enable_foreign_key_support_sqlite(dbapi_connection: DBAPIConnection, _):
 async def init_database(settings: Settings) -> None:
     """Create the database and tables on startup."""
     db_url = get_database_url(settings)
-    engine = create_async_db_engine(db_url)
+    # Alembic may open a second connection to stamp the new schema.
+    engine = create_async_db_engine(db_url, transactional_sqlite=False)
 
     async with engine.begin() as conn:
         cfg = create_alembic_config(db_url, is_async=False)

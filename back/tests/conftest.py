@@ -6,6 +6,7 @@ import random
 import shutil
 import string
 from collections.abc import Awaitable, Callable, Iterator
+from hashlib import sha256
 from pathlib import Path
 from typing import AsyncGenerator, Optional
 
@@ -20,6 +21,7 @@ from tests.test_database.fixtures.isolated_settings import (
     temporary_whombat_settings,
 )
 
+from src.whombat.core.metadata import recording_uuid_from_hash
 from whombat import api, cache, schemas
 from whombat.system import get_database_url, init_database
 from whombat.system.settings import Settings
@@ -269,17 +271,26 @@ async def note(
 
 
 @pytest.fixture
+async def recording_data() -> schemas.RecordingCreate:
+    """Create a recording data for testing."""
+    hash = f"sha256:{sha256(b'test').hexdigest()}"
+    return schemas.RecordingCreate(
+        uuid=recording_uuid_from_hash(hash),
+        hash=hash,
+        duration=1.0,
+        samplerate=44100,
+        channels=1,
+        time_expansion=1.0,
+    )
+
+
+@pytest.fixture
 async def recording(
     session: AsyncSession,
-    random_wav_factory: Callable[..., Path],
-    audio_dir: Path,
+    recording_data: schemas.RecordingCreate,
 ) -> schemas.Recording:
     """Create a recording for testing."""
-    recording = await api.recordings.create(
-        session,
-        path=random_wav_factory(),
-        audio_dir=audio_dir,
-    )
+    recording = await api.recordings.create(session, recording_data)
     await session.commit()
     return recording
 
@@ -361,14 +372,10 @@ async def dataset_recording(
     dataset_dir: Path,
     random_wav_factory: Callable[..., Path],
 ):
-    assert dataset.storage is not None
-    dataset_audio_dir = Path(dataset.storage.config.base_dir)
-    recording = await api.recordings.create(
-        session,
-        path=random_wav_factory(path=dataset_dir / "test_audio.wav"),
-        audio_dir=dataset_audio_dir,
+    random_wav_factory(path=dataset_dir / "test_audio.wav")
+    recording = await api.datasets.register_recording(
+        session, dataset, "test_audio.wav"
     )
-    await api.datasets.add_recording(session, dataset, recording)
     await session.commit()
     return recording
 

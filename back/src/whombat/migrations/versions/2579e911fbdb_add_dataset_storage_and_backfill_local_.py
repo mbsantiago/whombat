@@ -9,6 +9,7 @@ Create Date: 2026-07-09 11:15:01.533549
 import logging
 import os
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence, Union
 
@@ -102,6 +103,94 @@ def get_dataset_storage_row(
     }
 
 
+def backfill_recording_bindings(
+    bind: sa.engine.Connection,
+    dataset_roots: Sequence[tuple[int, Path]],
+    base_dir: Path | None,
+) -> None:
+    """Bind legacy file locations to matching datasets and prune empty rows.
+
+    An unmatched recording with related work stops the upgrade for repair.
+    """
+    recording = sa.table(
+        "recording",
+        sa.column("id", sa.Integer()),
+        sa.column("path", sa.String()),
+    )
+    binding = sa.table(
+        "dataset_recording",
+        sa.column("dataset_id", sa.Integer()),
+        sa.column("recording_id", sa.Integer()),
+        sa.column("path", sa.String()),
+        sa.column("created_on", sa.DateTime()),
+    )
+    unbound = bind.execute(
+        sa.select(recording.c.id, recording.c.path)
+        .outerjoin(binding, recording.c.id == binding.c.recording_id)
+        .where(binding.c.recording_id.is_(None))
+    ).all()
+    if not unbound:
+        return
+
+    inspector = sa.inspect(bind)
+    reference_columns = [
+        (table_name, column)
+        for table_name in inspector.get_table_names()
+        for fk in inspector.get_foreign_keys(table_name)
+        if fk["referred_table"] == "recording"
+        for column in fk["constrained_columns"]
+        if table_name != "dataset_recording"
+    ]
+    planned_bindings: list[dict[str, object]] = []
+    unreferenced_ids: list[int] = []
+    for recording_id, raw_path in unbound:
+        path = Path(raw_path)
+        if not path.is_absolute():
+            root = base_dir or get_whombat_base_dir()
+            path = Path(os.path.normpath(root / path))
+        matches = [
+            (dataset_id, path.relative_to(dataset_root).as_posix())
+            for dataset_id, dataset_root in dataset_roots
+            if path.is_relative_to(dataset_root) and path != dataset_root
+        ]
+        if matches:
+            planned_bindings.extend(
+                {
+                    "dataset_id": dataset_id,
+                    "recording_id": recording_id,
+                    "path": locator,
+                    "created_on": datetime.now(timezone.utc),
+                }
+                for dataset_id, locator in matches
+            )
+            continue
+
+        referenced_by = []
+        for table_name, column in reference_columns:
+            reference = sa.table(table_name, sa.column(column, sa.Integer()))
+            related = bind.execute(
+                sa.select(reference.c[column])
+                .where(reference.c[column] == recording_id)
+                .limit(1)
+            ).first()
+            if related is not None:
+                referenced_by.append(table_name)
+        if referenced_by:
+            raise ValueError(
+                f"Recording {recording_id} has no dataset binding and is "
+                f"referenced by {', '.join(sorted(set(referenced_by)))}"
+            )
+        unreferenced_ids.append(recording_id)
+
+    if planned_bindings:
+        bind.execute(sa.insert(binding), planned_bindings)
+    for recording_id in unreferenced_ids:
+        logger.warning("Deleting unbound recording %s", recording_id)
+        bind.execute(
+            sa.delete(recording).where(recording.c.id == recording_id)
+        )
+
+
 def alter_recording_path_nullable(nullable: bool) -> None:
     """Change path nullability while retaining SQLite recording bindings."""
     bind = op.get_bind()
@@ -142,6 +231,12 @@ def upgrade() -> None:
         storage_rows.append(
             get_dataset_storage_row(dataset_id, audio_dir, base_dir)
         )
+
+    dataset_roots = [
+        (dataset_id, resolve_path(base_dir, audio_dir))
+        for dataset_id, audio_dir in rows
+    ]
+    backfill_recording_bindings(bind, dataset_roots, base_dir)
 
     op.create_table(
         "dataset_storage",

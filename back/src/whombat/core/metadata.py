@@ -13,6 +13,7 @@ from soundevent.audio import MediaInfo
 
 from whombat.core.storages.exceptions import StorageError
 from whombat.core.storages.types import DatasetStorage
+from whombat.exceptions import InvalidAudioFileError
 
 __all__ = [
     "MetadataScanResult",
@@ -81,6 +82,10 @@ def read_media_info(reader: BinaryIO) -> MediaInfo:
     try:
         reader.seek(0)
         info = sf.info(reader)
+    except sf.LibsndfileError as exc:
+        raise InvalidAudioFileError(
+            f"Failed to read audio file: {exc}"
+        ) from exc
     finally:
         reader.seek(position)
     return MediaInfo(

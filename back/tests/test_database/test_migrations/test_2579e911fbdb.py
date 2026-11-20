@@ -246,20 +246,68 @@ def test_upgrade_rejects_relative_dataset_dir_outside_audio_root(
         assert not inspect(conn).has_table("dataset_storage")
 
 
-def test_upgrade_preserves_unbound_recordings(
+def test_upgrade_deletes_unreferenced_unbound_recordings(
     alembic_runner, orphan_recording_row, alembic_engine
 ):
     alembic_runner.migrate_up_one()
 
     with alembic_engine.connect() as conn:
-        row = conn.exec_driver_sql(
-            "SELECT id, uuid, hash, path FROM recording WHERE id = ?",
+        remaining = conn.exec_driver_sql(
+            "SELECT id FROM recording WHERE id = ?",
             (orphan_recording_row["id"],),
-        ).one()
+        ).first()
+    assert remaining is None
 
-    assert dict(zip(("id", "uuid", "hash", "path"), row, strict=True)) == (
-        orphan_recording_row
-    )
+
+def test_upgrade_binds_recordings_under_a_dataset_root(
+    alembic_runner,
+    migrated_dataset_row,
+    orphan_recording_row,
+    alembic_engine,
+    tmp_path: Path,
+):
+    write_settings_to_file(Settings(audio_dir=tmp_path))
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE recording SET path = ? WHERE id = ?",
+            ("dataset-a/audio/orphan.wav", orphan_recording_row["id"]),
+        )
+
+    alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        locator = conn.exec_driver_sql(
+            "SELECT path FROM dataset_recording WHERE dataset_id = ? AND recording_id = ?",
+            (migrated_dataset_row.id, orphan_recording_row["id"]),
+        ).scalar_one()
+    assert locator == "orphan.wav"
+
+
+def test_upgrade_reports_unbound_recordings_with_dependent_work(
+    alembic_runner, orphan_recording_row, alembic_engine
+):
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO clip (id, uuid, recording_id, start_time, end_time, created_on) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                1,
+                str(uuid4()),
+                orphan_recording_row["id"],
+                0.0,
+                1.0,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    with pytest.raises(ValueError, match="referenced by clip"):
+        alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        remaining = conn.exec_driver_sql(
+            "SELECT id FROM recording WHERE id = ?",
+            (orphan_recording_row["id"],),
+        ).scalar_one()
+    assert remaining == orphan_recording_row["id"]
 
 
 def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(

@@ -65,6 +65,8 @@ def load_audio(
         end_time = recording.duration
 
     if path is None:
+        if recording.path is None:
+            raise FileNotFoundError("Recording has no file path")
         path = audio_dir / recording.path
 
     clip = data.Clip(

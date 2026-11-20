@@ -378,15 +378,11 @@ Suggested phases:
 
 ### Migration safety requirement
 
-No path should be lost during migration.
-Removal of `Recording.path` is only safe after every currently resolvable recording has been transferred or recoverably mapped into dataset-scoped storage bindings.
-
-The migration must preserve resolvability for existing user installations.
+The storage migration maps legacy recording locations into dataset-scoped storage bindings before removing `Recording.path`. Recordings with dataset bindings keep their resolvable locations for existing installations. Downgrade reconstructs a legacy path from bindings and storage roots where the result is unambiguous; ambiguous recovery stops with a clear error.
 
 ### Orphan audit requirement
 
-Even though orphan recordings are not expected, the migration should not blindly assume they do not exist.
-The migration plan should include an audit step that verifies whether any `Recording` rows lack `DatasetRecording` bindings and defines a repair or fail-safe path if that assumption is violated.
+The feature-branch migration audits `Recording` rows without `DatasetRecording` bindings. It binds rows whose legacy location falls under a known dataset root, deletes remaining unbound rows without dependent work, and stops for repair when dependent work references an unbound row. After upgrade, Python API creation and binding removal keep committed recordings linked to at least one dataset.
 
 ### Legacy compatibility window
 

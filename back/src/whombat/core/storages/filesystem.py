@@ -16,7 +16,7 @@ from whombat.core.storages.exceptions import (
     StorageUnavailableError,
 )
 from whombat.core.storages.types import StorageStatus
-from whombat.core.storages.validation import validate_schema_input
+from whombat.core.validation import validate_schema_input
 
 __all__ = [
     "LocalFilesystemStorage",
@@ -140,6 +140,10 @@ class LocalFilesystemStorage:
                 message="Locator escapes the storage root",
             )
         return resolved.relative_to(self.base_dir)
+
+    def normalize_locator(self, locator: str) -> str:
+        """Return the validated storage-relative string for persistence."""
+        return self.resolve_locator(locator).as_posix()
 
     def resolve_path(self, locator: Path) -> Path:
         """Resolve a path for transitional path-based callers.

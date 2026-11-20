@@ -9,6 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.whombat.schemas import LocalDatasetStorageConfigCreate
+from src.whombat.schemas.datasets import DatasetStorageCreate
 from whombat import api, exceptions, models, schemas
 
 
@@ -373,7 +375,12 @@ async def test_can_get_base_dir_from_project_with_multiple_datasets(
             session,
             name=dataset_name,
             description=dataset_name,
-            dataset_dir=dataset_dir,
+            storage=DatasetStorageCreate(
+                storage_type="local",
+                config=LocalDatasetStorageConfigCreate(
+                    base_dir=dataset_dir,
+                ),
+            ),
             audio_dir=audio_dir,
         )
         path = random_wav_factory(dataset_dir / f"recording{i}.wav")

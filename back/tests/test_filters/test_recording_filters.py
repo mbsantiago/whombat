@@ -1,40 +1,41 @@
 """Test suite for recording filters."""
 
 import datetime
-from pathlib import Path
-from typing import Callable
+import random
+from hashlib import sha256
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, schemas
+from whombat.core.metadata import recording_uuid_from_hash
 from whombat.filters import recordings as recording_filters
 
 
 @pytest.fixture
-async def create_test_recording(
-    session: AsyncSession,
-    random_wav_factory: Callable[..., Path],
-    audio_dir: Path,
-):
+async def create_test_recording(session: AsyncSession):
     """Create a recording for testing."""
 
     async def factory(
         duration: float = 0.1,
         samplerate: int = 8_000,
         channels: int = 1,
+        hash: str | None = None,
         **kwargs,
     ) -> schemas.Recording:
-        path = random_wav_factory(
-            duration=duration,
-            samplerate=samplerate,
-            channels=channels,
-        )
+        if hash is None:
+            hash = "sha256:" + sha256(random.randbytes(16)).hexdigest()
+
         return await api.recordings.create(
             session,
-            path=path,
-            audio_dir=audio_dir,
-            **kwargs,
+            data=schemas.RecordingCreate(
+                hash=hash,
+                uuid=recording_uuid_from_hash(hash),
+                duration=duration,
+                samplerate=samplerate,
+                channels=channels,
+                **kwargs,
+            ),
         )
 
     return factory

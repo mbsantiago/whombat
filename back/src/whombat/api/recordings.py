@@ -1,32 +1,26 @@
 """API functions for interacting with recordings."""
 
 import datetime
-import logging
-from functools import partial
-from multiprocessing import Pool
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
+from typing import BinaryIO
 from uuid import UUID
 
-import cachetools
-import soundfile as sf
 from soundevent import data
-from soundevent.audio import MediaInfo, compute_md5_checksum, get_media_info
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
+from src.whombat.core.storages.types import DatasetStorage
 from whombat import exceptions, models, schemas
 from whombat.api import common
-from whombat.api.common import BaseAPI
+from whombat.api.common import BaseAPI, create_objects_without_duplicates
 from whombat.api.features import features
 from whombat.api.notes import notes
 from whombat.api.tags import tags
 from whombat.api.users import users
-from whombat.core import files
-from whombat.core.common import remove_duplicates
-from whombat.core.storages import DatasetStorage, build_storage
-from whombat.schemas.recordings import _PathRecordingCreate
+from whombat.core import build_storage
+from whombat.core.metadata import scan_recording_metadata
+from whombat.core.storages import resolve_storage
 from whombat.system import get_settings
 
 __all__ = [
@@ -34,43 +28,18 @@ __all__ = [
     "recordings",
 ]
 
-logger = logging.getLogger(__name__)
-
 
 class RecordingAPI(
     BaseAPI[
         UUID,
         models.Recording,
         schemas.Recording,
-        _PathRecordingCreate,
+        schemas.RecordingCreate,
         schemas.RecordingUpdate,
     ]
 ):
     _model = models.Recording
     _schema = schemas.Recording
-
-    def __init__(self):
-        super().__init__()
-        self._media_info_cache = cachetools.LRUCache(maxsize=1000)
-
-    async def get_media_info(
-        self,
-        session: AsyncSession,
-        recording_uuid: UUID,
-        audio_dir: Path | None = None,
-    ) -> MediaInfo:
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        if recording_uuid in self._media_info_cache:
-            return self._media_info_cache[recording_uuid]
-
-        recording = await self.get(session, recording_uuid)
-        full_path = audio_dir / recording.path
-
-        media_info = get_media_info(full_path)
-        self._media_info_cache[recording_uuid] = media_info
-        return media_info
 
     async def get_by_hash(
         self,
@@ -103,247 +72,72 @@ class RecordingAPI(
         )
         return schemas.Recording.model_validate(recording)
 
-    async def get_by_path(
-        self,
-        session: AsyncSession,
-        recording_path: Path,
-    ) -> schemas.Recording:
-        """Get a recording by path.
-
-        Parameters
-        ----------
-        session
-            The database session to use.
-        recording_path
-            The path of the recording.
-
-        Returns
-        -------
-        recording : schemas.recordings.Recording
-            The recording.
-
-        Raises
-        ------
-        NotFoundError
-            If a recording with the given path does not exist.
-        """
-        recording = await common.get_object(
-            session,
-            models.Recording,
-            models.Recording.path == recording_path,
-        )
-        return schemas.Recording.model_validate(recording)
-
-    async def resolve_dataset_recording(
-        self,
-        session: AsyncSession,
-        recording_uuid: UUID,
-        dataset_uuid: UUID | None = None,
-    ) -> models.DatasetRecording:
-        """Resolve a recording to a dataset binding."""
-        stmt = (
-            select(models.DatasetRecording)
-            .join(models.DatasetRecording.recording)
-            .join(models.DatasetRecording.dataset)
-            .options(
-                selectinload(models.DatasetRecording.dataset).selectinload(
-                    models.Dataset.storage
-                )
-            )
-            .where(models.Recording.uuid == recording_uuid)
-        )
-
-        if dataset_uuid is not None:
-            stmt = stmt.where(models.Dataset.uuid == dataset_uuid)
-
-        result = await session.execute(stmt)
-        candidates = list(result.unique().scalars().all())
-
-        if not candidates:
-            raise exceptions.NotFoundError("No dataset recording found")
-
-        if len(candidates) == 1:
-            return candidates[0]
-
-        ordered_candidates = sorted(
-            candidates,
-            key=lambda candidate: str(candidate.dataset.uuid),
-        )
-        return select_dataset_recording_from_available_storages(
-            ordered_candidates
-        )
-
-    async def resolve_recording_storage(
-        self,
-        session: AsyncSession,
-        recording_uuid: UUID,
-        dataset_uuid: UUID | None = None,
-    ) -> tuple[models.DatasetRecording, DatasetStorage]:
-        """Resolve a recording binding together with its instantiated storage."""
-        dataset_recording = await self.resolve_dataset_recording(
-            session,
-            recording_uuid,
-            dataset_uuid=dataset_uuid,
-        )
-
-        storage_model = dataset_recording.dataset.storage
-        if storage_model is None:
-            raise LookupError("Dataset storage is not configured")
-
-        storage = build_storage(storage_model.parsed_config)
-        return dataset_recording, storage
-
     async def create(
         self,
         session: AsyncSession,
-        path: Path,
-        date: datetime.date | None = None,
-        time: datetime.time | None = None,
+        data: schemas.RecordingCreate,
+    ) -> schemas.Recording:
+        """Create a recording."""
+        return await self.create_from_data(session=session, data=data)
+
+    async def create_from_file(
+        self,
+        session: AsyncSession,
+        fp: str | Path | BinaryIO,
+        *,
+        time_expansion: float = 1,
+        date: datetime.date | str | None = None,
+        time: datetime.time | str | None = None,
         latitude: float | None = None,
         longitude: float | None = None,
-        time_expansion: float = 1.0,
         rights: str | None = None,
-        audio_dir: Path | None = None,
-        **kwargs,
     ) -> schemas.Recording:
-        """Create a recording.
+        """Create a RecordingCreate object from a file."""
+        if isinstance(fp, str):
+            fp = Path(fp)
 
-        Parameters
-        ----------
-        session
-            The database session to use.
-        path
-            The path to the audio file. This should be relative to the
-            current working directory, or an absolute path.
-        date
-            The date of the recording.
-        time
-            The time of the recording.
-        latitude
-            The latitude of the recording site.
-        longitude
-            The longitude of the recording site.
-        time_expansion
-            Some recordings may be time expanded or time compressed. This
-            value is the factor by which the recording is expanded or
-            compressed. The default value is 1.0.
-        rights
-            A string describing the usage rights of the recording.
-        audio_dir
-            The root directory for audio files. If not given, it will
-            default to the value of `settings.audio_dir`.
-        **kwargs
-            Additional keyword arguments to use when creating the recording,
-            (e.g. `uuid` or `created_on`.)
+        if isinstance(fp, Path):
+            if not fp.is_file() or not fp.exists():
+                raise FileNotFoundError(f"File {fp} does not exist.")
 
-        Returns
-        -------
-        recording : schemas.recordings.Recording
-            The created recording.
-        """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
+            fp = fp.open("rb")
 
-        recording_data = _assemble_recording_data(
-            _PathRecordingCreate(
-                path=path,
-                date=date,
-                time=time,
-                latitude=latitude,
-                longitude=longitude,
-                time_expansion=time_expansion,
-                rights=rights,
-            ),
-            audio_dir=audio_dir,
+        with fp:
+            metadata = scan_recording_metadata(fp)
+
+        data = schemas.RecordingCreate.from_metadata(
+            metadata,
+            time_expansion=time_expansion,
+            date=date,
+            time=time,
+            latitude=latitude,
+            longitude=longitude,
+            rights=rights,
         )
 
-        if recording_data is None:
-            raise ValueError("Cannot create recording from file.")
-
-        recording = await common.create_object(
-            session,
-            models.Recording,
-            **recording_data,
-            **kwargs,
-        )
-
-        obj = schemas.Recording.model_validate(recording)
-        self._update_cache(obj)
-        return obj
+        return await self.create(session, data)
 
     async def create_many(
         self,
         session: AsyncSession,
         data: Sequence[dict],
-        audio_dir: Path | None = None,
-    ) -> None | Sequence[schemas.Recording]:
-        """Create recordings.
-
-        If you want to create a single recording, use `create_recording`.
-        However if you want to create multiple recordings, it is more efficient
-        to use this function.
-
-        Parameters
-        ----------
-        session
-            The database session to use.
-        data
-            The data to create the recordings with.
-        audio_dir
-            The root directory for audio files. If not given, it will
-            default to the value of `settings.audio_dir`.
-
-        Returns
-        -------
-        recordings : list[schemas.recordings.Recording]
-            The created recordings.
-
-        Notes
-        -----
-        This function will only create recordings for files that:
-        - are audio files (according to `files.is_audio_file`)
-        - media info can be extracted from it.
-        - do not already exist in the database.
-
-        Any files that do not meet these criteria will be silently ignored.
-        """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        validated_data = remove_duplicates(
-            [
-                _PathRecordingCreate.model_validate(recording)
-                for recording in data
-            ],
-            key=lambda x: x.path,
-        )
-
-        with Pool() as pool:
-            results = pool.map_async(
-                partial(_assemble_recording_data, audio_dir=audio_dir),
-                validated_data,
-            )
-            # NOTE: This will block until all results are ready. Might
-            # want to change this in the future as it could be very
-            # slow for large numbers of files or large files.
-            all_data: list[dict | None] = results.get()
-
-        recordings = await common.create_objects_without_duplicates(
+    ) -> Sequence[schemas.Recording]:
+        """Create many recordings."""
+        objs = await create_objects_without_duplicates(
             session,
-            models.Recording,
-            [rec for rec in all_data if rec is not None],
-            key=lambda recording: recording.get("hash"),
+            model=models.Recording,
+            data=data,
+            key=lambda obj: obj.get("hash"),
             key_column=models.Recording.hash,
+            return_all=True,
         )
-
-        return [schemas.Recording.model_validate(rec) for rec in recordings]
+        return [schemas.Recording.model_validate(obj) for obj in objs]
 
     async def update(
         self,
         session: AsyncSession,
         obj: schemas.Recording,
         data: schemas.RecordingUpdate,
-        audio_dir: Path | None = None,
     ) -> schemas.Recording:
         """Update a recording.
 
@@ -364,32 +158,11 @@ class RecordingAPI(
         recording : schemas.recordings.Recording
             The updated recording.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        if data.path is not None:
-            new_hash = compute_md5_checksum(data.path)
-
-            if new_hash != obj.hash:
-                raise ValueError(
-                    "File at the given path does not match the hash of the "
-                    "recording."
-                )
-
-            if not data.path.is_relative_to(audio_dir):
-                raise ValueError(
-                    "File is not in audio directory. "
-                    f"\n\tFile:                 {data.path}. "
-                    f"\n\tRoot audio directory: {audio_dir}"
-                )
-
-            data.path = data.path.relative_to(audio_dir)
-
-        if data.time_expansion is not None:
-            if data.time_expansion != obj.time_expansion:
-                await self.adjust_time_expansion(
-                    session, obj, data.time_expansion
-                )
+        if (
+            data.time_expansion is not None
+            and data.time_expansion != obj.time_expansion
+        ):
+            await self.adjust_time_expansion(session, obj, data.time_expansion)
 
         return await super().update(session, obj, data)
 
@@ -931,6 +704,9 @@ class RecordingAPI(
 
         rec_owners = [users.to_soundevent(owner) for owner in recording.owners]
 
+        if recording.path is None:
+            raise exceptions.NotFoundError("Recording has no file path")
+
         return data.Recording(
             uuid=recording.uuid,
             path=audio_dir / recording.path,
@@ -949,119 +725,44 @@ class RecordingAPI(
             owners=rec_owners,
         )
 
+    async def resolve_storage(
+        self,
+        session: AsyncSession,
+        recording: schemas.Recording,
+    ) -> tuple[DatasetStorage, str]:
+        """Resolve the storage for a recording.
 
-def validate_path(
-    path: Path,
-    audio_dir: Path,
-) -> Path:
-    """Validate that a path is relative to the audio directory.
+        Parameters
+        ----------
+        recording
+            The recording to resolve the storage for.
 
-    Parameters
-    ----------
-    path
-        The path to validate, can be absolute or relative. If absolute,
-        it must be relative to the audio directory. If relative,
-        it will be assumed to be relative to the audio directory and
-        the file will be checked to exist.
-    audio_dir
-        The directory to check the path against.
-
-    Returns
-    -------
-    path : Path
-        The validated path.
-
-    Raises
-    ------
-    ValueError
-        If the path is not relative to the audio directory, or if the
-        file does not exist.
-    """
-    if path.is_absolute():
-        if not path.is_relative_to(audio_dir):
-            raise ValueError(
-                f"The path {path} is not relative to the audio directory "
-                f"{audio_dir}."
+        Returns
+        -------
+        storage : models.Storage
+            The storage that the recording is stored in.
+        locator : str
+            The locator of the recording in the storage.
+        """
+        stmt = (
+            select(models.DatasetStorage, models.DatasetRecording.path)
+            .join(
+                models.DatasetRecording,
+                models.DatasetStorage.dataset_id
+                == models.DatasetRecording.dataset_id,
             )
-        path = path.relative_to(audio_dir)
-
-    absolute_path = audio_dir / path
-    if not absolute_path.is_file():
-        raise ValueError(f"File {path} does not exist.")
-
-    return path
-
-
-def _assemble_recording_data(
-    data: _PathRecordingCreate,
-    audio_dir: Path,
-) -> dict | None:
-    """Get missing recording data from file."""
-    logger.debug(f"Assembling recording data from file: {data.path}")
-
-    try:
-        info = files.get_file_info(data.path)
-    except (ValueError, KeyError, sf.LibsndfileError) as e:
-        logger.warning(
-            f"Could not get file info from file. {data.path} Skipping file.",
-            exc_info=e,
+            .where(models.DatasetRecording.recording_id == recording.id)
         )
-        return None
+        result = await session.execute(stmt)
 
-    if info.media_info is None:
-        logger.warning(
-            f"Could not extract media info from file. {data.path}"
-            "Skipping file.",
-        )
-        return None
+        options = []
+        for row in result:
+            storage_info = row[0]
+            locator = row[1]
+            storage = build_storage(storage_info.config)
+            options.append((storage, locator))
 
-    if not info.is_audio:
-        logger.warning(
-            f"File is not an audio file. {data.path} Skipping file.",
-        )
-        return None
-
-    if not data.path.is_relative_to(audio_dir):
-        logger.warning(
-            f"File is not in audio directory. {data.path} Skipping file."
-            f"Root audio directory: {audio_dir}",
-        )
-        return None
-
-    if info.hash is None:
-        logger.warning(
-            f"Could not compute hash of file. {data.path} Skipping file."
-        )
-        return None
-
-    duration = info.media_info.duration_s / data.time_expansion
-    samplerate = int(info.media_info.samplerate_hz * data.time_expansion)
-    channels = info.media_info.channels
-    return {
-        **dict(data),
-        **dict(
-            duration=duration,
-            samplerate=samplerate,
-            channels=channels,
-            hash=info.hash,
-            path=data.path.relative_to(audio_dir),
-        ),
-    }
-
-
-def select_dataset_recording_from_available_storages(
-    candidates: Sequence[models.DatasetRecording],
-) -> models.DatasetRecording:
-    """Select a dataset recording from the available storage bindings."""
-    if len(candidates) == 1:
-        return candidates[0]
-
-    for candidate in candidates:
-        storage = candidate.dataset.storage
-        if storage is not None and storage.storage_type == "local":
-            return candidate
-
-    return candidates[0]
+        return resolve_storage(options)
 
 
 recordings = RecordingAPI()

@@ -14,6 +14,7 @@ from whombat.core.storages.exceptions import (
     InvalidLocatorError,
     RecordingNotFoundError,
     StorageConfigurationError,
+    StorageError,
     StoragePermissionError,
     StorageUnavailableError,
 )
@@ -102,6 +103,8 @@ class TestLocalFilesystemLocators:
         )
 
         with pytest.raises(InvalidLocatorError):
+            storage.normalize_locator(locator)
+        with pytest.raises(InvalidLocatorError):
             storage.has_locator(locator)
         with pytest.raises(InvalidLocatorError):
             storage.open_recording(locator)
@@ -115,12 +118,26 @@ class TestLocalFilesystemLocators:
             LocalDatasetStorageConfig(base_dir=tmp_path)
         )
 
-        assert storage.resolve_locator(str(file)) == Path("recording.wav")
-        assert storage.resolve_locator("recording.wav") == Path(
-            "recording.wav"
-        )
+        assert storage.normalize_locator(str(file)) == "recording.wav"
+        assert storage.normalize_locator("recording.wav") == "recording.wav"
         with storage.open_recording(str(file)) as reader:
             assert reader.read() == b"audio"
+
+    def test_storage_failure_codes_are_stable(self, tmp_path: Path) -> None:
+        storage = LocalFilesystemStorage({"base_dir": str(tmp_path)})
+        assert (
+            storage.failure_code(
+                InvalidLocatorError(storage, "../escape", "unsafe")
+            )
+            == "invalid_locator"
+        )
+        assert (
+            storage.failure_code(
+                RecordingNotFoundError(storage, "absent.wav", "missing")
+            )
+            == "recording_not_found"
+        )
+        assert storage.failure_code(StorageError("other")) == "storage_error"
 
     @pytest.mark.parametrize("absolute", [False, True])
     def test_symlink_escape_is_rejected(
@@ -136,6 +153,8 @@ class TestLocalFilesystemLocators:
         )
         locator = str(escape) if absolute else "escape.wav"
 
+        with pytest.raises(InvalidLocatorError):
+            storage.normalize_locator(locator)
         with pytest.raises(InvalidLocatorError):
             storage.has_locator(locator)
         with pytest.raises(InvalidLocatorError):

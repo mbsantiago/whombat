@@ -160,12 +160,14 @@ Sort discovered locators lexicographically.
 For identical bytes in one dataset, the first locator wins on initial scan; subsequent scans retain the existing binding even if a newly discovered duplicate sorts earlier.
 Report duplicates rather than replacing bindings.
 Repeated scans must not create duplicate bindings.
-Removing a binding is separate from deleting its underlying storage object:
+Removing a binding leaves its underlying storage object in place:
 
 ```python
 await api.datasets.remove_recording(session, dataset, locator)
 await api.datasets.remove_recordings(session, dataset, locators)
 ```
+
+Whombat commits global recordings with at least one dataset binding. Registration creates metadata and its binding in the caller's transaction. Removing a recording's last binding deletes unreferenced recording metadata; references from clips, events, or other work cause the removal to fail. Dataset deletion applies the same rule to recordings whose final binding belongs to that dataset. The Python API enforces this lifecycle for its creation and deletion operations.
 
 **Transactions:** API methods never commit or roll back the caller's outer transaction.
 Batch registration isolates database writes per locator, for example with nested transactions, so a per-file error does not leave a half-created recording/binding pair.
@@ -389,19 +391,11 @@ Avoid logging audio bytes, credentials, absolute storage roots, and full locator
 
 New recordings use `sha256:<lowercase hex>` of the original encoded file bytes as their canonical hash.
 Derive their public UUID with UUIDv5 from the normalized, algorithm-prefixed hash using the fixed project namespace `e4fb3188-3350-5ec0-89e6-8816f025fc5a`, itself UUIDv5 of `https://github.com/mbsantiago/whombat/recordings` in `NAMESPACE_URL`.
-Metadata-only creation of a new SHA-256 recording requires that canonical hash and may leave it unbound; reading its audio then fails clearly.
-Legacy MD5 recordings imported without verifiable files are the migration exception.
-Registration must not bind a file whose computed hash disagrees with an existing recording's claimed identity.
+Registration verifies bytes through dataset storage, creates or reuses canonical metadata, and binds the recording in the same caller-owned transaction. Metadata persistence is an internal step of registration and legacy identity migration. A recording's hash stays fixed through ordinary Python API updates.
 
 ```python
-recording = await api.recordings.create(
-    session,
-    hash=canonical_hash,
-    duration=duration,
-    samplerate=samplerate,
-    channels=channels,
-)
-recording = await api.recordings.get_by_hash(session, canonical_hash)
+recording = await api.datasets.register_recording(session, dataset, locator)
+recording = await api.recordings.get_by_hash(session, recording_hash)
 recording = await api.recordings.get_by_id(session, recording_id)
 ```
 
@@ -411,8 +405,7 @@ Locator searches must use dataset/storage context or explicitly return multiple 
 During migration, prefix legacy hashes as `md5:<lowercase hex>`.
 Rehash accessible legacy recordings to SHA-256 and replace their public UUID with the SHA-256-derived UUID.
 Previous UUIDs remain lookup aliases **only during migration**.
-An unreadable legacy recording retains its MD5 hash and old UUID until it becomes accessible or is removed by the user.
-Users may remove unbound, unusable legacy recordings; an automated purge command is outside this phase.
+An unreadable legacy recording with a dataset binding retains its MD5 hash and old UUID until its bytes become accessible or the user removes its binding. The feature-branch storage migration deletes unbound legacy rows without dependent work. Unbound rows with dependent work stop the upgrade for repair.
 Normal new registration computes SHA-256 only; it does not compute MD5 to search for legacy rows.
 
 If rehashing a legacy row finds an existing SHA-256 recording, merge the legacy row into that survivor in a transaction.

@@ -55,6 +55,13 @@ class DatasetStorage(Generic[StorageConfig], Protocol):
         """Discover supported audio objects without registering them."""
         ...
 
+    def normalize_locator(self, locator: str) -> str:
+        """Validate and return the normalised storage-relative string.
+
+        Useful for storing a clean version of the locator in the database.
+        """
+        ...
+
     def has_locator(self, locator: str) -> bool:
         """Return false only when an object is absent; raise other errors."""
         ...

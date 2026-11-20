@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 import soundfile as sf
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,6 +77,11 @@ async def stream_recording_audio(
 
     if end_time is not None:
         end_time = end_time * recording.time_expansion
+
+    if recording.path is None:
+        raise HTTPException(
+            status_code=404, detail="Recording audio unavailable"
+        )
 
     data, start, end, filesize = api.load_clip_bytes(
         path=audio_dir / recording.path,

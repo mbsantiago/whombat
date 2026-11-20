@@ -5,17 +5,9 @@ from pathlib import Path
 from typing import Self
 from uuid import UUID
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    FilePath,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from whombat.core import files
-from whombat.core.metadata import recording_uuid_from_hash
+from whombat.core.metadata import RecordingMetadata, recording_uuid_from_hash
 from whombat.schemas.base import BaseSchema
 from whombat.schemas.features import Feature
 from whombat.schemas.notes import Note
@@ -29,41 +21,6 @@ __all__ = [
     "RecordingTag",
     "RecordingNote",
 ]
-
-
-# TODO: Remove after RecordingAPI.create/create_many accept metadata inputs.
-class _PathRecordingCreate(BaseModel):
-    """Temporary file input for path-based recording creation."""
-
-    date: datetime.date | None = None
-    """The date of the recording."""
-
-    time: datetime.time | None = None
-    """The time of the recording."""
-
-    latitude: float | None = Field(default=None, ge=-90, le=90)
-    """The latitude of the recording."""
-
-    longitude: float | None = Field(default=None, ge=-180, le=180)
-    """The longitude of the recording."""
-
-    time_expansion: float = Field(default=1.0, gt=0)
-    """The time expansion factor of the recording."""
-
-    rights: str | None = None
-    """A text describing the usage rights of the recording."""
-
-    # NOTE: We use a FilePath object as this will make sure that the path is a
-    # valid path and that the file exists.
-    path: FilePath
-    """The path to the audio file."""
-
-    @field_validator("path")
-    def is_an_audio_file(cls, v):
-        """Validate that the given path is an audio file."""
-        if not files.is_audio_file(v):
-            raise ValueError("Not an audio file.")
-        return v
 
 
 class RecordingCreate(BaseModel):
@@ -122,6 +79,34 @@ class RecordingCreate(BaseModel):
             raise ValueError("Recording UUID does not match its SHA-256 hash")
         return self
 
+    @classmethod
+    def from_metadata(
+        cls,
+        metadata: RecordingMetadata,
+        *,
+        time_expansion: float = 1,
+        date: datetime.date | str | None = None,
+        time: datetime.time | str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        rights: str | None = None,
+    ) -> Self:
+        """Create a RecordingCreate from precomputed metadata."""
+        mediainfo = metadata.media_info
+        return cls(
+            uuid=metadata.uuid,
+            hash=metadata.hash,
+            duration=mediainfo.duration_s / time_expansion,
+            samplerate=mediainfo.samplerate_hz * time_expansion,
+            channels=mediainfo.channels,
+            time_expansion=time_expansion,
+            date=date,
+            time=time,
+            latitude=latitude,
+            longitude=longitude,
+            rights=rights,
+        )
+
 
 class Recording(BaseSchema):
     """Schema for Recording objects returned to the user."""
@@ -133,8 +118,8 @@ class Recording(BaseSchema):
     """The database id of the recording."""
 
     # TODO: Remove after path-based readers use dataset bindings in this branch.
-    path: Path
-    """Temporary relative path used by current path-based callers."""
+    path: Path | None
+    """Temporary relative path for earlier path-based recordings."""
 
     date: datetime.date | None
     """The date of the recording."""
@@ -209,9 +194,6 @@ class RecordingUpdate(BaseModel):
 
     longitude: float | None = Field(default=None, ge=-180, le=180)
     """The longitude of the recording."""
-
-    path: FilePath | None = None
-    """New path to the audio file."""
 
     time_expansion: float | None = Field(default=None, gt=0)
     """New time expansion factor of the recording."""

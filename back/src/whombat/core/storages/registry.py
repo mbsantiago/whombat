@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from whombat.core.storages.exceptions import StorageConfigurationError
 from whombat.core.storages.types import DatasetStorage, StorageConfig
-from whombat.core.storages.validation import validate_schema_input
+from whombat.core.validation import validate_schema_input
 
 __all__ = [
     "build_storage",

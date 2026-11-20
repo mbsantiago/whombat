@@ -143,7 +143,7 @@ class DatasetRecording(Base):
     """Dataset Recording Model.
 
     A dataset recording is a link between a dataset and a recording. It
-    contains the path to the recording within the dataset.
+    contains the locator to the recording within the dataset.
 
     Notes
     -----
@@ -172,8 +172,8 @@ class DatasetRecording(Base):
     )
     """The id of the recording."""
 
-    path: orm.Mapped[Path]
-    """The path to the recording within the dataset."""
+    path: orm.Mapped[str]
+    """The locator of recording within the dataset."""
 
     # Relations
     dataset: orm.Mapped[Dataset] = orm.relationship(
@@ -188,7 +188,6 @@ class DatasetRecording(Base):
         repr=False,
         lazy="joined",
         back_populates="recording_datasets",
-        cascade="all",
     )
 
 
