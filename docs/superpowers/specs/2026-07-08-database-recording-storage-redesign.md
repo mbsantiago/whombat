@@ -278,6 +278,8 @@ For each locator selected for registration:
 
 The explicit scan-and-register operation applies these steps to discovered files. The web app calls it as part of its default creation workflow; the Python dataset-creation method does not.
 
+Bulk database inserts produce result lists whose order depends on database execution. Creation outcomes carry their keys and input values; batch registration reports identify entries by locator. Callers associate results by hash or locator, and result collections have an unspecified order. Supplied locator order determines the first binding for duplicate content, with scans using lexically sorted locators.
+
 ### Duplicate content inside one dataset
 
 If multiple files inside the same dataset resolve to the same recording hash:
@@ -412,6 +414,7 @@ Tests should verify that:
 - fallback resolution is deterministic
 - the system does not silently resolve to the wrong dataset when an explicit dataset or preferred provenance should have been used
 - partial batch registration leaves commits and outer rollbacks to the caller; errors while flushing the caller's preexisting pending changes are not mislabeled as per-locator failures
+- bulk creation and registration tests associate returned objects by hash or locator, while duplicate-binding tests verify first-locator selection independently of result order
 
 ## Open Future Work
 

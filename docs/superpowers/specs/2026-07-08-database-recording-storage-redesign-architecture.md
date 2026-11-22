@@ -156,8 +156,10 @@ Both batch methods return a typed `RegistrationReport` with counts and the categ
 Continue after individual file failures and keep successful changes pending in the caller's transaction.
 A storage-wide discovery failure raises instead of returning a completed scan report.
 
+Bulk database creation associates returned `Recording` objects with their canonical hashes. `CreateOutcome` carries its key and input values; batch registration report entries carry their locators. Created objects and report category lists have an unspecified order, so callers associate results by hash or locator.
+
 Sort discovered locators lexicographically.
-For identical bytes in one dataset, the first locator wins on initial scan; subsequent scans retain the existing binding even if a newly discovered duplicate sorts earlier.
+For identical bytes in one dataset, batch registration retains the first supplied locator and an initial scan retains the first discovered locator; subsequent scans retain the existing binding even if a newly discovered duplicate sorts earlier.
 Report duplicates rather than replacing bindings.
 Repeated scans must not create duplicate bindings.
 Removing a binding leaves its underlying storage object in place:
