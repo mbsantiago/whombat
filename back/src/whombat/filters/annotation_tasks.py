@@ -231,6 +231,16 @@ class DatasetFilter(base.Filter):
         )
 
 
+def _parse_uuid(value: str | None) -> UUID | None:
+    """Return the UUID encoded in a search term, or None."""
+    if value is None:
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
 class SearchRecordingsFilter(base.Filter):
     """Search tasks by their recording locators within an optional dataset."""
 
@@ -245,11 +255,27 @@ class SearchRecordingsFilter(base.Filter):
         recording_ids = matching_recording_ids(
             self.search_recordings, self.dataset__eq
         )
-        return query.where(
-            models.AnnotationTask.clip.has(
-                models.Clip.recording_id.in_(recording_ids)
-            )
+        recording_match = models.AnnotationTask.clip.has(
+            models.Clip.recording_id.in_(recording_ids)
         )
+
+        task_uuid = _parse_uuid(self.search_recordings)
+        if task_uuid is None:
+            return query.where(recording_match)
+
+        # A search term that is a UUID may also name the task itself. Keep
+        # the dataset scope, if any, so the task must still belong to it.
+        task_match = models.AnnotationTask.uuid == task_uuid
+        if self.dataset__eq is not None:
+            task_match = and_(
+                task_match,
+                models.AnnotationTask.clip.has(
+                    models.Clip.recording_id.in_(
+                        matching_recording_ids(None, self.dataset__eq)
+                    )
+                ),
+            )
+        return query.where(or_(recording_match, task_match))
 
 
 class ClipAnnotationTagFilter(base.Filter):
