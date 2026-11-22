@@ -1,5 +1,7 @@
 # Recording Storage Redesign Implementation Plan
 
+> Historical plan. [The revised Python API plan](2026-07-08-recording-storage-python-api-revised.md) governs implementation. Its contract keeps recording metadata after the final dataset binding is removed, exposes metadata-only `api.recordings.create` and `create_from_file`, and uses dataset `register_recording`, `add_recording`, and `update_recording_path` for bindings.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace `Recording.path`-centric file resolution with dataset-scoped storage bindings, introduce first-class dataset storage, and reshape exports/imports toward recording-identity-based portability without losing existing path resolvability.

@@ -134,15 +134,18 @@ These methods use the caller's session and do not commit it.
 
 The web app's default scan-after-creation workflow is separate from this Python API contract.
 
-### Registration and scanning
+### Recording metadata and dataset bindings
 
-Registering an existing locator opens the object, computes its canonical hash and media metadata, creates or reuses a global `Recording`, then persists a `DatasetRecording` binding.
-It does not copy or upload bytes.
-Remove the old `add_file` versus `add_recording` distinction.
+`api.recordings.create(session, metadata)` stores global recording metadata supplied as `RecordingCreate`. It rejects an existing identity. `api.recordings.get_or_create` reuses an existing identity, and `api.recordings.create_from_file(session, file)` scans encoded audio bytes and saves their metadata. These methods use the caller's transaction; metadata can exist without a dataset binding.
+
+`api.datasets.register_recording(session, dataset, path)` opens an existing file through dataset storage, computes its canonical hash and media metadata, creates or reuses a global `Recording`, then persists its dataset binding. `api.datasets.add_recording(session, dataset, recording, path)` binds an existing recording at a supplied path using its stored metadata. It does not create or rescan recording metadata. Neither operation copies audio bytes. Public `path` arguments accept storage-relative paths or absolute paths within the configured local root; storage normalizes them to a string locator for persistence. `add_file` is replaced by these operations.
 
 ```python
-recording = await api.datasets.register_recording(session, dataset, locator)
-report = await api.datasets.register_recordings(session, dataset, locators)
+recording = await api.recordings.create(session, metadata)
+recording = await api.recordings.create_from_file(session, file)
+recording = await api.datasets.register_recording(session, dataset, path)
+await api.datasets.add_recording(session, dataset, recording, path)
+report = await api.datasets.register_recordings(session, dataset, paths)
 report = await api.datasets.scan_and_register_recordings(session, dataset)
 
 report.registered  # new bindings: recording and locator
@@ -151,7 +154,7 @@ report.duplicates  # duplicate-content locators, including their Recording
 report.failures  # per-locator errors with locator and reason
 ```
 
-`register_recording` returns a `Recording` or raises.
+`register_recording` returns a `Recording` or raises. Repeating registration at the same bound path returns that recording; another path with the same hash raises a duplicate error. `add_recording` is also idempotent for the same recording and bound path, and raises when that recording already has a different path in the dataset. `update_recording_path(session, dataset, recording, new_path)` explicitly changes that binding to a normalized path. It keeps the recording identity and metadata intact.
 Both batch methods return a typed `RegistrationReport` with counts and the categories above.
 Continue after individual file failures and keep successful changes pending in the caller's transaction.
 A storage-wide discovery failure raises instead of returning a completed scan report.
@@ -160,16 +163,15 @@ Bulk database creation associates returned `Recording` objects with their canoni
 
 Sort discovered locators lexicographically.
 For identical bytes in one dataset, batch registration retains the first supplied locator and an initial scan retains the first discovered locator; subsequent scans retain the existing binding even if a newly discovered duplicate sorts earlier.
-Report duplicates rather than replacing bindings.
-Repeated scans must not create duplicate bindings.
-Removing a binding leaves its underlying storage object in place:
+Report duplicates while retaining the bound path. Repeated scans retain the same bindings.
+Removing a binding leaves its underlying storage object and global recording metadata in place:
 
 ```python
-await api.datasets.remove_recording(session, dataset, locator)
-await api.datasets.remove_recordings(session, dataset, locators)
+await api.datasets.remove_recording(session, dataset, path)
+await api.datasets.remove_recordings(session, dataset, paths)
 ```
 
-Whombat commits global recordings with at least one dataset binding. Registration creates metadata and its binding in the caller's transaction. Removing a recording's last binding deletes unreferenced recording metadata; references from clips, events, or other work cause the removal to fail. Dataset deletion applies the same rule to recordings whose final binding belongs to that dataset. The Python API enforces this lifecycle for its creation and deletion operations.
+Recordings remain global metadata objects after their final binding is removed or their dataset is deleted. Dependent clips, events, and workflow data continue to reference the same recording. File-backed reads require a usable dataset binding; metadata lookup remains available for an unbound recording. The Python API keeps recording metadata and dataset bindings separate throughout creation and deletion.
 
 **Transactions:** API methods never commit or roll back the caller's outer transaction.
 Batch registration isolates database writes per locator, for example with nested transactions, so a per-file error does not leave a half-created recording/binding pair.
@@ -205,23 +207,17 @@ This section defines the public result and exception shapes used by storage, reg
 Batch registration returns a report.
 Successful entries retain the locator and resulting `Recording`; duplicate entries identify both the duplicate locator and the locator of the binding retained for that recording.
 
-Note that when registering a single recording, the chosen route is to raise the appropriate exception to signal if a. the recording was not found (locator not found) b. its a duplicated recording c.
-file was found but the recording could not be created due to missing metadata (for example if it was not readeable) d. other errors like database errors etc.
+Single registration returns the recording when it creates a binding or finds the same path already bound. It raises an appropriate exception for a missing or unreadable file, a different path with the same content already bound, or a database error. Batch registration returns a full report and continues after individual path failures.
 
 ```python
-# Single registration should either succeed and return a recording or fail and raise
-# an appropriate exception
-recording = await api.datasets.register_recording(session, dataset, locator)
+recording = await api.datasets.register_recording(session, dataset, path)
 ```
+Each supplied locator has one outcome in the report:
 
-However for registering multiple locators simultaneously we don't want to raise an exception as that may block valuable registrations, so it's best to return a full report of what happened.
-For each locator there are three options:
-
-1. It succeeded and so the report should include a RegistrationEntry in this case.
-2. It was a duplicate entry and so it was not registered.
-   If the duplicate was created within the same batch, the first should be a successfull registration (RegistrationEntry), and the second one a DuplicateEntry.
-3. It fails to register, and so the report should include the information about why it failed, if possible a human readeable message and type of error, as well as the exception.
-   Exceptions used should mirror the single locator register function.
+1. A new binding appears in `registered`.
+2. A retry at the bound path appears in `already_bound`.
+3. A different path for content already bound in the dataset appears in `duplicates`. Within one batch, the first supplied path is registered and later paths are duplicates.
+4. An individual failure appears in `failures` with a readable message, a stable error code, and the original exception.
 
 ```python
 from dataclasses import dataclass
@@ -393,10 +389,12 @@ Avoid logging audio bytes, credentials, absolute storage roots, and full locator
 
 New recordings use `sha256:<lowercase hex>` of the original encoded file bytes as their canonical hash.
 Derive their public UUID with UUIDv5 from the normalized, algorithm-prefixed hash using the fixed project namespace `e4fb3188-3350-5ec0-89e6-8816f025fc5a`, itself UUIDv5 of `https://github.com/mbsantiago/whombat/recordings` in `NAMESPACE_URL`.
-Registration verifies bytes through dataset storage, creates or reuses canonical metadata, and binds the recording in the same caller-owned transaction. Metadata persistence is an internal step of registration and legacy identity migration. A recording's hash stays fixed through ordinary Python API updates.
+Recording creation stores canonical metadata in the caller's transaction, including metadata scanned through `create_from_file`. Dataset registration verifies bytes through dataset storage, creates or reuses canonical metadata, and binds the recording in that same transaction. A recording's hash stays fixed through ordinary Python API updates.
 
 ```python
-recording = await api.datasets.register_recording(session, dataset, locator)
+recording = await api.recordings.create(session, metadata)
+recording = await api.recordings.create_from_file(session, file)
+recording = await api.datasets.register_recording(session, dataset, path)
 recording = await api.recordings.get_by_hash(session, recording_hash)
 recording = await api.recordings.get_by_id(session, recording_id)
 ```

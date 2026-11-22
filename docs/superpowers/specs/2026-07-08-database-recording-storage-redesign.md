@@ -223,7 +223,13 @@ Long-term target:
 - one dataset-specific locator per pair
 - authoritative for file resolution in dataset context
 
-This replaces the current effective many-path behavior inside a single dataset.
+This replaces the current effective many-path behavior inside a single dataset. Removing a dataset binding, including the last one, retains the global `Recording` and its dependent work. A recording without bindings remains available for metadata lookup; file-backed operations resolve through an available dataset binding.
+
+### Python creation and binding APIs
+
+`api.recordings.create(session, metadata)` persists supplied `RecordingCreate` metadata and rejects an existing identity. `api.recordings.get_or_create` reuses an existing identity. `api.recordings.create_from_file(session, file)` scans encoded bytes and saves their metadata. These operations can leave global metadata without a dataset binding.
+
+`api.datasets.register_recording(session, dataset, path)` scans an existing file through the dataset's storage, creates or reuses recording metadata, and binds it to that dataset at a normalized path. `api.datasets.add_recording(session, dataset, recording, path)` binds an existing recording using its stored metadata without rescanning it. Both calls return the recording on a same-path retry and reject an attempt to bind the same recording at another path. `api.datasets.update_recording_path(session, dataset, recording, new_path)` is the explicit operation for changing a bound path. Removing a binding or deleting a dataset retains the global metadata. All database changes remain in the caller's transaction.
 
 ### Workflow provenance storage
 
@@ -382,9 +388,9 @@ Suggested phases:
 
 The storage migration maps legacy recording locations into dataset-scoped storage bindings before removing `Recording.path`. Recordings with dataset bindings keep their resolvable locations for existing installations. Downgrade reconstructs a legacy path from bindings and storage roots where the result is unambiguous; ambiguous recovery stops with a clear error.
 
-### Orphan audit requirement
+### Unbound recording audit
 
-The feature-branch migration audits `Recording` rows without `DatasetRecording` bindings. It binds rows whose legacy location falls under a known dataset root, deletes remaining unbound rows without dependent work, and stops for repair when dependent work references an unbound row. After upgrade, Python API creation and binding removal keep committed recordings linked to at least one dataset.
+The feature-branch migration audits `Recording` rows without `DatasetRecording` bindings. It binds rows whose legacy location falls under a known dataset root and retains unmatched recording metadata, including rows with dependent work. The audit reports legacy paths that cannot yet be mapped to a dataset and preserves the information needed for repair before removing `Recording.path`. After upgrade, Python API creation and binding removal may leave recordings without bindings.
 
 ### Legacy compatibility window
 
@@ -411,6 +417,8 @@ Tests should verify that:
 - recordings deduplicate correctly by hash
 - SHA-256-derived recording UUIDs are stable; upgraded legacy UUIDs change with temporary migration-only aliases
 - `DatasetRecording` uniqueness is enforced
+- metadata creation and file scanning can leave a recording unbound; removing the final binding retains metadata and dependent work
+- same-path registration and add-recording retries return the recording; a path change uses `update_recording_path`
 - fallback resolution is deterministic
 - the system does not silently resolve to the wrong dataset when an explicit dataset or preferred provenance should have been used
 - partial batch registration leaves commits and outer rollbacks to the caller; errors while flushing the caller's preexisting pending changes are not mislabeled as per-locator failures
