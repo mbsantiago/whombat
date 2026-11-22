@@ -604,7 +604,7 @@ class TestAddRecording:
         file = random_wav_factory(path=dataset_dir / "sample.wav")
         recording = await api.recordings.create_from_file(session, file)
 
-        await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+        await api.datasets.add_recording(
             session, dataset, recording, str(file)
         )
 
@@ -624,15 +624,15 @@ class TestAddRecording:
         file = random_wav_factory(path=dataset_dir / "sample.wav")
         shutil.copy(file, dataset_dir / "copy.wav")
         recording = await api.recordings.create_from_file(session, file)
-        await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+        await api.datasets.add_recording(
             session, dataset, recording, "sample.wav"
         )
 
-        repeated = await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+        repeated = await api.datasets.add_recording(
             session, dataset, recording, "sample.wav"
         )
         with pytest.raises(exceptions.DuplicateObjectError):
-            await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            await api.datasets.add_recording(
                 session, dataset, recording, "copy.wav"
             )
 
@@ -658,7 +658,7 @@ class TestUpdateRecordingPath:
             session, dataset, "sample.wav"
         )
 
-        await api.datasets.update_recording_path(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+        await api.datasets.update_recording_path(
             session, dataset, recording, str(dataset_dir / "moved.wav")
         )
 
