@@ -1,16 +1,13 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from sqlalchemy.orm import DeclarativeBase, MappedAsDataclass
+from whombat.models.base import Base as DatabaseModel
 
 __all__ = [
     "DatabaseModel",
     "CreateOutcome",
     "CreateStatus",
 ]
-
-
-class DatabaseModel(MappedAsDataclass, DeclarativeBase): ...
 
 
 CreateStatus = Literal["created", "existing", "duplicate", "failed"]

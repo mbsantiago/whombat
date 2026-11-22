@@ -8,6 +8,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import Tuple
 from sqlalchemy.sql.expression import ColumnElement
 
 from whombat.core.db.getters import get_object, get_objects_by_keys_batched
@@ -22,25 +23,42 @@ async def get_or_create_object[A: DatabaseModel](
     key: Any,
     key_column: ColumnElement | InstrumentedAttribute,
 ) -> CreateOutcome[A]:
+    defaults, factories = _get_defaults(model)
+    value = _add_defaults(get_values(value), defaults, factories)
     dialect = session.get_bind().dialect.name
+    index_elements = (
+        list(key_column.clauses)
+        if isinstance(key_column, Tuple)
+        else [key_column]
+    )
     if dialect == "postgresql":
         stmt = (
             pg_insert(model)
             .values(value)
-            .on_conflict_do_nothing(index_elements=[key_column])
+            .on_conflict_do_nothing(index_elements=index_elements)
             .returning(model)
         )
     elif dialect == "sqlite":
         stmt = (
             sqlite_insert(model)
             .values(value)
-            .on_conflict_do_nothing(index_elements=[key_column])
+            .on_conflict_do_nothing(index_elements=index_elements)
             .returning(model)
         )
     else:
         stmt = insert(model).values(value).returning(model)
 
-    created = await session.scalar(stmt)
+    try:
+        async with session.begin_nested():
+            created = await session.scalar(stmt)
+    except IntegrityError as error:
+        return CreateOutcome(
+            key=key,
+            status="failed",
+            values=value,
+            error=error,
+        )
+
     if created is not None:
         return CreateOutcome(
             key=key,
@@ -73,11 +91,12 @@ async def get_or_create_objects[A: DatabaseModel](
     key: Callable[[dict], Any],
     key_column: ColumnElement | InstrumentedAttribute,
 ) -> list[CreateOutcome[A]]:
+    """Insert a batch and match returned objects to their input keys."""
     results: list[CreateOutcome[A]] = []
 
     try:
         async with session.begin_nested():
-            stmt = insert(model).returning(model, sort_by_parameter_order=True)
+            stmt = insert(model).returning(model)
             result = await session.scalars(stmt, values)
     except IntegrityError:
         for value in values:
@@ -87,15 +106,17 @@ async def get_or_create_objects[A: DatabaseModel](
             )
             results.append(option)
     else:
-        results.extend(
-            CreateOutcome(
-                key=key(obj.__dict__),
-                obj=obj,
-                status="created",
-                values=value,
+        values_by_key = {key(value): value for value in values}
+        for obj in result.unique().all():
+            item_key = key(dict(obj.__dict__))
+            results.append(
+                CreateOutcome(
+                    key=item_key,
+                    obj=obj,
+                    status="created",
+                    values=values_by_key[item_key],
+                )
             )
-            for obj, value in zip(result.unique().all(), values, strict=True)
-        )
 
     return results
 
@@ -107,34 +128,31 @@ async def create_objects_without_duplicates[A: DatabaseModel](
     key: Callable[[dict], Any],
     key_column: ColumnElement | InstrumentedAttribute,
     *,
-    rows_batch: int = 200,
+    rows_batch: int = 1000,
 ) -> list[CreateOutcome[A]]:
-    """Bulk-insert unique keys, falling back to isolated writes on failure."""
+    """Bulk-insert unique keys, falling back to isolated writes on failure.
+
+    Each outcome carries its input key and values for matching.
+    """
     if rows_batch < 1:
         raise ValueError("rows_batch must be positive")
 
     unique = {}
-    duplicated = []
     for value in data:
         item_key = key(value)
-
-        if item_key in unique:
-            duplicated.append((item_key, value))
-            continue
-
-        unique[key(value)] = value
+        unique.setdefault(item_key, value)
 
     keys = list(unique)
     found = await get_objects_by_keys_batched(session, model, key_column, keys)
 
-    existing = {key(obj.__dict__): obj for obj in found}
+    existing = {key(dict(obj.__dict__)): obj for obj in found}
     missing = [
         (item_key, unique[item_key])
         for item_key in keys
         if item_key not in existing
     ]
 
-    outcomes: list[CreateOutcome[A]] = []
+    inserted: list[CreateOutcome[A]] = []
 
     defaults, factories = _get_defaults(model)
 
@@ -144,7 +162,7 @@ async def create_objects_without_duplicates[A: DatabaseModel](
     ]
 
     for values in batched(missing_values, n=rows_batch):
-        outcomes.extend(
+        inserted.extend(
             await get_or_create_objects(
                 session,
                 model,
@@ -154,23 +172,35 @@ async def create_objects_without_duplicates[A: DatabaseModel](
             )
         )
 
-    seen: dict[Any, CreateOutcome[A]] = {
-        outcome.key: outcome for outcome in outcomes
-    }
-
-    for item_key, value in duplicated:
-        if item_key not in seen:
-            raise ValueError(
-                f"Duplicate key {item_key} was not found in the outcomes"
+    resolved = {outcome.key: outcome for outcome in inserted}
+    resolved.update(
+        {
+            item_key: CreateOutcome(
+                key=item_key,
+                obj=obj,
+                status="existing",
+                values=unique[item_key],
             )
+            for item_key, obj in existing.items()
+        }
+    )
 
-        obj = seen[item_key].obj
+    outcomes: list[CreateOutcome[A]] = []
+    seen = set()
+    for value in data:
+        item_key = key(value)
+        outcome = resolved[item_key]
+        status = outcome.status
+        if item_key in seen:
+            status = "failed" if status == "failed" else "duplicate"
+        seen.add(item_key)
         outcomes.append(
             CreateOutcome(
                 key=item_key,
-                obj=obj,
-                status="duplicate",
+                obj=outcome.obj,
+                status=status,
                 values=value,
+                error=outcome.error,
             )
         )
 

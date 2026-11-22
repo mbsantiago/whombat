@@ -11,6 +11,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.sql import ColumnExpressionArgument
 from sqlalchemy.sql.base import ExecutableOption
+from sqlalchemy.sql.elements import Tuple
 from sqlalchemy.sql.expression import ColumnElement
 
 from whombat import exceptions
@@ -216,9 +217,14 @@ async def get_objects_by_keys_batched(
 ) -> list[A]:
     created = []
     dialect_name = session.get_bind().dialect.name
+    composite = isinstance(key_column, Tuple)
+    if composite and dialect_name == "sqlite":
+        batch_size = min(batch_size, max(1, 900 // len(key_column.clauses)))
 
     for batch in batched(keys, n=batch_size):
-        if dialect_name == "sqlite":
+        if composite:
+            query = select(model).where(key_column.in_(batch))
+        elif dialect_name == "sqlite":
             json_keys = func.json_each(
                 json.dumps(batch, default=str)
             ).table_valued("value")
