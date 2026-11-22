@@ -14,32 +14,6 @@ from whombat import api, exceptions, models, schemas
 from whombat.core.metadata import recording_uuid_from_hash
 
 
-async def _create_dataset(
-    session: AsyncSession,
-    name: str,
-    dataset_dir: Path,
-    recording_path: Path | None = None,
-) -> schemas.Dataset:
-    # Creation persists storage only; register the test recording explicitly.
-    dataset = await api.datasets.create(
-        session,
-        name=name,
-        description=name,
-        storage=schemas.DatasetStorageCreate(
-            storage_type="local",
-            config=schemas.LocalDatasetStorageConfigCreate(
-                base_dir=dataset_dir
-            ),
-        ),
-    )
-    if recording_path is not None:
-        await api.datasets.register_recording(
-            session, dataset, str(recording_path)
-        )
-    await session.commit()
-    return await api.datasets.get(session, dataset.uuid)
-
-
 class TestRecordingCreate:
     hash = "sha256:" + sha256(b"test").hexdigest()
     data = schemas.RecordingCreate(
@@ -105,13 +79,28 @@ class TestRecordingCreate:
         assert recording.time_expansion == time_expansion
 
     async def test_fails_if_already_exists(self, session: AsyncSession):
-        """Test creating a recording fails if it already exists."""
-        # Arrange
-        await api.recordings.create(session, self.data)
+        first = await api.recordings.create(session, self.data)
 
-        # Assert
         with pytest.raises(exceptions.DuplicateObjectError):
             await api.recordings.create(session, self.data)
+
+        assert await session.get(models.Recording, first.id) is not None
+
+    async def test_metadata_can_remain_unbound(
+        self, session: AsyncSession
+    ) -> None:
+        recording = await api.recordings.create(session, self.data)
+
+        assert await session.get(models.Recording, recording.id) is not None
+        assert await session.scalar(select(models.DatasetRecording)) is None
+
+    async def test_create_uses_caller_transaction(
+        self, session: AsyncSession
+    ) -> None:
+        recording = await api.recordings.create(session, self.data)
+        await session.rollback()
+
+        assert await session.get(models.Recording, recording.id) is None
 
     async def test_with_date(self, session: AsyncSession):
         """Test creating a recording with a date."""
@@ -157,6 +146,24 @@ class TestRecordingCreate:
         assert isinstance(recording, schemas.Recording)
         assert recording.latitude == latitude
         assert recording.longitude == longitude
+
+
+class TestRecordingGetOrCreate:
+    async def test_creates_missing_recording(
+        self, session: AsyncSession, recording_data: schemas.RecordingCreate
+    ) -> None:
+        recording = await api.recordings.get_or_create(session, recording_data)
+
+        assert recording.hash == recording_data.hash
+        assert await session.get(models.Recording, recording.id) is not None
+
+    async def test_reuses_existing_recording(
+        self, session: AsyncSession, recording_data: schemas.RecordingCreate
+    ) -> None:
+        first = await api.recordings.create(session, recording_data)
+        repeated = await api.recordings.get_or_create(session, recording_data)
+
+        assert repeated.id == first.id
 
 
 class TestCreateFromFile:
@@ -207,6 +214,24 @@ class TestCreateFromFile:
         assert recording.duration == self.duration
         assert recording.samplerate == self.samplerate
         assert recording.channels == self.channels
+
+    async def test_rejects_duplicate_file(
+        self, session: AsyncSession, path: Path
+    ) -> None:
+        recording = await api.recordings.create_from_file(session, path)
+
+        with pytest.raises(exceptions.DuplicateObjectError):
+            await api.recordings.create_from_file(session, path)
+
+        assert recording.path is None
+
+    async def test_file_metadata_can_remain_unbound(
+        self, session: AsyncSession, path: Path
+    ) -> None:
+        recording = await api.recordings.create_from_file(session, path)
+
+        assert await session.get(models.Recording, recording.id) is not None
+        assert await session.scalar(select(models.DatasetRecording)) is None
 
     async def test_with_date(self, session: AsyncSession, path: Path):
         """Test creating a recording from a file with a date."""
@@ -274,6 +299,7 @@ class TestCreateFromFile:
         assert recording.samplerate == self.samplerate * time_expansion
 
     async def test_fails_if_path_does_not_exist(
+        self,
         session: AsyncSession,
     ):
         """Test creating a recording fails if the path does not exist."""
@@ -285,6 +311,7 @@ class TestCreateFromFile:
             await api.recordings.create_from_file(session, path)
 
     async def test_fails_if_not_audio_file(
+        self,
         session: AsyncSession,
         tmp_path: Path,
     ):
@@ -298,6 +325,7 @@ class TestCreateFromFile:
             await api.recordings.create_from_file(session, path)
 
     async def test_fails_if_invalid_coordinates(
+        self,
         session: AsyncSession,
         path: Path,
     ):
@@ -527,7 +555,7 @@ class TestRecordingNotes:
 
         # Act
         with pytest.raises(exceptions.DuplicateObjectError):
-            recording = await api.recordings.add_note(session, recording, note)
+            await api.recordings.add_note(session, recording, note)
 
     async def test_remove_note_from_recording(
         self,
@@ -844,8 +872,11 @@ class TestCreateMany:
         assert len(recording_list) == 2
         assert isinstance(recording_list[0], schemas.Recording)
         assert isinstance(recording_list[1], schemas.Recording)
-        assert recording_list[0].hash == self.hash1
-        assert recording_list[1].hash == self.hash2
+        assert {recording.hash for recording in recording_list} == {
+            self.hash1,
+            self.hash2,
+        }
+        assert await session.scalar(select(models.DatasetRecording)) is None
 
     async def test_create_recordings_ignores_files_already_in_the_dataset(
         self, session: AsyncSession

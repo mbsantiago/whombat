@@ -1,5 +1,6 @@
 """Test suite for the datasets API module."""
 
+import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -7,11 +8,20 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from soundevent import data
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
-from whombat.core.storages.filesystem import LocalFilesystemStorage
+from whombat.core.metadata import hash_stream
+from whombat.core.storages.exceptions import (
+    InvalidLocatorError,
+    RecordingNotFoundError,
+    StorageConfigurationError,
+)
+from whombat.core.storages.filesystem import (
+    LocalDatasetStorageConfig,
+    LocalFilesystemStorage,
+)
 
 
 def local_storage(base_dir: Path) -> schemas.DatasetStorageCreate:
@@ -21,559 +31,1099 @@ def local_storage(base_dir: Path) -> schemas.DatasetStorageCreate:
     )
 
 
-def test_create_storage_config_accepts_unavailable_absolute_root(
-    tmp_path: Path,
-) -> None:
-    root = tmp_path / "unmounted"
-    request = schemas.DatasetStorageCreate(
-        config=schemas.LocalDatasetStorageConfigCreate(base_dir=root)
-    )
-
-    assert request.config.base_dir == root
-    assert request.to_config().model_dump(mode="json") == {
-        "storage_type": "local",
-        "schema_version": 1,
-        "base_dir": str(root),
-    }
-
-
-def test_create_storage_config_expands_home_alias(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    request = schemas.LocalDatasetStorageConfigCreate(base_dir=Path("~/audio"))
-
-    assert request.base_dir == tmp_path / "audio"
-
-
-def test_create_storage_config_rejects_relative_root() -> None:
-    with pytest.raises(ValidationError):
-        schemas.LocalDatasetStorageConfigCreate(base_dir=Path("relative"))
-
-
-def test_create_storage_config_rejects_unsupported_version(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(ValidationError):
-        schemas.LocalDatasetStorageConfigCreate.model_validate(
-            {"base_dir": str(tmp_path), "schema_version": 2}
-        )
-
-
-def test_create_storage_config_rejects_mismatched_type(tmp_path: Path) -> None:
-    config = schemas.LocalDatasetStorageConfigCreate(base_dir=tmp_path)
-    with pytest.raises(ValidationError):
-        schemas.DatasetStorageCreate.model_validate(
-            {"storage_type": "remote", "config": config.model_dump()}
-        )
-
-
 def dataset_base_path(dataset: schemas.Dataset) -> Path:
     assert dataset.storage is not None
     return Path(dataset.storage.config.base_dir)
 
 
-async def test_created_dataset_is_stored_in_the_database(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-):
-    """Test that a created dataset is stored in the database."""
-    stmt = select(models.Dataset).where(models.Dataset.id == dataset.id)
-    result = await session.execute(stmt)
-    retrieved_dataset = result.unique().scalar_one_or_none()
-    assert retrieved_dataset is not None
-    assert retrieved_dataset.id == dataset.id
-    assert retrieved_dataset.name == dataset.name
-    assert retrieved_dataset.description == dataset.description
+class TestDatasetStorageConfig:
+    def test_create_storage_config_accepts_unavailable_absolute_root(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "unmounted"
+        request = schemas.DatasetStorageCreate(
+            config=schemas.LocalDatasetStorageConfigCreate(base_dir=root)
+        )
+
+        assert request.config.base_dir == root
+        assert request.to_config().model_dump(mode="json") == {
+            "storage_type": "local",
+            "schema_version": 1,
+            "base_dir": str(root),
+        }
+
+    def test_create_storage_config_expands_home_alias(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        request = schemas.LocalDatasetStorageConfigCreate(
+            base_dir=Path("~/audio")
+        )
+
+        assert request.base_dir == tmp_path / "audio"
+
+    def test_create_storage_config_rejects_relative_root(self) -> None:
+        with pytest.raises(ValidationError):
+            schemas.LocalDatasetStorageConfigCreate(base_dir=Path("relative"))
+
+    def test_create_storage_config_rejects_unsupported_version(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        with pytest.raises(ValidationError):
+            schemas.LocalDatasetStorageConfigCreate.model_validate(
+                {"base_dir": str(tmp_path), "schema_version": 2}
+            )
+
+    def test_create_storage_config_rejects_mismatched_type(
+        self, tmp_path: Path
+    ) -> None:
+        config = schemas.LocalDatasetStorageConfigCreate(base_dir=tmp_path)
+        with pytest.raises(ValidationError):
+            schemas.DatasetStorageCreate.model_validate(
+                {"storage_type": "remote", "config": config.model_dump()}
+            )
 
 
-async def test_dataset_is_stored_with_relative_audio_dir(
-    session: AsyncSession,
-    audio_dir: Path,
-):
-    """Test that a dataset is stored with a relative audio dir."""
-    dataset_audio_dir = audio_dir / "dataset_audio_dir"
-    dataset_audio_dir.mkdir()
-    # Creation stores metadata only; registration is a separate operation.
-    dataset = await api.datasets.create(
-        session,
-        name="test_dataset",
-        description="This is a test dataset.",
-        storage=local_storage(dataset_audio_dir),
-    )
-    # Make sure the audio dir is stored as a relative path
-    stmt = select(models.Dataset).where(models.Dataset.id == dataset.id)
-    result = await session.execute(stmt)
-    retrieved_dataset = result.unique().scalar_one_or_none()
-    assert retrieved_dataset is not None
-    assert retrieved_dataset.audio_dir == Path()
+class TestCreate:
+    async def test_created_dataset_is_stored_in_the_database(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+    ):
+        """Test that a created dataset is stored in the database."""
+        stmt = select(models.Dataset).where(models.Dataset.id == dataset.id)
+        result = await session.execute(stmt)
+        retrieved_dataset = result.unique().scalar_one_or_none()
+        assert retrieved_dataset is not None
+        assert retrieved_dataset.id == dataset.id
+        assert retrieved_dataset.name == dataset.name
+        assert retrieved_dataset.description == dataset.description
 
+    async def test_create_empty_dataset(
+        self, session: AsyncSession, audio_dir: Path
+    ):
+        """Test the creation of an empty dataset."""
+        dataset_audio_dir = audio_dir / "dataset_audio_dir"
+        dataset_audio_dir.mkdir()
+        dataset = await api.datasets.create(
+            session,
+            name="test_dataset",
+            description="This is a test dataset.",
+            storage=local_storage(dataset_audio_dir),
+        )
+        assert isinstance(dataset, schemas.Dataset)
+        assert dataset.name == "test_dataset"
+        assert dataset.description == "This is a test dataset."
 
-async def test_create_empty_dataset(session: AsyncSession, audio_dir: Path):
-    """Test the creation of an empty dataset."""
-    dataset_audio_dir = audio_dir / "dataset_audio_dir"
-    dataset_audio_dir.mkdir()
-    # Creation stores metadata only; registration is a separate operation.
-    dataset = await api.datasets.create(
-        session,
-        name="test_dataset",
-        description="This is a test dataset.",
-        storage=local_storage(dataset_audio_dir),
-    )
-    assert isinstance(dataset, schemas.Dataset)
-    assert dataset.name == "test_dataset"
-    assert dataset.description == "This is a test dataset."
-
-
-async def test_create_dataset_fails_if_name_is_not_unique(
-    session: AsyncSession,
-    audio_dir: Path,
-):
-    """Test that creating a dataset fails if the name is not unique."""
-    audio_dir1 = audio_dir / "audio1"
-    audio_dir2 = audio_dir / "audio2"
-    audio_dir1.mkdir()
-    audio_dir2.mkdir()
-    # Creation stores metadata only; registration is a separate operation.
-    await api.datasets.create(
-        session,
-        name="test_dataset",
-        description="This is a test dataset.",
-        storage=local_storage(audio_dir1),
-    )
-    with pytest.raises(exceptions.DuplicateObjectError):
+    async def test_create_dataset_fails_if_name_is_not_unique(
+        self,
+        session: AsyncSession,
+        audio_dir: Path,
+    ):
+        """Test that creating a dataset fails if the name is not unique."""
+        audio_dir1 = audio_dir / "audio1"
+        audio_dir2 = audio_dir / "audio2"
+        audio_dir1.mkdir()
+        audio_dir2.mkdir()
         # Creation stores metadata only; registration is a separate operation.
         await api.datasets.create(
             session,
             name="test_dataset",
             description="This is a test dataset.",
-            storage=local_storage(audio_dir2),
+            storage=local_storage(audio_dir1),
+        )
+        with pytest.raises(exceptions.DuplicateObjectError):
+            # Creation stores metadata only; registration is a separate operation.
+            await api.datasets.create(
+                session,
+                name="test_dataset",
+                description="This is a test dataset.",
+                storage=local_storage(audio_dir2),
+            )
+
+    async def test_create_dataset_does_not_register_existing_recordings(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        audio_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Dataset creation persists storage without scanning existing files."""
+        dataset_audio_dir = audio_dir / "audio"
+
+        if dataset_audio_dir.exists():
+            dataset_audio_dir.rmdir()
+
+        dataset_audio_dir.mkdir()
+        random_wav_factory(path=dataset_audio_dir / "audio_file_1.wav")
+
+        subdirectory = dataset_audio_dir / "subdirectory"
+        subdirectory.mkdir()
+        random_wav_factory(path=subdirectory / "audio_file_2.wav")
+        (dataset_audio_dir / "text_file.txt").touch()
+
+        def fail_on_scan(_self: LocalFilesystemStorage) -> list[str]:
+            raise AssertionError("Dataset creation scanned storage")
+
+        monkeypatch.setattr(
+            LocalFilesystemStorage, "list_locators", fail_on_scan
         )
 
-
-async def test_get_dataset_by_uuid(
-    session: AsyncSession, dataset: schemas.Dataset
-):
-    """Test getting a dataset by UUID."""
-    retrieved_dataset = await api.datasets.get(session, dataset.uuid)
-    assert isinstance(retrieved_dataset, schemas.Dataset)
-    assert retrieved_dataset.id == dataset.id
-
-
-async def test_get_dataset_by_uuid_fails_when_uuid_does_not_exist(
-    session: AsyncSession,
-):
-    """Test that getting a dataset by UUID fails when nonexisting."""
-    with pytest.raises(exceptions.NotFoundError):
-        await api.datasets.get(session, uuid.uuid4())
-
-
-async def test_get_dataset_by_name(
-    session: AsyncSession, dataset: schemas.Dataset
-):
-    """Test getting a dataset by name."""
-    retrieved_dataset = await api.datasets.get_by_name(session, dataset.name)
-    assert isinstance(retrieved_dataset, schemas.Dataset)
-    assert retrieved_dataset.id == dataset.id
-
-
-async def test_get_dataset_by_name_fails_when_name_does_not_exist(
-    session: AsyncSession,
-):
-    """Test that getting a dataset by name fails when nonexisting."""
-    with pytest.raises(exceptions.NotFoundError):
-        await api.datasets.get_by_name(
+        # Creation stores metadata only; registration is a separate operation.
+        dataset = await api.datasets.create(
             session,
-            name="nonexisting_dataset",
+            name="test_dataset",
+            description="This is a test dataset.",
+            storage=local_storage(dataset_audio_dir),
         )
 
+        assert isinstance(dataset, schemas.Dataset)
+        assert dataset.name == "test_dataset"
+        assert dataset.description == "This is a test dataset."
+        assert dataset.storage is not None
+        assert dataset.storage.config.base_dir == dataset_audio_dir
 
-async def test_get_dataset_by_audio_dir(
-    session: AsyncSession, dataset: schemas.Dataset
-):
-    """Test getting a dataset by audio directory."""
-    retrieved_dataset = await api.datasets.get_by_audio_dir(
-        session, dataset.audio_dir
-    )
-    assert isinstance(retrieved_dataset, schemas.Dataset)
-    assert retrieved_dataset.id == dataset.id
+        dataset_recordings, total = await api.datasets.get_recordings(
+            session, dataset
+        )
+        assert dataset_recordings == []
+        assert total == 0
+        all_recordings, total = await api.recordings.get_many(session)
+        assert all_recordings == []
+        assert total == 0
 
+    async def test_create_dataset_with_unavailable_root(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "unavailable"
 
-async def test_get_dataset_by_audio_dir_fails_when_audio_dir_does_not_exist(
-    session: AsyncSession,
-):
-    """Test getting a dataset by audio_dir fails if does not exist."""
-    with pytest.raises(exceptions.NotFoundError):
-        await api.datasets.get_by_audio_dir(
-            session,
-            audio_dir=Path("nonexisting_audio_dir"),
+        dataset = await api.datasets.create(
+            session, name="unavailable", storage=local_storage(root)
         )
 
-
-async def test_get_datasets(session: AsyncSession, audio_dir: Path):
-    """Test getting all datasets."""
-    # Arrange
-    audio_dir_1 = audio_dir / "audio_1"
-    audio_dir_1.mkdir()
-    # Creation stores metadata only; registration is a separate operation.
-    dataset1 = await api.datasets.create(
-        session,
-        name="test_dataset_1",
-        description="This is a test dataset.",
-        storage=local_storage(audio_dir_1),
-    )
-    audio_dir_2 = audio_dir / "audio_2"
-    audio_dir_2.mkdir()
-    # Creation stores metadata only; registration is a separate operation.
-    dataset2 = await api.datasets.create(
-        session,
-        name="test_dataset_2",
-        description="This is a test dataset.",
-        storage=local_storage(audio_dir_2),
-    )
-
-    # Act
-    retrieved_datasets, _ = await api.datasets.get_many(session)
-
-    # Assert
-    assert isinstance(retrieved_datasets, list)
-    assert len(retrieved_datasets) == 2
-    assert {dataset.id for dataset in retrieved_datasets} == {
-        dataset1.id,
-        dataset2.id,
-    }
-
-    # Act (with limit)
-    retrieved_datasets, _ = await api.datasets.get_many(session, limit=1)
-
-    # Assert
-    assert isinstance(retrieved_datasets, list)
-    assert len(retrieved_datasets) == 1
-    assert dataset2 in retrieved_datasets
-
-    # Act (with offset)
-    retrieved_datasets, _ = await api.datasets.get_many(session, offset=1)
-    assert isinstance(retrieved_datasets, list)
-    assert len(retrieved_datasets) == 1
-    assert dataset1 in retrieved_datasets
-
-
-async def test_update_dataset_name(
-    session: AsyncSession, dataset: schemas.Dataset
-):
-    """Test updating a dataset's name."""
-    assert dataset.name != "updated_dataset"
-    updated_dataset = await api.datasets.update(
-        session,
-        dataset,
-        data=schemas.DatasetUpdate(name="updated_dataset"),
-    )
-    assert isinstance(updated_dataset, schemas.Dataset)
-    assert updated_dataset.name == "updated_dataset"
-
-
-async def test_update_dataset_description(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-):
-    """Test updating a dataset's description."""
-    updated_dataset = await api.datasets.update(
-        session,
-        dataset,
-        data=schemas.DatasetUpdate(
-            description="This is an updated test dataset."
-        ),
-    )
-    assert isinstance(updated_dataset, schemas.Dataset)
-    assert updated_dataset.description == "This is an updated test dataset."
-
-
-async def test_delete_dataset(session: AsyncSession, dataset: schemas.Dataset):
-    """Test deleting a dataset."""
-    await api.datasets.delete(session, dataset)
-    with pytest.raises(exceptions.NotFoundError):
-        await api.datasets.get(session, dataset.uuid)
-
-
-async def test_get_dataset_files(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-):
-    """Test getting a dataset's files."""
-    # Arrange
-    dataset_audio_dir = dataset_base_path(dataset)
-
-    audio_file_1 = dataset_audio_dir / "audio_file_1.wav"
-    audio_file_1.touch()
-    audio_file_2 = dataset_audio_dir / "audio_file_2.wav"
-    audio_file_2.touch()
-
-    # Act
-    retrieved_files = await api.datasets.get_state(
-        session,
-        dataset,
-        audio_dir=dataset_audio_dir,
-    )
-
-    # Assert
-    assert isinstance(retrieved_files, list)
-    assert len(retrieved_files) == 2
-
-    assert {audio_file.path for audio_file in retrieved_files} == {
-        Path("audio_file_1.wav"),
-        Path("audio_file_2.wav"),
-    }
-
-
-async def test_get_dataset_files_with_existing_files(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-    random_wav_factory: Callable[..., Path],
-):
-    """Test getting a dataset's files when some files already exist."""
-    dataset_audio_dir = dataset_base_path(dataset)
-    random_wav_factory(dataset_audio_dir / "audio_file.wav")
-    await api.datasets.register_recording(session, dataset, "audio_file.wav")
-
-    retrieved_files = await api.datasets.get_state(
-        session,
-        dataset,
-        audio_dir=dataset_audio_dir,
-    )
-
-    assert len(retrieved_files) == 1
-    assert retrieved_files[0].state == schemas.FileState.REGISTERED
-
-
-async def test_get_dataset_files_with_missing_files(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-    random_wav_factory: Callable[..., Path],
-):
-    """Test getting a dataset's files when some files are missing."""
-    # Arrange
-    dataset_audio_dir = dataset_base_path(dataset)
-    path = random_wav_factory(dataset_audio_dir / "audio_file.wav")
-
-    await api.datasets.register_recording(session, dataset, "audio_file.wav")
-
-    # delete the file
-    path.unlink()
-
-    # Act
-    retrieved_files = await api.datasets.get_state(
-        session,
-        dataset,
-        audio_dir=dataset_audio_dir,
-    )
-
-    assert isinstance(retrieved_files, list)
-    assert len(retrieved_files) == 1
-    assert retrieved_files[0].state == schemas.FileState.MISSING
-
-
-async def test_from_soundevent_rejects_import_before_writing(
-    session: AsyncSession, dataset_dir: Path
-):
-    with pytest.raises(NotImplementedError, match="storage-backed import"):
-        await api.datasets.from_soundevent(
-            session, data.Dataset(name="imported"), dataset_dir
-        )
-
-    assert await session.scalar(select(models.Dataset.id)) is None
-
-
-async def test_register_recording_creates_dataset_binding(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-    dataset_dir: Path,
-    random_wav_factory: Callable[..., Path],
-):
-    random_wav_factory(path=dataset_dir / "audio_file.wav")
-
-    recording = await api.datasets.register_recording(
-        session, dataset, "audio_file.wav"
-    )
-
-    binding = await session.get(
-        models.DatasetRecording, (dataset.id, recording.id)
-    )
-    assert binding is not None
-    assert binding.path == "audio_file.wav"
-    recordings, count = await api.datasets.get_recordings(session, dataset)
-    assert count == 1
-    assert recordings[0].id == recording.id
-
-
-async def test_register_recordings_reports_duplicate_content_and_retry(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-    dataset_dir: Path,
-    random_wav_factory: Callable[..., Path],
-):
-    import shutil
-
-    source = random_wav_factory(path=dataset_dir / "first.wav")
-    shutil.copy(source, dataset_dir / "copy.wav")
-    report = await api.datasets.register_recordings(
-        session, dataset, ["first.wav", "copy.wav", "first.wav"]
-    )
-    assert report.counts == schemas.RegistrationCounts(1, 1, 1, 0)
-    assert report.duplicates[0].retained_locator == "first.wav"
-    assert report.already_bound[0].recording == report.registered[0].recording
-
-
-async def test_create_dataset_does_not_register_existing_recordings(
-    session: AsyncSession,
-    random_wav_factory: Callable[..., Path],
-    audio_dir: Path,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """Dataset creation persists storage without scanning existing files."""
-    dataset_audio_dir = audio_dir / "audio"
-
-    if dataset_audio_dir.exists():
-        dataset_audio_dir.rmdir()
-
-    dataset_audio_dir.mkdir()
-    random_wav_factory(path=dataset_audio_dir / "audio_file_1.wav")
-
-    subdirectory = dataset_audio_dir / "subdirectory"
-    subdirectory.mkdir()
-    random_wav_factory(path=subdirectory / "audio_file_2.wav")
-    (dataset_audio_dir / "text_file.txt").touch()
-
-    def fail_on_scan(_self: LocalFilesystemStorage) -> list[str]:
-        raise AssertionError("Dataset creation scanned storage")
-
-    monkeypatch.setattr(LocalFilesystemStorage, "list_locators", fail_on_scan)
-
-    # Creation stores metadata only; registration is a separate operation.
-    dataset = await api.datasets.create(
-        session,
-        name="test_dataset",
-        description="This is a test dataset.",
-        storage=local_storage(dataset_audio_dir),
-    )
-
-    assert isinstance(dataset, schemas.Dataset)
-    assert dataset.audio_dir == Path()
-    assert dataset.name == "test_dataset"
-    assert dataset.description == "This is a test dataset."
-    assert dataset.storage is not None
-    assert dataset.storage.config.base_dir == dataset_audio_dir
-
-    dataset_recordings, total = await api.datasets.get_recordings(
-        session, dataset
-    )
-    assert dataset_recordings == []
-    assert total == 0
-    all_recordings, total = await api.recordings.get_many(session)
-    assert all_recordings == []
-    assert total == 0
-
-
-async def test_create_dataset_with_unavailable_root(
-    session: AsyncSession, tmp_path: Path
-) -> None:
-    root = tmp_path / "unavailable"
-
-    # Creation stores metadata only; registration is a separate operation.
-    dataset = await api.datasets.create(
-        session, name="unavailable", storage=local_storage(root)
-    )
-
-    assert dataset.storage is not None
-    assert dataset.storage.config.base_dir == root
-    stmt = select(models.DatasetStorage).where(
-        models.DatasetStorage.dataset_id == dataset.id
-    )
-    result = await session.execute(stmt)
-    stored = result.scalar_one()
-    assert stored.config == {
-        "storage_type": "local",
-        "schema_version": 1,
-        "base_dir": str(root),
-    }
-
-
-async def test_create_dataset_remains_in_caller_transaction(
-    session: AsyncSession, tmp_path: Path
-) -> None:
-    # Creation stores metadata only; registration is a separate operation.
-    dataset = await api.datasets.create(
-        session, name="rollback", storage=local_storage(tmp_path)
-    )
-    assert session.in_transaction()
-
-    await session.rollback()
-
-    dataset_result = await session.execute(
-        select(models.Dataset).where(models.Dataset.id == dataset.id)
-    )
-    storage_result = await session.execute(
-        select(models.DatasetStorage).where(
+        assert dataset.storage is not None
+        assert dataset.storage.config.base_dir == root
+        stmt = select(models.DatasetStorage).where(
             models.DatasetStorage.dataset_id == dataset.id
         )
+        result = await session.execute(stmt)
+        stored = result.scalar_one()
+        assert stored.config == {
+            "storage_type": "local",
+            "schema_version": 1,
+            "base_dir": str(root),
+        }
+
+    async def test_create_dataset_remains_in_caller_transaction(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        # Creation stores metadata only; registration is a separate operation.
+        dataset = await api.datasets.create(
+            session, name="rollback", storage=local_storage(tmp_path)
+        )
+        assert session.in_transaction()
+
+        await session.rollback()
+
+        dataset_result = await session.execute(
+            select(models.Dataset).where(models.Dataset.id == dataset.id)
+        )
+        storage_result = await session.execute(
+            select(models.DatasetStorage).where(
+                models.DatasetStorage.dataset_id == dataset.id
+            )
+        )
+        assert dataset_result.scalar_one_or_none() is None
+        assert storage_result.scalar_one_or_none() is None
+
+
+class TestGet:
+    async def test_get_dataset_by_uuid(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ):
+        """Test getting a dataset by UUID."""
+        retrieved_dataset = await api.datasets.get(session, dataset.uuid)
+        assert isinstance(retrieved_dataset, schemas.Dataset)
+        assert retrieved_dataset.id == dataset.id
+
+    async def test_get_dataset_by_uuid_fails_when_uuid_does_not_exist(
+        self,
+        session: AsyncSession,
+    ):
+        """Test that getting a dataset by UUID fails when nonexisting."""
+        with pytest.raises(exceptions.NotFoundError):
+            await api.datasets.get(session, uuid.uuid4())
+
+
+class TestGetByName:
+    async def test_get_dataset_by_name(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ):
+        """Test getting a dataset by name."""
+        retrieved_dataset = await api.datasets.get_by_name(
+            session, dataset.name
+        )
+        assert isinstance(retrieved_dataset, schemas.Dataset)
+        assert retrieved_dataset.id == dataset.id
+
+    async def test_get_dataset_by_name_fails_when_name_does_not_exist(
+        self,
+        session: AsyncSession,
+    ):
+        """Test that getting a dataset by name fails when nonexisting."""
+        with pytest.raises(exceptions.NotFoundError):
+            await api.datasets.get_by_name(
+                session,
+                name="nonexisting_dataset",
+            )
+
+
+class TestGetMany:
+    @pytest.fixture
+    async def two_datasets(
+        self, session: AsyncSession, audio_dir: Path
+    ) -> tuple[schemas.Dataset, schemas.Dataset]:
+        first = await api.datasets.create(
+            session, name="first", storage=local_storage(audio_dir / "first")
+        )
+        second = await api.datasets.create(
+            session, name="second", storage=local_storage(audio_dir / "second")
+        )
+        return first, second
+
+    async def test_returns_all_datasets(
+        self,
+        session: AsyncSession,
+        two_datasets: tuple[schemas.Dataset, schemas.Dataset],
+    ) -> None:
+        retrieved, total = await api.datasets.get_many(session)
+
+        assert total == 2
+        assert {item.id for item in retrieved} == {
+            dataset.id for dataset in two_datasets
+        }
+
+    async def test_limit(
+        self,
+        session: AsyncSession,
+        two_datasets: tuple[schemas.Dataset, schemas.Dataset],
+    ) -> None:
+        _, second = two_datasets
+
+        retrieved, _ = await api.datasets.get_many(session, limit=1)
+
+        assert [item.id for item in retrieved] == [second.id]
+
+    async def test_offset(
+        self,
+        session: AsyncSession,
+        two_datasets: tuple[schemas.Dataset, schemas.Dataset],
+    ) -> None:
+        first, _ = two_datasets
+
+        retrieved, _ = await api.datasets.get_many(session, offset=1)
+
+        assert [item.id for item in retrieved] == [first.id]
+
+
+class TestUpdate:
+    async def test_update_dataset_name(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ):
+        """Test updating a dataset's name."""
+        assert dataset.name != "updated_dataset"
+        updated_dataset = await api.datasets.update(
+            session,
+            dataset,
+            data=schemas.DatasetUpdate(name="updated_dataset"),
+        )
+        assert isinstance(updated_dataset, schemas.Dataset)
+        assert updated_dataset.name == "updated_dataset"
+
+    async def test_update_dataset_description(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+    ):
+        """Test updating a dataset's description."""
+        updated_dataset = await api.datasets.update(
+            session,
+            dataset,
+            data=schemas.DatasetUpdate(
+                description="This is an updated test dataset."
+            ),
+        )
+        assert isinstance(updated_dataset, schemas.Dataset)
+        assert (
+            updated_dataset.description == "This is an updated test dataset."
+        )
+
+
+class TestFromSoundevent:
+    async def test_from_soundevent_rejects_import_before_writing(
+        self, session: AsyncSession, dataset_dir: Path
+    ):
+        with pytest.raises(NotImplementedError, match="storage-backed import"):
+            await api.datasets.from_soundevent(
+                session, data.Dataset(name="imported"), dataset_dir
+            )
+
+        assert await session.scalar(select(models.Dataset.id)) is None
+
+
+class TestExportDataset:
+    async def test_exported_datasets_paths_are_not_absolute(
+        self,
+        session: AsyncSession,
+        example_data_dir: Path,
+    ):
+        example_dataset = example_data_dir / "example_dataset.json"
+        assert example_dataset.is_file()
+
+        audio_dir = example_data_dir / "audio"
+        assert audio_dir.is_dir()
+
+        whombat_dataset = await api.datasets.import_dataset(
+            session,
+            example_dataset,
+            dataset_audio_dir=audio_dir,
+            audio_dir=example_data_dir,
+        )
+        exported = await api.datasets.export_dataset(session, whombat_dataset)
+
+        for recording in exported.data.recordings or []:
+            # Check that paths are not absolute (full paths)
+            assert not recording.path.is_absolute()
+
+            # Check that paths were exported relative to the dataset audio_dir
+            assert (audio_dir / recording.path).is_file()
+
+
+class TestGetState:
+    async def test_reports_unregistered_files(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        root = dataset_base_path(dataset)
+        (root / "audio_file_1.wav").touch()
+        (root / "audio_file_2.wav").touch()
+
+        state = await api.datasets.get_state(session, dataset)
+
+        assert {item.path for item in state} == {
+            "audio_file_1.wav",
+            "audio_file_2.wav",
+        }
+        assert all(
+            item.state == schemas.FileState.UNREGISTERED for item in state
+        )
+
+    async def test_reports_registered_files(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(dataset_base_path(dataset) / "audio_file.wav")
+        await api.datasets.register_recording(
+            session, dataset, "audio_file.wav"
+        )
+
+        state = await api.datasets.get_state(session, dataset)
+
+        assert [(item.path, item.state) for item in state] == [
+            ("audio_file.wav", schemas.FileState.REGISTERED)
+        ]
+
+    async def test_reports_missing_files(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        path = random_wav_factory(
+            dataset_base_path(dataset) / "audio_file.wav"
+        )
+        await api.datasets.register_recording(
+            session, dataset, "audio_file.wav"
+        )
+        path.unlink()
+
+        state = await api.datasets.get_state(session, dataset)
+
+        assert [(item.path, item.state) for item in state] == [
+            ("audio_file.wav", schemas.FileState.MISSING)
+        ]
+
+    async def test_uses_configured_storage_root(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "other-root"
+        root.mkdir()
+        (root / "unregistered.wav").touch()
+        await api.datasets.update_storage_config(
+            session, dataset, LocalDatasetStorageConfig(base_dir=root)
+        )
+
+        state = await api.datasets.get_state(session, dataset)
+
+        assert [(item.path, item.state) for item in state] == [
+            ("unregistered.wav", schemas.FileState.UNREGISTERED)
+        ]
+
+
+class TestRegisterRecording:
+    async def test_register_recording_creates_dataset_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        random_wav_factory(path=dataset_dir / "audio_file.wav")
+
+        recording = await api.datasets.register_recording(
+            session, dataset, "audio_file.wav"
+        )
+
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "audio_file.wav"
+        recordings, count = await api.datasets.get_recordings(session, dataset)
+        assert count == 1
+        assert recordings[0].id == recording.id
+
+    async def test_reads_from_dataset_storage(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        file = random_wav_factory(path=dataset_dir / "sample.wav")
+
+        recording = await api.datasets.register_recording(
+            session, dataset, str(file)
+        )
+
+        assert recording.path is None
+        storage = await api.datasets.get_storage(session, dataset)
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "sample.wav"
+        with storage.open_recording(binding.path) as reader:
+            assert hash_stream(reader) == recording.hash
+
+    async def test_same_audio_in_two_datasets_shares_identity(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        tmp_path: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        first = random_wav_factory(path=dataset_dir / "first.wav")
+        second_root = tmp_path / "second-dataset"
+        second_root.mkdir()
+        shutil.copy(first, second_root / "second.wav")
+        other = await api.datasets.create(
+            session, name="second", storage=local_storage(second_root)
+        )
+
+        first_recording = await api.datasets.register_recording(
+            session, dataset, "first.wav"
+        )
+
+        second_recording = await api.datasets.register_recording(
+            session, other, "second.wav"
+        )
+
+        assert first_recording.id == second_recording.id
+        bindings = (
+            await session.execute(
+                select(
+                    models.DatasetRecording.dataset_id,
+                    models.DatasetRecording.path,
+                ).where(
+                    models.DatasetRecording.recording_id == first_recording.id
+                )
+            )
+        ).all()
+        assert set(bindings) == {
+            (dataset.id, "first.wav"),
+            (other.id, "second.wav"),
+        }
+
+    async def test_retry_keeps_first_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        first = random_wav_factory(path=dataset_dir / "first.wav")
+        shutil.copy(first, dataset_dir / "copy.wav")
+        recording = await api.datasets.register_recording(
+            session, dataset, "first.wav"
+        )
+
+        repeated = await api.datasets.register_recording(
+            session, dataset, "first.wav"
+        )
+
+        assert repeated.id == recording.id
+        with pytest.raises(exceptions.DuplicateObjectError):
+            await api.datasets.register_recording(session, dataset, "copy.wav")
+
+    async def test_missing_and_unsafe_locators_raise(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        with pytest.raises(RecordingNotFoundError):
+            await api.datasets.register_recording(
+                session, dataset, "missing.wav"
+            )
+        with pytest.raises(InvalidLocatorError):
+            await api.datasets.register_recording(
+                session, dataset, "../outside.wav"
+            )
+
+
+class TestAddRecording:
+    async def test_binds_existing_metadata_at_a_relative_path(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        file = random_wav_factory(path=dataset_dir / "sample.wav")
+        recording = await api.recordings.create_from_file(session, file)
+
+        await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            session, dataset, recording, str(file)
+        )
+
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "sample.wav"
+
+    async def test_retry_keeps_path_and_rejects_another(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        file = random_wav_factory(path=dataset_dir / "sample.wav")
+        shutil.copy(file, dataset_dir / "copy.wav")
+        recording = await api.recordings.create_from_file(session, file)
+        await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            session, dataset, recording, "sample.wav"
+        )
+
+        repeated = await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            session, dataset, recording, "sample.wav"
+        )
+        with pytest.raises(exceptions.DuplicateObjectError):
+            await api.datasets.add_recording(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+                session, dataset, recording, "copy.wav"
+            )
+
+        assert repeated.id == recording.id
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "sample.wav"
+
+
+class TestUpdateRecordingPath:
+    async def test_changes_only_the_dataset_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        file = random_wav_factory(path=dataset_dir / "sample.wav")
+        shutil.copy(file, dataset_dir / "moved.wav")
+        recording = await api.datasets.register_recording(
+            session, dataset, "sample.wav"
+        )
+
+        await api.datasets.update_recording_path(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+            session, dataset, recording, str(dataset_dir / "moved.wav")
+        )
+
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "moved.wav"
+        assert await session.get(models.Recording, recording.id) is not None
+
+
+class TestRegisterRecordings:
+    async def test_register_recordings_reports_duplicate_content_and_retry(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ):
+        import shutil
+
+        source = random_wav_factory(path=dataset_dir / "first.wav")
+        shutil.copy(source, dataset_dir / "copy.wav")
+        report = await api.datasets.register_recordings(
+            session, dataset, ["first.wav", "copy.wav", "first.wav"]
+        )
+        assert report.counts == schemas.RegistrationCounts(1, 1, 1, 0)
+        assert report.duplicates[0].retained_locator == "first.wav"
+        assert (
+            report.already_bound[0].recording == report.registered[0].recording
+        )
+        binding = await session.get(
+            models.DatasetRecording,
+            (dataset.id, report.registered[0].recording.id),
+        )
+        assert binding is not None
+        assert binding.path == "first.wav"
+
+    async def test_scan_retains_first_locator_and_reports_retries(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        first = random_wav_factory(path=dataset_dir / "b.wav")
+        shutil.copy(first, dataset_dir / "a.wav")
+        (dataset_dir / "bad.wav").write_bytes(b"invalid audio")
+
+        initial = await api.datasets.scan_and_register_recordings(
+            session, dataset
+        )
+        assert initial.counts == schemas.RegistrationCounts(1, 0, 1, 1)
+        assert initial.registered[0].locator == "a.wav"
+        assert initial.duplicates[0].locator == "b.wav"
+        assert initial.duplicates[0].retained_locator == "a.wav"
+        assert initial.failures[0].code == "unreadable_audio"
+
+        retry = await api.datasets.scan_and_register_recordings(
+            session, dataset
+        )
+        assert retry.counts == schemas.RegistrationCounts(0, 1, 1, 1)
+        assert retry.already_bound[0].locator == "a.wav"
+        assert retry.duplicates[0].retained_locator == "a.wav"
+
+    async def test_bad_locator_keeps_valid_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "good.wav")
+
+        report = await api.datasets.register_recordings(
+            session, dataset, ["../outside.wav", "good.wav", "missing.wav"]
+        )
+
+        assert report.counts == schemas.RegistrationCounts(1, 0, 0, 2)
+        assert {item.code for item in report.failures} == {
+            "invalid_locator",
+            "recording_not_found",
+        }
+        binding = await session.get(
+            models.DatasetRecording,
+            (dataset.id, report.registered[0].recording.id),
+        )
+        assert binding is not None
+        assert binding.path == "good.wav"
+
+    async def test_failures_follow_input_order(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        (dataset_dir / "bad.wav").write_bytes(b"not audio")
+        random_wav_factory(path=dataset_dir / "good.wav")
+
+        report = await api.datasets.register_recordings(
+            session,
+            dataset,
+            ["missing.wav", "../outside.wav", "bad.wav", "good.wav"],
+        )
+
+        assert {item.locator: item.code for item in report.failures} == {
+            "missing.wav": "recording_not_found",
+            "../outside.wav": "invalid_locator",
+            "bad.wav": "unreadable_audio",
+        }
+        assert {item.locator for item in report.registered} == {"good.wav"}
+
+    async def test_database_failure_rolls_back_one_locator(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "good.wav")
+        bad_file = random_wav_factory(path=dataset_dir / "bad.wav")
+        with bad_file.open("rb") as reader:
+            bad_hash = hash_stream(reader)
+        await session.execute(
+            text(
+                "CREATE TRIGGER reject_bad_binding BEFORE INSERT ON dataset_recording "
+                "WHEN NEW.path = 'bad.wav' BEGIN "
+                "SELECT RAISE(ABORT, 'injected binding failure'); END"
+            )
+        )
+
+        report = await api.datasets.register_recordings(
+            session, dataset, ["good.wav", "bad.wav"]
+        )
+
+        assert report.counts == schemas.RegistrationCounts(1, 0, 0, 1)
+        assert report.failures[0].code == "data_integrity"
+        assert (
+            await session.scalar(
+                select(models.Recording.id).where(
+                    models.Recording.hash == bad_hash
+                )
+            )
+            is None
+        )
+        assert (
+            await session.get(
+                models.DatasetRecording,
+                (dataset.id, report.registered[0].recording.id),
+            )
+            is not None
+        )
+
+    async def test_caller_controls_transaction(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "sample.wav")
+        report = await api.datasets.register_recordings(
+            session, dataset, ["sample.wav"]
+        )
+        recording_id = report.registered[0].recording.id
+
+        await session.rollback()
+
+        assert await session.get(models.Recording, recording_id) is None
+
+
+class TestGetStorage:
+    async def test_loads_persisted_config(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+    ) -> None:
+        storage = await api.datasets.get_storage(session, dataset)
+
+        assert isinstance(storage, LocalFilesystemStorage)
+        assert storage.config.base_dir == dataset_dir
+
+    async def test_reports_missing_config(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        await session.delete(row)
+        await session.flush()
+
+        with pytest.raises(exceptions.NotFoundError):
+            await api.datasets.get_storage(session, dataset)
+
+
+class TestUpdateStorageConfig:
+    async def test_can_be_rolled_back(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "replacement"
+        storage = await api.datasets.update_storage_config(
+            session, dataset, LocalDatasetStorageConfig(base_dir=root)
+        )
+        assert storage.config.base_dir == root
+        assert (await api.datasets.get_storage(session, dataset)).config == (
+            storage.config
+        )
+
+        await session.rollback()
+
+        restored = await api.datasets.get_storage(session, dataset)
+        assert dataset.storage is not None
+        assert restored.config == dataset.storage.config
+
+    async def test_accepts_versioned_mapping(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "mapping-root"
+        storage = await api.datasets.update_storage_config(
+            session,
+            dataset,
+            {
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": str(root),
+            },
+        )
+
+        assert storage.config.base_dir == root
+        assert (await api.datasets.get_storage(session, dataset)).config == (
+            storage.config
+        )
+
+    async def test_keeps_recording_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+        tmp_path: Path,
+    ) -> None:
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, dataset_recording.id)
+        )
+        assert binding is not None
+        path = binding.path
+
+        await api.datasets.update_storage_config(
+            session, dataset, LocalDatasetStorageConfig(base_dir=tmp_path)
+        )
+
+        await session.refresh(binding)
+        assert binding.path == path
+        recordings, total = await api.datasets.get_recordings(session, dataset)
+        assert total == 1
+        assert recordings[0].id == dataset_recording.id
+
+    @pytest.mark.parametrize(
+        "invalid_config",
+        [
+            {"storage_type": "local", "schema_version": 2, "base_dir": "/tmp"},
+            {
+                "storage_type": "non-existing",
+                "schema_version": 1,
+                "base_dir": "/tmp",
+            },
+            {
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": "relative",
+            },
+        ],
     )
-    assert dataset_result.scalar_one_or_none() is None
-    assert storage_result.scalar_one_or_none() is None
+    async def test_rejects_invalid_replacement(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        invalid_config: dict[str, object],
+    ) -> None:
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        original = row.config.copy()
+
+        with pytest.raises(StorageConfigurationError):
+            await api.datasets.update_storage_config(
+                session, dataset, invalid_config
+            )
+
+        await session.refresh(row)
+        assert row.storage_type == "local"
+        assert row.config == original
+
+    async def test_revalidates_model_input(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        unchecked = LocalDatasetStorageConfig.model_construct(
+            base_dir=tmp_path, schema_version=2
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        original = row.config.copy()
+
+        with pytest.raises(StorageConfigurationError):
+            await api.datasets.update_storage_config(
+                session, dataset, unchecked
+            )
+
+        assert row.config == original
+
+    async def test_accepts_unavailable_root(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "unavailable"
+        storage = await api.datasets.update_storage_config(
+            session, dataset, LocalDatasetStorageConfig(base_dir=root)
+        )
+
+        assert storage.config.base_dir == root
+        assert not storage.check_status().healthy
+        assert (await api.datasets.get_storage(session, dataset)).config == (
+            storage.config
+        )
+
+    async def test_repairs_invalid_config_with_same_type(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        row.config = {"storage_type": "local", "schema_version": 2}
+        await session.flush()
+
+        with pytest.raises(StorageConfigurationError):
+            await api.datasets.get_storage(session, dataset)
+
+        replacement = LocalDatasetStorageConfig(base_dir=tmp_path)
+        await api.datasets.update_storage_config(session, dataset, replacement)
+
+        assert row.storage_type == "local"
+        assert (
+            await api.datasets.get_storage(session, dataset)
+        ).config == replacement
+
+    async def test_repair_preserves_storage_type(
+        self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
+    ) -> None:
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        row.storage_type = "remote"
+        await session.flush()
+
+        with pytest.raises(StorageConfigurationError):
+            await api.datasets.update_storage_config(
+                session, dataset, LocalDatasetStorageConfig(base_dir=tmp_path)
+            )
+
+        assert row.storage_type == "remote"
 
 
-async def test_exported_datasets_paths_are_not_absolute(
-    session: AsyncSession,
-    example_data_dir: Path,
-):
-    example_dataset = example_data_dir / "example_dataset.json"
-    assert example_dataset.is_file()
+class TestRemoveRecording:
+    async def test_last_binding_keeps_metadata_and_file(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        audio = random_wav_factory(path=dataset_dir / "sample.wav")
+        recording = await api.datasets.register_recording(
+            session, dataset, "sample.wav"
+        )
 
-    audio_dir = example_data_dir / "audio"
-    assert audio_dir.is_dir()
+        await api.datasets.remove_recording(session, dataset, "sample.wav")
 
-    whombat_dataset = await api.datasets.import_dataset(
-        session,
-        example_dataset,
-        dataset_audio_dir=audio_dir,
-        audio_dir=example_data_dir,
-    )
-    exported = await api.datasets.export_dataset(session, whombat_dataset)
+        assert await session.get(models.Recording, recording.id) is not None
+        assert (
+            await session.get(
+                models.DatasetRecording, (dataset.id, recording.id)
+            )
+            is None
+        )
+        assert audio.is_file()
 
-    for recording in exported.data.recordings or []:
-        # Check that paths are not absolute (full paths)
-        assert not recording.path.is_absolute()
+    async def test_dependent_clip_remains_after_removal(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "sample.wav")
+        recording = await api.datasets.register_recording(
+            session, dataset, "sample.wav"
+        )
+        clip = models.Clip(
+            recording_id=recording.id, start_time=0.0, end_time=0.1
+        )
+        session.add(clip)
+        await session.flush()
 
-        # Check that paths were exported relative to the dataset audio_dir
-        assert (audio_dir / recording.path).is_file()
+        await api.datasets.remove_recording(session, dataset, "sample.wav")
+
+        assert await session.get(models.Recording, recording.id) is not None
+        assert await session.get(models.Clip, clip.id) is not None
+        assert (
+            await session.get(
+                models.DatasetRecording, (dataset.id, recording.id)
+            )
+            is None
+        )
 
 
-async def test_recording_is_deleted_if_it_does_not_belong_to_a_dataset(
-    session: AsyncSession,
-    dataset: schemas.Dataset,
-    dataset_recording: schemas.Recording,
-):
-    await api.recordings.get(session, dataset_recording.uuid)
+class TestDeleteDataset:
+    async def test_deletion_removes_storage(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        await api.datasets.delete(session, dataset)
 
-    await api.datasets.delete(session, dataset)
+        with pytest.raises(exceptions.NotFoundError):
+            await api.datasets.get_storage(session, dataset)
 
-    with pytest.raises(exceptions.NotFoundError):
-        await api.recordings.get(session, dataset_recording.uuid)
+    async def test_deletes_dataset(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        await api.datasets.delete(session, dataset)
 
+        with pytest.raises(exceptions.NotFoundError):
+            await api.datasets.get(session, dataset.uuid)
 
-async def test_recordings_belonging_to_multiple_datastes_are_not_deleted(
-    session: AsyncSession,
-    dataset_recording: schemas.Recording,
-    dataset_dir: Path,
-):
-    await api.recordings.get(session, dataset_recording.uuid)
+    async def test_metadata_survives_deletion(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        await api.datasets.delete(session, dataset)
 
-    # Creation stores metadata only; registration is a separate operation.
-    dataset2 = await api.datasets.create(
-        session,
-        name="other_dataset",
-        description="other dataset",
-        storage=local_storage(dataset_dir),
-    )
+        assert (
+            await api.recordings.get(session, dataset_recording.uuid)
+        ).id == dataset_recording.id
 
-    await api.datasets.register_recording(session, dataset2, "test_audio.wav")
+    async def test_deleting_one_dataset_keeps_other_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        tmp_path: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        audio = random_wav_factory(path=dataset_dir / "sample.wav")
+        other_root = tmp_path / "other"
+        other_root.mkdir()
+        shutil.copy(audio, other_root / "sample.wav")
+        other = await api.datasets.create(
+            session, name="other", storage=local_storage(other_root)
+        )
+        recording = await api.datasets.register_recording(
+            session, dataset, "sample.wav"
+        )
+        await api.datasets.register_recording(session, other, "sample.wav")
 
-    await api.recordings.get(session, dataset_recording.uuid)
+        await api.datasets.delete(session, dataset)
+
+        assert await session.get(models.Recording, recording.id) is not None
+        binding = await session.get(
+            models.DatasetRecording, (other.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "sample.wav"
