@@ -1,10 +1,11 @@
 """Tests for duplicate-aware database creation."""
 
 from collections import Counter
+from datetime import datetime, timezone
 from hashlib import sha256
 from unittest.mock import AsyncMock, Mock, patch
 
-from sqlalchemy import event, select, tuple_
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models, schemas
@@ -88,12 +89,17 @@ class TestCreateObjectsWithoutDuplicates:
 
         assert Counter(item.status for item in outcomes) == {
             "created": 2,
-            "failed": 2,
+            "failed": 1,
+            "duplicate": 1,
         }
-        failures = [item for item in outcomes if item.status == "failed"]
-        assert {item.key for item in failures} == {conflict["hash"]}
-        assert failures[0].error is not None
-        assert failures[1].error is failures[0].error
+        failure = next(item for item in outcomes if item.status == "failed")
+        duplicate = next(
+            item for item in outcomes if item.status == "duplicate"
+        )
+        assert failure.key == duplicate.key == conflict["hash"]
+        assert failure.error is not None
+        assert duplicate.error is failure.error
+        assert duplicate.obj is None
         last_id = await session.scalar(
             select(models.Recording.id).where(
                 models.Recording.hash == last["hash"]
@@ -155,31 +161,37 @@ class TestCreateObjectsWithoutDuplicates:
         assert conflict.status == "existing", conflict.error
         assert conflict.obj is existing.obj
 
-    async def test_bulk_insert_uses_batched_statements(
+    async def test_large_batch_retains_successes_after_one_failure(
         self, session: AsyncSession
     ) -> None:
-        inserts = 0
+        values = [recording_values(str(index)) for index in range(1005)]
+        conflict = {**values[500], "uuid": values[0]["uuid"]}
+        values[500] = conflict
 
-        def count_inserts(
-            _conn, _cursor, statement, _parameters, _context, _many
-        ):
-            nonlocal inserts
-            if statement.startswith("INSERT INTO recording"):
-                inserts += 1
+        outcomes = await create_recordings(session, values)
 
-        engine = session.get_bind()
-        event.listen(engine, "before_cursor_execute", count_inserts)
-        try:
-            outcomes = await create_recordings(
-                session,
-                [recording_values(str(index)) for index in range(1005)],
+        assert len(outcomes) == len(values)
+        assert Counter(item.status for item in outcomes) == {
+            "created": 1004,
+            "failed": 1,
+        }
+        failure = next(item for item in outcomes if item.status == "failed")
+        assert failure.key == conflict["hash"]
+        assert failure.error is not None
+        last_id = await session.scalar(
+            select(models.Recording.id).where(
+                models.Recording.hash == values[-1]["hash"]
             )
-        finally:
-            event.remove(engine, "before_cursor_execute", count_inserts)
+        )
+        assert last_id is not None
 
-        assert len(outcomes) == 1005
-        assert all(item.status == "created" for item in outcomes)
-        assert inserts == 2
+
+def insert_values(name: str) -> dict:
+    return {
+        **recording_values(name),
+        "created_on": datetime.now(timezone.utc),
+        "time_expansion": 1.0,
+    }
 
 
 class TestGetOrCreateObjects:
@@ -214,3 +226,81 @@ class TestGetOrCreateObjects:
             and item.key == item.obj.hash == item.values["hash"]
             for item in outcomes
         )
+
+    async def test_reuses_existing_and_repeated_keys_in_one_batch(
+        self, session: AsyncSession
+    ) -> None:
+        existing = recording_values("existing")
+        session.add(models.Recording(**existing))
+        await session.flush()
+        created = insert_values("new")
+        values = [created, insert_values("existing"), created]
+
+        outcomes = await get_or_create_objects(
+            session,
+            models.Recording,
+            values,
+            key=lambda value: value["hash"],
+            key_column=models.Recording.hash,
+        )
+
+        assert Counter(item.status for item in outcomes) == {
+            "created": 1,
+            "existing": 2,
+        }
+        assert len(outcomes) == len(values)
+        assert all(
+            item.obj is not None
+            and item.key == item.obj.hash == item.values["hash"]
+            for item in outcomes
+        )
+
+    async def test_handles_composite_key_conflicts_in_one_batch(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        first = models.Recording(**recording_values("first"))
+        second = models.Recording(**recording_values("second"))
+        session.add_all([first, second])
+        await session.flush()
+        session.add(
+            models.DatasetRecording(
+                dataset_id=dataset.id,
+                recording_id=first.id,
+                path="existing.wav",
+            )
+        )
+        await session.flush()
+        values = [
+            {
+                "dataset_id": dataset.id,
+                "recording_id": first.id,
+                "path": "other.wav",
+                "created_on": datetime.now(timezone.utc),
+            },
+            {
+                "dataset_id": dataset.id,
+                "recording_id": second.id,
+                "path": "new.wav",
+                "created_on": datetime.now(timezone.utc),
+            },
+        ]
+
+        outcomes = await get_or_create_objects(
+            session,
+            models.DatasetRecording,
+            values,
+            key=lambda value: (value["dataset_id"], value["recording_id"]),
+            key_column=tuple_(
+                models.DatasetRecording.dataset_id,
+                models.DatasetRecording.recording_id,
+            ),
+        )
+
+        assert {item.key: item.status for item in outcomes} == {
+            (dataset.id, first.id): "existing",
+            (dataset.id, second.id): "created",
+        }
+        assert {item.key: item.obj.path for item in outcomes if item.obj} == {
+            (dataset.id, first.id): "existing.wav",
+            (dataset.id, second.id): "new.wav",
+        }

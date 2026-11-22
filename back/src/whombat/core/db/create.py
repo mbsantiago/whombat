@@ -92,31 +92,84 @@ async def get_or_create_objects[A: DatabaseModel](
     key_column: ColumnElement | InstrumentedAttribute,
 ) -> list[CreateOutcome[A]]:
     """Insert a batch and match returned objects to their input keys."""
-    results: list[CreateOutcome[A]] = []
+    if not values:
+        return []
 
+    dialect = session.get_bind().dialect.name
+    index_elements = (
+        list(key_column.clauses)
+        if isinstance(key_column, Tuple)
+        else [key_column]
+    )
+    if dialect == "postgresql":
+        stmt = pg_insert(model).on_conflict_do_nothing(
+            index_elements=index_elements
+        )
+    elif dialect == "sqlite":
+        stmt = sqlite_insert(model).on_conflict_do_nothing(
+            index_elements=index_elements
+        )
+    else:
+        stmt = insert(model)
+
+    results: list[CreateOutcome[A]] = []
     try:
         async with session.begin_nested():
-            stmt = insert(model).returning(model)
-            result = await session.scalars(stmt, values)
+            result = await session.scalars(stmt.returning(model), values)
     except IntegrityError:
+        if len(values) == 1:
+            value = values[0]
+            return [
+                await get_or_create_object(
+                    session, model, value, key(value), key_column
+                )
+            ]
+        midpoint = len(values) // 2
+        first = await get_or_create_objects(
+            session, model, values[:midpoint], key, key_column
+        )
+        second = await get_or_create_objects(
+            session, model, values[midpoint:], key, key_column
+        )
+        return [*first, *second]
+    else:
+        created = {
+            key(dict(obj.__dict__)): obj for obj in result.unique().all()
+        }
+        skipped_keys = {key(value) for value in values} - created.keys()
+        existing = {
+            key(dict(obj.__dict__)): obj
+            for obj in await get_objects_by_keys_batched(
+                session, model, key_column, list(skipped_keys)
+            )
+        }
+        seen = set()
         for value in values:
             item_key = key(value)
-            option = await get_or_create_object(
-                session, model, value, item_key, key_column
-            )
-            results.append(option)
-    else:
-        values_by_key = {key(value): value for value in values}
-        for obj in result.unique().all():
-            item_key = key(dict(obj.__dict__))
+            if item_key in created:
+                obj = created[item_key]
+                status = "existing" if item_key in seen else "created"
+                error = None
+            elif item_key in existing:
+                obj = existing[item_key]
+                status = "existing"
+                error = None
+            else:
+                obj = None
+                status = "failed"
+                error = LookupError(
+                    f"No row found for key {item_key!r} after insert"
+                )
             results.append(
                 CreateOutcome(
                     key=item_key,
                     obj=obj,
-                    status="created",
-                    values=values_by_key[item_key],
+                    status=status,
+                    values=value,
+                    error=error,
                 )
             )
+            seen.add(item_key)
 
     return results
 
@@ -192,7 +245,7 @@ async def create_objects_without_duplicates[A: DatabaseModel](
         outcome = resolved[item_key]
         status = outcome.status
         if item_key in seen:
-            status = "failed" if status == "failed" else "duplicate"
+            status = "duplicate"
         seen.add(item_key)
         outcomes.append(
             CreateOutcome(
