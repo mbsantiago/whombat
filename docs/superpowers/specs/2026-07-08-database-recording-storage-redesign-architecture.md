@@ -138,13 +138,14 @@ The web app's default scan-after-creation workflow is separate from this Python 
 
 `api.recordings.create(session, metadata)` stores global recording metadata supplied as `RecordingCreate`. It rejects an existing identity. `api.recordings.get_or_create` reuses an existing identity, and `api.recordings.create_from_file(session, file)` scans encoded audio bytes and saves their metadata. These methods use the caller's transaction; metadata can exist without a dataset binding.
 
-`api.datasets.register_recording(session, dataset, path)` opens an existing file through dataset storage, computes its canonical hash and media metadata, creates or reuses a global `Recording`, then persists its dataset binding. `api.datasets.add_recording(session, dataset, recording, path)` binds an existing recording at a supplied path using its stored metadata. It does not create or rescan recording metadata. Neither operation copies audio bytes. Public `path` arguments accept storage-relative paths or absolute paths within the configured local root; storage normalizes them to a string locator for persistence. `add_file` is replaced by these operations.
+`api.datasets.register_recording(session, dataset, path)` opens an existing file through dataset storage, computes its canonical hash and media metadata, creates or reuses a global `Recording`, then persists its dataset binding. `api.datasets.add_recording(session, dataset, recording, path)` binds an existing recording at a supplied path after verifying the encoded bytes against its stored hash by default; `verify=False` accepts a trusted locator without reading the file. `api.datasets.add_recordings(session, dataset, entries)` bulk-binds `(recording, locator)` pairs of existing metadata at trusted locators without reading files. Neither binding operation creates recording metadata or copies audio bytes. Public `path` arguments accept storage-relative paths or absolute paths within the configured local root; storage normalizes them to a string locator for persistence. `add_file` is replaced by these operations.
 
 ```python
 recording = await api.recordings.create(session, metadata)
 recording = await api.recordings.create_from_file(session, file)
 recording = await api.datasets.register_recording(session, dataset, path)
 await api.datasets.add_recording(session, dataset, recording, path)
+report = await api.datasets.add_recordings(session, dataset, [(recording, path)])
 report = await api.datasets.register_recordings(session, dataset, paths)
 report = await api.datasets.scan_and_register_recordings(session, dataset)
 
@@ -155,8 +156,7 @@ report.failures  # per-locator errors with locator and reason
 ```
 
 `register_recording` returns a `Recording` or raises. Repeating registration at the same bound path returns that recording; another path with the same hash raises a duplicate error. `add_recording` is also idempotent for the same recording and bound path, and raises when that recording already has a different path in the dataset. `update_recording_path(session, dataset, recording, new_path)` explicitly changes that binding to a normalized path. It keeps the recording identity and metadata intact.
-Both batch methods return a typed `RegistrationReport` with counts and the categories above.
-Continue after individual file failures and keep successful changes pending in the caller's transaction.
+Both batch methods return a typed `RegistrationReport` with counts and the categories above. `register_recordings` composes `core.metadata.scan_recordings_metadata`, `api.recordings.create_many`, and `api.datasets.add_recordings`; its report categories have no prescribed iteration order. `add_recordings` normalizes locators, reports per-binding failures, and uses the caller's assurance that each locator contains the supplied recording. Continue after individual file failures and keep successful changes pending in the caller's transaction.
 A storage-wide discovery failure raises instead of returning a completed scan report.
 
 Bulk database creation associates returned `Recording` objects with their canonical hashes. `CreateOutcome` carries its key and input values; batch registration report entries carry their locators. Created objects and report category lists have an unspecified order, so callers associate results by hash or locator.
@@ -173,9 +173,7 @@ await api.datasets.remove_recordings(session, dataset, paths)
 
 Recordings remain global metadata objects after their final binding is removed or their dataset is deleted. Dependent clips, events, and workflow data continue to reference the same recording. File-backed reads require a usable dataset binding; metadata lookup remains available for an unbound recording. The Python API keeps recording metadata and dataset bindings separate throughout creation and deletion.
 
-**Transactions:** API methods never commit or roll back the caller's outer transaction.
-Batch registration isolates database writes per locator, for example with nested transactions, so a per-file error does not leave a half-created recording/binding pair.
-Successful entries remain pending until the caller commits.
+**Transactions:** API methods use the caller's outer transaction. Bulk creation isolates individual database failures and retains successful metadata and bindings. A metadata row can remain globally usable when its dataset binding fails. Successful entries remain pending until the caller commits.
 Opening a SQLAlchemy savepoint may flush unrelated pending changes before the per-locator savepoint starts.
 The caller is responsible for flushing its own changes when necessary; failures in that preliminary flush propagate as session errors, not per-locator failures.
 The caller decides whether to roll back the outer transaction.
@@ -204,8 +202,7 @@ This section defines the public result and exception shapes used by storage, reg
 
 ### Registration reports
 
-Batch registration returns a report.
-Successful entries retain the locator and resulting `Recording`; duplicate entries identify both the duplicate locator and the locator of the binding retained for that recording.
+Batch registration and bulk binding return reports whose category lists have unspecified order. Successful entries retain the locator and resulting `Recording`; duplicate entries identify both the duplicate locator and the locator of the binding retained for that recording.
 
 Single registration returns the recording when it creates a binding or finds the same path already bound. It raises an appropriate exception for a missing or unreadable file, a different path with the same content already bound, or a database error. Batch registration returns a full report and continues after individual path failures.
 
@@ -243,6 +240,7 @@ class RegistrationFailure:
     code: str
     message: str
     error: Exception
+    stage: Literal["locator", "scan", "metadata", "binding"]
 
 
 @dataclass(frozen=True)

@@ -92,7 +92,7 @@ async def import_dataset(
         )
 
     path_mapping = {
-        recording.uuid: normalize_path(recording.path, dataset_dir)
+        recording.uuid: normalize_path(recording.path, dataset_dir).as_posix()
         for recording in dataset_object.recordings or []
     }
 

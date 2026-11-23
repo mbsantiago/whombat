@@ -9,6 +9,7 @@ import pytest
 import soundfile as sf
 
 from whombat.core import metadata
+from whombat.exceptions import InvalidAudioFileError
 
 
 @pytest.mark.parametrize(
@@ -100,7 +101,7 @@ def test_read_media_info_preserves_position_on_invalid_audio() -> None:
     reader = BytesIO(b"not audio")
     reader.seek(2)
 
-    with pytest.raises(sf.LibsndfileError):
+    with pytest.raises(InvalidAudioFileError):
         metadata.read_media_info(reader)
 
     assert reader.tell() == 2

@@ -16,6 +16,7 @@ from whombat.core.storages.exceptions import (
     StorageUnavailableError,
 )
 from whombat.core.storages.filesystem import LocalFilesystemStorage
+from whombat.exceptions import InvalidAudioFileError
 
 
 def write_wav(path: Path) -> None:
@@ -65,7 +66,7 @@ def test_scan_reports_each_failure_and_closes_readers(
 
     assert isinstance(results[0].error, RecordingNotFoundError)
     assert isinstance(results[1].error, InvalidLocatorError)
-    assert isinstance(results[2].error, sf.LibsndfileError)
+    assert isinstance(results[2].error, InvalidAudioFileError)
     assert results[3].metadata is not None
     assert results[3].error is None
     assert all(result.metadata is None for result in results[:3])

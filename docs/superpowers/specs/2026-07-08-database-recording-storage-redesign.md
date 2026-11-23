@@ -229,7 +229,7 @@ This replaces the current effective many-path behavior inside a single dataset. 
 
 `api.recordings.create(session, metadata)` persists supplied `RecordingCreate` metadata and rejects an existing identity. `api.recordings.get_or_create` reuses an existing identity. `api.recordings.create_from_file(session, file)` scans encoded bytes and saves their metadata. These operations can leave global metadata without a dataset binding.
 
-`api.datasets.register_recording(session, dataset, path)` scans an existing file through the dataset's storage, creates or reuses recording metadata, and binds it to that dataset at a normalized path. `api.datasets.add_recording(session, dataset, recording, path)` binds an existing recording using its stored metadata without rescanning it. Both calls return the recording on a same-path retry and reject an attempt to bind the same recording at another path. `api.datasets.update_recording_path(session, dataset, recording, new_path)` is the explicit operation for changing a bound path. Removing a binding or deleting a dataset retains the global metadata. All database changes remain in the caller's transaction.
+`api.datasets.register_recording(session, dataset, path)` scans an existing file through the dataset's storage, creates or reuses recording metadata, and binds it to that dataset at a normalized path. `api.datasets.add_recording(session, dataset, recording, path)` verifies a file's encoded bytes against existing metadata by default and binds it; `verify=False` accepts a trusted locator. Both calls return the recording on a same-path retry and reject an attempt to bind the same recording at another path. `api.datasets.add_recordings(session, dataset, entries)` bulk-binds trusted `(recording, locator)` pairs, returning per-locator binding outcomes. `api.datasets.register_recordings` composes metadata scanning, bulk metadata creation, and `add_recordings`. `api.datasets.update_recording_path(session, dataset, recording, new_path)` is the explicit operation for changing a bound path. Removing a binding or deleting a dataset retains the global metadata. All database changes remain in the caller's transaction.
 
 ### Workflow provenance storage
 
@@ -284,7 +284,7 @@ For each locator selected for registration:
 
 The explicit scan-and-register operation applies these steps to discovered files. The web app calls it as part of its default creation workflow; the Python dataset-creation method does not.
 
-Bulk database inserts produce result lists whose order depends on database execution. Creation outcomes carry their keys and input values; batch registration reports identify entries by locator. Callers associate results by hash or locator, and result collections have an unspecified order. Supplied locator order determines the first binding for duplicate content, with scans using lexically sorted locators.
+Bulk database inserts produce result lists whose order depends on database execution. Creation outcomes carry their keys and input values; batch registration and bulk-binding reports identify entries by locator. Callers associate results by hash or locator; report category lists have unspecified order. Supplied locator order determines the first binding for duplicate content, with scans using lexically sorted locators. Individual metadata or binding failures appear in the report; successfully created global metadata remains available if its binding fails.
 
 ### Duplicate content inside one dataset
 

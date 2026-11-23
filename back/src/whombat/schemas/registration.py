@@ -1,11 +1,19 @@
 """Outcomes of dataset recording registration."""
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 import soundfile as sf
+from sqlalchemy.exc import IntegrityError
 
 from whombat import exceptions
-from whombat.core.storages.exceptions import StorageError
+from whombat.core.storages.exceptions import (
+    InvalidLocatorError,
+    RecordingNotFoundError,
+    StorageError,
+    StoragePermissionError,
+    StorageUnavailableError,
+)
 from whombat.schemas.recordings import Recording
 
 __all__ = [
@@ -30,12 +38,16 @@ class DuplicateEntry:
     retained_locator: str
 
 
+FailureStage = Literal["locator", "scan", "metadata", "binding"]
+
+
 @dataclass(frozen=True)
 class RegistrationFailure:
     locator: str
     code: str
     message: str
     error: Exception
+    stage: FailureStage
 
 
 @dataclass(frozen=True)
@@ -69,20 +81,34 @@ class RegistrationReport:
                 DuplicateEntry(locator, recording, retained_locator)
             )
 
-    def add_failure(self, locator: str, error: Exception) -> None:
-        """Classify media/database failures separately from storage failures."""
-        if isinstance(error, StorageError):
+    def add_failure(
+        self, locator: str, error: Exception, *, stage: FailureStage
+    ) -> None:
+        """Classify a failure by cause and registration stage."""
+        if isinstance(error, InvalidLocatorError):
+            code = "invalid_locator"
+        elif isinstance(error, RecordingNotFoundError):
+            code = "recording_not_found"
+        elif isinstance(error, StoragePermissionError):
+            code = "storage_permission"
+        elif isinstance(error, StorageUnavailableError):
+            code = "storage_unavailable"
+        elif isinstance(error, StorageError):
             code = "storage_error"
-        elif isinstance(error, sf.LibsndfileError):
+        elif isinstance(
+            error, (sf.LibsndfileError, exceptions.InvalidAudioFileError)
+        ):
             code = "unreadable_audio"
-        elif isinstance(error, exceptions.DataIntegrityError):
+        elif isinstance(
+            error, (exceptions.DataIntegrityError, IntegrityError)
+        ):
             code = "data_integrity"
         elif isinstance(error, OSError):
             code = "file_read_error"
         else:
             code = "invalid_metadata"
         self.failures.append(
-            RegistrationFailure(locator, code, str(error), error)
+            RegistrationFailure(locator, code, str(error), error, stage)
         )
 
     @property

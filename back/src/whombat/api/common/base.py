@@ -21,6 +21,7 @@ from whombat.api.common.utils import (
     get_objects,
     update_object,
 )
+from whombat.core.db.types import CreateManyReport
 from whombat.filters.base import Filter
 
 WhombatModel = TypeVar("WhombatModel", bound=models.Base)
@@ -193,7 +194,7 @@ class BaseAPI(
         self,
         session: AsyncSession,
         data: Sequence[dict],
-    ) -> None | Sequence[WhombatSchema]:
+    ) -> None | Sequence[WhombatSchema] | CreateManyReport[WhombatSchema]:
         """Create many objects.
 
         Parameters

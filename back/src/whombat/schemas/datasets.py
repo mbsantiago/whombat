@@ -97,9 +97,6 @@ class Dataset(BaseSchema):
     id: int = Field(..., exclude=True)
     """The database id of the dataset."""
 
-    audio_dir: Path
-    """The path to the directory containing the audio files."""
-
     name: str
     """The name of the dataset."""
 
@@ -153,7 +150,7 @@ class FileState(Enum):
 class DatasetFile(BaseModel):
     """Schema for DatasetFile objects returned to the user."""
 
-    path: Path
+    path: str
     """The path to the file."""
 
     state: FileState
@@ -176,5 +173,5 @@ class DatasetRecording(BaseSchema):
     state: FileState = Field(default=FileState.REGISTERED)
     """The state of the file."""
 
-    path: Path
+    path: str
     """The path to the recording in the dataset directory."""

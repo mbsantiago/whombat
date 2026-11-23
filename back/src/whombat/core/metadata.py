@@ -45,9 +45,14 @@ class MetadataScanResult:
 
     locator: str
     metadata: RecordingMetadata | None = None
-    error: StorageError | sf.LibsndfileError | OSError | ValueError | None = (
-        None
-    )
+    error: (
+        StorageError
+        | InvalidAudioFileError
+        | sf.LibsndfileError
+        | OSError
+        | ValueError
+        | None
+    ) = None
 
 
 def hash_stream(reader: BinaryIO, *, chunk_size: int = _CHUNK_SIZE) -> str:
@@ -127,7 +132,13 @@ def scan_recordings_metadata(
         try:
             with storage.open_recording(locator) as reader:
                 info = scan_recording_metadata(reader)
-        except (StorageError, sf.LibsndfileError, OSError, ValueError) as exc:
+        except (
+            StorageError,
+            InvalidAudioFileError,
+            sf.LibsndfileError,
+            OSError,
+            ValueError,
+        ) as exc:
             return MetadataScanResult(locator=locator, error=exc)
         return MetadataScanResult(locator=locator, metadata=info)
 

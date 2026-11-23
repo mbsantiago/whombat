@@ -594,6 +594,49 @@ class TestRegisterRecording:
 
 
 class TestAddRecording:
+    async def test_rejects_file_with_different_content(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        source = random_wav_factory(path=dataset_dir / "source.wav")
+        random_wav_factory(path=dataset_dir / "different.wav")
+        recording = await api.recordings.create_from_file(session, source)
+
+        with pytest.raises(exceptions.DataIntegrityError, match="hash"):
+            await api.datasets.add_recording(
+                session, dataset, recording, "different.wav"
+            )
+
+        assert (
+            await session.get(
+                models.DatasetRecording, (dataset.id, recording.id)
+            )
+            is None
+        )
+
+    async def test_skips_file_check_when_requested(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        source = random_wav_factory(path=dataset_dir / "source.wav")
+        recording = await api.recordings.create_from_file(session, source)
+
+        await api.datasets.add_recording(
+            session, dataset, recording, "unavailable.wav", verify=False
+        )
+
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "unavailable.wav"
+
     async def test_binds_existing_metadata_at_a_relative_path(
         self,
         session: AsyncSession,
@@ -644,7 +687,130 @@ class TestAddRecording:
         assert binding.path == "sample.wav"
 
 
+class TestAddRecordings:
+    async def test_binds_trusted_locators_and_classifies_retries(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        first = await api.recordings.create_from_file(
+            session, random_wav_factory(path=dataset_dir / "first.wav")
+        )
+        second = await api.recordings.create_from_file(
+            session, random_wav_factory(path=dataset_dir / "second.wav")
+        )
+
+        report = await api.datasets.add_recordings(
+            session,
+            dataset,
+            [
+                (first, "unavailable.wav"),
+                (first, "another.wav"),
+                (first, "unavailable.wav"),
+                (second, "../outside.wav"),
+                (second, "second-unavailable.wav"),
+            ],
+        )
+
+        assert report.counts == schemas.RegistrationCounts(2, 1, 1, 1)
+        assert report.failures[0].code == "invalid_locator"
+        assert report.failures[0].stage == "locator"
+        assert report.duplicates[0].retained_locator == "unavailable.wav"
+        first_binding = await session.get(
+            models.DatasetRecording, (dataset.id, first.id)
+        )
+        second_binding = await session.get(
+            models.DatasetRecording, (dataset.id, second.id)
+        )
+        assert first_binding is not None
+        assert first_binding.path == "unavailable.wav"
+        assert second_binding is not None
+        assert second_binding.path == "second-unavailable.wav"
+
+    async def test_binding_failure_keeps_other_bindings(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        good = await api.recordings.create_from_file(
+            session, random_wav_factory(path=dataset_dir / "good.wav")
+        )
+        bad = await api.recordings.create_from_file(
+            session, random_wav_factory(path=dataset_dir / "bad.wav")
+        )
+        await session.execute(
+            text(
+                "CREATE TRIGGER reject_binding BEFORE INSERT ON dataset_recording "
+                "WHEN NEW.path = 'bad.wav' BEGIN "
+                "SELECT RAISE(ABORT, 'injected binding failure'); END"
+            )
+        )
+
+        report = await api.datasets.add_recordings(
+            session, dataset, [(good, "good.wav"), (bad, "bad.wav")]
+        )
+
+        assert report.counts == schemas.RegistrationCounts(1, 0, 0, 1)
+        assert report.failures[0].stage == "binding"
+        assert report.failures[0].code == "data_integrity"
+        assert await session.get(models.Recording, bad.id) is not None
+        assert (
+            await session.get(models.DatasetRecording, (dataset.id, good.id))
+            is not None
+        )
+
+
 class TestUpdateRecordingPath:
+    async def test_rejects_mismatched_file_without_changing_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "source.wav")
+        random_wav_factory(path=dataset_dir / "different.wav")
+        recording = await api.datasets.register_recording(
+            session, dataset, "source.wav"
+        )
+
+        with pytest.raises(exceptions.DataIntegrityError, match="hash"):
+            await api.datasets.update_recording_path(
+                session, dataset, recording, "different.wav"
+            )
+
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "source.wav"
+
+    async def test_skips_file_check_when_requested(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "source.wav")
+        recording = await api.datasets.register_recording(
+            session, dataset, "source.wav"
+        )
+
+        await api.datasets.update_recording_path(
+            session, dataset, recording, "unavailable.wav", verify=False
+        )
+
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
+        )
+        assert binding is not None
+        assert binding.path == "unavailable.wav"
+
     async def test_changes_only_the_dataset_binding(
         self,
         session: AsyncSession,
@@ -749,7 +915,7 @@ class TestRegisterRecordings:
         assert binding is not None
         assert binding.path == "good.wav"
 
-    async def test_failures_follow_input_order(
+    async def test_reports_failures_by_locator(
         self,
         session: AsyncSession,
         dataset: schemas.Dataset,
@@ -772,7 +938,41 @@ class TestRegisterRecordings:
         }
         assert {item.locator for item in report.registered} == {"good.wav"}
 
-    async def test_database_failure_rolls_back_one_locator(
+    async def test_metadata_failure_keeps_other_bindings(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "good.wav")
+        bad_file = random_wav_factory(path=dataset_dir / "bad.wav")
+        with bad_file.open("rb") as reader:
+            bad_hash = hash_stream(reader)
+        await session.execute(
+            text(
+                "CREATE TRIGGER reject_bad_metadata BEFORE INSERT ON recording "
+                f"WHEN NEW.hash = '{bad_hash}' BEGIN "
+                "SELECT RAISE(ABORT, 'injected metadata failure'); END"
+            )
+        )
+
+        report = await api.datasets.register_recordings(
+            session, dataset, ["good.wav", "bad.wav"]
+        )
+
+        assert report.counts == schemas.RegistrationCounts(1, 0, 0, 1)
+        assert report.failures[0].stage == "metadata"
+        assert report.failures[0].code == "data_integrity"
+        assert (
+            await session.get(
+                models.DatasetRecording,
+                (dataset.id, report.registered[0].recording.id),
+            )
+            is not None
+        )
+
+    async def test_binding_failure_retains_global_metadata(
         self,
         session: AsyncSession,
         dataset: schemas.Dataset,
@@ -797,13 +997,14 @@ class TestRegisterRecordings:
 
         assert report.counts == schemas.RegistrationCounts(1, 0, 0, 1)
         assert report.failures[0].code == "data_integrity"
+        assert report.failures[0].stage == "binding"
         assert (
             await session.scalar(
                 select(models.Recording.id).where(
                     models.Recording.hash == bad_hash
                 )
             )
-            is None
+            is not None
         )
         assert (
             await session.get(
@@ -1030,7 +1231,12 @@ class TestRemoveRecording:
             session, dataset, "sample.wav"
         )
 
-        await api.datasets.remove_recording(session, dataset, "sample.wav")
+        assert await api.datasets.remove_recording(
+            session, dataset, "sample.wav"
+        )
+        assert not await api.datasets.remove_recording(
+            session, dataset, "sample.wav"
+        )
 
         assert await session.get(models.Recording, recording.id) is not None
         assert (

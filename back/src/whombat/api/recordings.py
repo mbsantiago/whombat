@@ -10,17 +10,22 @@ from soundevent import data
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.whombat.core.storages.types import DatasetStorage
 from whombat import exceptions, models, schemas
 from whombat.api import common
-from whombat.api.common import BaseAPI, create_objects_without_duplicates
+from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.notes import notes
 from whombat.api.tags import tags
 from whombat.api.users import users
 from whombat.core import build_storage
+from whombat.core.db.create import (
+    create_objects_without_duplicates,
+    get_or_create_object,
+)
+from whombat.core.db.getters import get_objects_by_keys_batched
+from whombat.core.db.types import CreateManyReport, CreateOutcome
 from whombat.core.metadata import scan_recording_metadata
-from whombat.core.storages import resolve_storage
+from whombat.core.storages import DatasetStorage, resolve_storage
 from whombat.system import get_settings
 
 __all__ = [
@@ -77,8 +82,46 @@ class RecordingAPI(
         session: AsyncSession,
         data: schemas.RecordingCreate,
     ) -> schemas.Recording:
-        """Create a recording."""
-        return await self.create_from_data(session=session, data=data)
+        """Create recording metadata; reject duplicate identities."""
+        outcome = await get_or_create_object(
+            session,
+            models.Recording,
+            data.model_dump(mode="python"),
+            data.hash,
+            models.Recording.hash,
+        )
+        if outcome.status == "existing":
+            raise exceptions.DuplicateObjectError(
+                f"Recording with hash {data.hash} already exists"
+            )
+        if outcome.obj is None:
+            raise exceptions.DataIntegrityError(
+                "Could not create recording metadata"
+            ) from outcome.error
+        await session.refresh(outcome.obj)
+        recording = schemas.Recording.model_validate(outcome.obj)
+        self._update_cache(recording)
+        return recording
+
+    async def get_or_create(
+        self,
+        session: AsyncSession,
+        data: schemas.RecordingCreate,
+    ) -> schemas.Recording:
+        """Return an existing recording with this hash or create one."""
+        outcome = await get_or_create_object(
+            session,
+            models.Recording,
+            data.model_dump(mode="python"),
+            data.hash,
+            models.Recording.hash,
+        )
+        if outcome.obj is None:
+            raise exceptions.DataIntegrityError(
+                "Could not create recording metadata"
+            ) from outcome.error
+        await session.refresh(outcome.obj)
+        return schemas.Recording.model_validate(outcome.obj)
 
     async def create_from_file(
         self,
@@ -121,17 +164,43 @@ class RecordingAPI(
         self,
         session: AsyncSession,
         data: Sequence[dict],
-    ) -> Sequence[schemas.Recording]:
-        """Create many recordings."""
-        objs = await create_objects_without_duplicates(
+    ) -> CreateManyReport[schemas.Recording]:
+        """Report created, reused, duplicate, and failed metadata inputs."""
+        outcomes = await create_objects_without_duplicates(
             session,
             model=models.Recording,
             data=data,
-            key=lambda obj: obj.get("hash"),
+            key=lambda value: value["hash"],
             key_column=models.Recording.hash,
-            return_all=True,
         )
-        return [schemas.Recording.model_validate(obj) for obj in objs]
+        keys = list(
+            dict.fromkeys(outcome.key for outcome in outcomes if outcome.obj)
+        )
+        # RETURNING provides scalar columns; the schema also includes related
+        # notes, tags, features, and owners. Hydrate these relationships for
+        # both new and reused rows in one query before schema validation.
+        hydrated = {
+            recording.hash: schemas.Recording.model_validate(recording)
+            for recording in await get_objects_by_keys_batched(
+                session, models.Recording, models.Recording.hash, keys
+            )
+        }
+        if len(hydrated) != len(keys):
+            raise exceptions.DataIntegrityError(
+                "Could not load created recording metadata"
+            )
+        return CreateManyReport(
+            [
+                CreateOutcome(
+                    status=outcome.status,
+                    key=outcome.key,
+                    values=outcome.values,
+                    obj=hydrated[outcome.key] if outcome.obj else None,
+                    error=outcome.error,
+                )
+                for outcome in outcomes
+            ]
+        )
 
     async def update(
         self,

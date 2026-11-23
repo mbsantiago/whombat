@@ -859,7 +859,7 @@ class TestCreateMany:
     async def test_create_recordings(self, session: AsyncSession):
         """Test creating multiple recordings."""
         # Act
-        recording_list = await api.recordings.create_many(
+        report = await api.recordings.create_many(
             session,
             [
                 self.recording_data1.model_dump(),
@@ -867,15 +867,15 @@ class TestCreateMany:
             ],
         )
 
-        # Assert
-        assert isinstance(recording_list, list)
-        assert len(recording_list) == 2
-        assert isinstance(recording_list[0], schemas.Recording)
-        assert isinstance(recording_list[1], schemas.Recording)
-        assert {recording.hash for recording in recording_list} == {
+        assert {item.key for item in report.created} == {
             self.hash1,
             self.hash2,
         }
+        assert all(
+            isinstance(item.obj, schemas.Recording)
+            and item.obj.hash == item.key
+            for item in report.outcomes
+        )
         assert await session.scalar(select(models.DatasetRecording)) is None
 
     async def test_create_recordings_ignores_files_already_in_the_dataset(
@@ -886,7 +886,7 @@ class TestCreateMany:
         await api.recordings.create(session, self.recording_data1)
 
         # Act
-        recording_list = await api.recordings.create_many(
+        report = await api.recordings.create_many(
             session,
             [
                 self.recording_data1.model_dump(),
@@ -894,12 +894,8 @@ class TestCreateMany:
             ],
         )
 
-        # Assert
-        assert isinstance(recording_list, list)
-        assert all(
-            isinstance(obj, schemas.Recording) for obj in recording_list
-        )
-
+        assert {item.key for item in report.existing} == {self.hash1}
+        assert {item.key for item in report.created} == {self.hash2}
         all_recordings, _ = await api.recordings.get_many(session, limit=-1)
         assert len(all_recordings) == 2
 
@@ -913,7 +909,7 @@ class TestCreateMany:
         registered.
         """
         # Act
-        recording_list = await api.recordings.create_many(
+        report = await api.recordings.create_many(
             session,
             [
                 self.recording_data1.model_dump(),
@@ -921,10 +917,28 @@ class TestCreateMany:
             ],
         )
 
-        # Assert
-        assert isinstance(recording_list, list)
-        assert len(recording_list) == 1
-        assert isinstance(recording_list[0], schemas.Recording)
+        assert len(report.created) == len(report.duplicates) == 1
+        assert report.created[0].obj == report.duplicates[0].obj
+
+    async def test_one_invalid_row_keeps_successful_outcomes(
+        self, session: AsyncSession
+    ) -> None:
+        conflict = self.recording_data2.model_dump()
+        conflict["uuid"] = self.recording_data1.uuid
+
+        report = await api.recordings.create_many(
+            session,
+            [self.recording_data1.model_dump(), conflict, conflict],
+        )
+
+        assert {item.key for item in report.created} == {self.hash1}
+        assert {item.key for item in report.failures} == {self.hash2}
+        assert {item.key for item in report.duplicates} == {self.hash2}
+        assert report.failures[0].error is report.duplicates[0].error
+        assert report.duplicates[0].obj is None
+        assert (
+            await api.recordings.get_by_hash(session, self.hash1)
+        ).hash == self.hash1
 
     async def test_create_recordings_with_time_expansion(
         self,
@@ -934,7 +948,7 @@ class TestCreateMany:
         time_expansion = 5
 
         # Act
-        recording_list = await api.recordings.create_many(
+        report = await api.recordings.create_many(
             session,
             [
                 self.recording_data1.model_copy(
@@ -943,8 +957,7 @@ class TestCreateMany:
             ],
         )
 
-        # Assert
-        assert isinstance(recording_list, list)
-        assert len(recording_list) == 1
-        assert isinstance(recording_list[0], schemas.Recording)
-        assert recording_list[0].time_expansion == 5
+        assert len(report.created) == 1
+        recording = report.created[0].obj
+        assert recording is not None
+        assert recording.time_expansion == 5

@@ -54,7 +54,7 @@ async def test_dataset_recording_is_unique_per_dataset_and_recording(
             models.DatasetRecording(
                 dataset_id=dataset.id,
                 recording_id=recording.id,
-                path=Path("recording-a.wav"),
+                path="recording-a.wav",
             ),
         ]
     )
@@ -64,7 +64,7 @@ async def test_dataset_recording_is_unique_per_dataset_and_recording(
         models.DatasetRecording(
             dataset_id=dataset.id,
             recording_id=recording.id,
-            path=Path("duplicate.wav"),
+            path="duplicate.wav",
         )
     )
 
