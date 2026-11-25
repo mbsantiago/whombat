@@ -2,7 +2,13 @@
 
 import re
 from dataclasses import MISSING, fields
-from typing import Any, Callable, Generator, Iterable, Sequence, TypeVar
+from itertools import batched
+from typing import (
+    Any,
+    Callable,
+    Sequence,
+    TypeVar,
+)
 
 from pydantic import BaseModel
 from sqlalchemy import Result, Select, func, insert, select
@@ -17,25 +23,6 @@ from sqlalchemy.sql.expression import ColumnElement
 from whombat import exceptions, models
 from whombat.core.common import remove_duplicates
 from whombat.filters.base import Filter
-
-try:
-    from itertools import batched
-except ImportError:
-    from itertools import islice
-
-    C = TypeVar("C")
-
-    def batched(
-        iterable: Iterable[C], n: int, *, strict: bool = False
-    ) -> Generator[tuple[C, ...], None, None]:
-        if n < 1:
-            raise ValueError("n must be at least one")
-        iterator = iter(iterable)
-        while batch := tuple(islice(iterator, n)):
-            if strict and len(batch) != n:
-                raise ValueError("batched(): incomplete batch")
-            yield batch
-
 
 __all__ = [
     "add_feature_to_object",
@@ -501,7 +488,7 @@ async def create_objects_without_duplicates(
         key_column,
         all_keys,
     )
-    existing_keys = {key(obj.__dict__) for obj in existing}
+    existing_keys = {key(dict(obj.__dict__)) for obj in existing}
 
     # Create missing objects
     missing = [obj for obj in data if key(obj) not in existing_keys]
@@ -519,7 +506,7 @@ async def create_objects_without_duplicates(
     ]
     keys = [key(obj) for obj in missing]
 
-    for batch in batched(values, rows_batch):
+    for batch in batched(values, n=rows_batch):
         stmt = insert(model).values(batch)
         await session.execute(stmt)
         await session.flush()
@@ -538,9 +525,9 @@ async def get_objects_by_keys_batched(
     key_column: ColumnElement | InstrumentedAttribute,
     keys: Sequence[Any],
     batch_size: int = 200,
-):
+) -> list[A]:
     created = []
-    for batch in batched(keys, batch_size):
+    for batch in batched(keys, n=batch_size):
         subset, _ = await get_objects(
             session,
             model,
@@ -559,7 +546,7 @@ async def select_batched(
     batch_size: int = 200,
 ):
     created = []
-    for batch in batched(values, batch_size):
+    for batch in batched(values, n=batch_size):
         results = await session.execute(statement, {parameter: batch})
         created.extend(results.all())
     return created
@@ -571,7 +558,7 @@ async def insert_batched(
     values: Sequence,
     batch_size: int = 200,
 ):
-    for batch in batched(values, batch_size):
+    for batch in batched(values, n=batch_size):
         stmt = insert(model).values(batch)
         await session.execute(stmt)
 
@@ -635,7 +622,21 @@ async def get_or_create_object(
     try:
         return await get_object(session, model, condition)
     except exceptions.NotFoundError:
-        return await create_object(session, model, data)
+        pass
+
+    try:
+        async with session.begin_nested():
+            values = get_values(data) if data is not None else {}
+            obj = model(**values)
+            session.add(obj)
+            await session.flush()
+            await session.refresh(obj)
+        return obj
+    except IntegrityError as error:
+        try:
+            return await get_object(session, model, condition)
+        except exceptions.NotFoundError:
+            raise error from None
 
 
 async def update_object(
