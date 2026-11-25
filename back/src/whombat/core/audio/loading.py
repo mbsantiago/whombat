@@ -1,4 +1,4 @@
-"""Read encoded audio from seekable storage readers."""
+"""Read samples and encode WAV chunks from seekable audio streams."""
 
 import math
 import struct
