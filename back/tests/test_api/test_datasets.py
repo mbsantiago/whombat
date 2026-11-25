@@ -1032,6 +1032,49 @@ class TestRegisterRecordings:
         assert await session.get(models.Recording, recording_id) is None
 
 
+class TestGetRecording:
+    async def test_finds_metadata_by_bound_locator(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        recording = await api.datasets.get_recording(
+            session, dataset, "test_audio.wav"
+        )
+        assert recording.id == dataset_recording.id
+
+    async def test_reports_unbound_locator(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> None:
+        with pytest.raises(exceptions.NotFoundError):
+            await api.datasets.get_recording(session, dataset, "unbound.wav")
+
+
+class TestGetRecordingLocator:
+    async def test_returns_bound_locator(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        locator = await api.datasets.get_recording_locator(
+            session, dataset, dataset_recording
+        )
+        assert locator == "test_audio.wav"
+
+    async def test_reports_unbound_recording(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        recording: schemas.Recording,
+    ) -> None:
+        with pytest.raises(exceptions.NotFoundError, match="binding"):
+            await api.datasets.get_recording_locator(
+                session, dataset, recording
+            )
+
+
 class TestGetStorage:
     async def test_loads_persisted_config(
         self,

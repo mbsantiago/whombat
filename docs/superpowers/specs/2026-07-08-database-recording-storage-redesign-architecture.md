@@ -106,6 +106,12 @@ with storage.open_recording(locator) as file_obj:
     samples, sample_rate = sf.read(file_obj, start=15000, stop=18000)
 ```
 
+### Audio reads
+
+`whombat.core.audio.load_audio(reader, start_time=..., end_time=..., time_expansion=...)` reads a time interval from a caller-owned seekable binary stream and returns `(samples, samplerate)`. Samples have frame and channel axes; the sample rate reflects the recording's time expansion. Requested intervals use half-open sample boundaries and receive zero padding beyond the encoded file, including negative clip starts. `load_audio_bytes(reader, start, frames=..., ...)` produces bounded PCM WAV chunks with the same padding behavior, and `generate_wav_header` builds their header. Core audio reads use `soundfile` and NumPy directly.
+
+`whombat.api.audio.load_recording(session, recording, ...)` selects an accessible dataset binding using `RecordingAPI.resolve_storage`, with an optional explicit `dataset` selecting its binding. `load_clip(session, clip, ...)` reads the clip interval, optionally narrowed by the caller or scoped to a dataset. `load_dataset_recording(session, dataset, locator, ...)` reads from that dataset's persisted storage and accepts unregistered locators for preview. Its optional time expansion overrides bound metadata; an unbound locator defaults to a factor of one. These methods return `(samples, samplerate)` and accept `start_time` and `end_time` to select the requested interval. `load_clip_bytes(session, clip, ...)` opens the selected storage object and returns PCM WAV chunks.
+
 Storage operations distinguish malformed or unsafe locators (`InvalidLocatorError`), missing objects (`RecordingNotFoundError`), unavailable backends (`StorageUnavailableError`), and denied access (a permission error).
 `has_locator` returns `False` only for absence; it propagates other errors.
 `check_status()` returns a diagnostic snapshot, including health and an optional error, but is not a prerequisite for an operation or a guarantee that it will succeed.

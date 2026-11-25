@@ -77,6 +77,52 @@ class DatasetAPI(
         )
         return self._build_storage_from_row(row)
 
+    async def get_recording(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        locator: str,
+    ) -> schemas.Recording:
+        """Get metadata bound to a dataset locator."""
+        storage = await self.get_storage(session, dataset)
+        relative = storage.normalize_locator(locator)
+        result = await session.execute(
+            select(models.Recording)
+            .join(
+                models.DatasetRecording,
+                models.DatasetRecording.recording_id == models.Recording.id,
+            )
+            .where(
+                models.DatasetRecording.dataset_id == dataset.id,
+                models.DatasetRecording.path == relative,
+            )
+        )
+        recording = result.unique().scalar_one_or_none()
+        if recording is None:
+            raise exceptions.NotFoundError(
+                "Dataset recording binding not found"
+            )
+        return schemas.Recording.model_validate(recording)
+
+    async def get_recording_locator(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        recording: schemas.Recording,
+    ) -> str:
+        """Return the locator of a recording bound to a dataset."""
+        locator = await session.scalar(
+            select(models.DatasetRecording.path).where(
+                models.DatasetRecording.dataset_id == dataset.id,
+                models.DatasetRecording.recording_id == recording.id,
+            )
+        )
+        if locator is None:
+            raise exceptions.NotFoundError(
+                "Dataset recording binding not found"
+            )
+        return locator
+
     async def update_storage_config(
         self,
         session: AsyncSession,
@@ -376,12 +422,9 @@ class DatasetAPI(
     ) -> schemas.RegistrationReport:
         """Scan files, create global metadata, then bind successful entries."""
         storage = await self.get_storage(session, dataset)
-        normalised_locators = [
-            storage.normalize_locator(locator) for locator in locators
-        ]
         report = schemas.RegistrationReport()
         ready: list[tuple[str, schemas.RecordingCreate]] = []
-        for result in scan_recordings_metadata(storage, normalised_locators):
+        for result in scan_recordings_metadata(storage, locators):
             if result.metadata is None:
                 error = result.error or InvalidAudioFileError(
                     f"Failed to read audio file: {result.locator}"

@@ -1,236 +1,319 @@
-from io import BytesIO
+"""Tests for storage-backed audio loading through the Python API."""
+
 from pathlib import Path
 
+import numpy as np
 import pytest
 import soundfile as sf
-from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat.api.audio import HEADER_SIZE, load_clip_bytes
-from whombat.system import create_app
-from whombat.system.settings import Settings, get_settings
-
-
-@pytest.fixture
-async def client(settings: Settings):
-    app = create_app(settings)
-    app.dependency_overrides[get_settings] = lambda: settings
-
-    with TestClient(app) as client:
-        yield client
+from whombat import api, exceptions, schemas
+from whombat.core.storages.exceptions import (
+    RecordingNotFoundError,
+    StorageUnavailableError,
+)
 
 
-def test_load_clip_bytes(random_wav_factory):
-    samplerate = 8_000
-    duration = 1
-    channels = 1
-    bit_depth = 16
-    start = HEADER_SIZE
-    frames = 1024
-
-    path = random_wav_factory(
-        duration=duration,
-        samplerate=samplerate,
-        channels=channels,
-        bit_depth=bit_depth,
-    )
-
-    loaded_bytes, start_, end_, filesize = load_clip_bytes(
-        path=path,
-        start=start,
-        frames=frames,
-    )
-
-    assert len(loaded_bytes) == end_ - start_
-    assert end_ - start_ == frames * channels * bit_depth // 8
-
-    with open(path, "rb") as f:
-        f.seek(start_)
-        read_bytes = f.read(end_ - start_)
-
-    assert len(loaded_bytes) == len(read_bytes)
-    assert loaded_bytes == read_bytes
-    assert start_ == start
-    assert filesize == path.stat().st_size
-
-
-def test_load_clip_bytes_with_header(random_wav_factory):
-    samplerate = 8_000
-    duration = 1
-    channels = 1
-    bit_depth = 16
-    frames = 512
-
-    path = random_wav_factory(
-        duration=duration,
-        samplerate=samplerate,
-        channels=channels,
-        bit_depth=bit_depth,
-    )
-
-    loaded_bytes, start_, end_, filesize = load_clip_bytes(
-        path=path,
-        start=0,
-        frames=frames,
-    )
-
-    with open(path, "rb") as f:
-        read_bytes = f.read(end_)
-
-    assert len(loaded_bytes) == len(read_bytes)
-    assert start_ == 0
-    assert filesize == path.stat().st_size
-
-
-@pytest.mark.parametrize("fmt", ["wav", "flac", "mp3"])
-def test_stream_a_whole_audio_file(fmt: str, random_wav_factory):
-    """Test streaming a whole audio file.
-
-    This test is to ensure that the whole audio file is streamed and the
-    resulting audio file can be read by soundfile.
-    """
-    path = random_wav_factory(
-        duration=1,
-        samplerate=8_000,
-        channels=1,
-        fmt=fmt,
-    )
-
-    start = 0
-    filesize = None
-    buffer = BytesIO()
-    while True:
-        part, start, _, filesize = load_clip_bytes(
-            path=path,
-            start=start,
+class TestLoadRecording:
+    async def test_reads_bound_recording_interval(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        expected, _ = sf.read(dataset_dir / "test_audio.wav", always_2d=True)
+        samples, samplerate = await api.audio.load_recording(
+            session, dataset_recording, start_time=0.01, end_time=0.02
         )
-        buffer.write(part)
-        start = start + len(part)
-
-        if not part or start >= filesize:
-            break
-
-    buffer.seek(0)
-
-    with sf.SoundFile(buffer) as f:
-        assert f.samplerate == 8_000
-        assert f.channels == 1
-        assert f.frames == 8_000
-
-
-@pytest.mark.parametrize("fmt", ["wav", "flac", "mp3"])
-def test_stream_a_whole_audio_file_with_non_1_speed(
-    fmt: str, random_wav_factory
-):
-    path = random_wav_factory(
-        duration=1,
-        samplerate=8_000,
-        channels=1,
-        fmt=fmt,
-    )
-
-    start = 0
-    filesize = None
-    buffer = BytesIO()
-    while True:
-        part, start, _, filesize = load_clip_bytes(
-            path=path,
-            start=start,
-            speed=2,
+        assert samplerate == 22_100
+        first_frame = round(0.01 * samplerate)
+        last_frame = round(0.02 * samplerate)
+        np.testing.assert_array_equal(
+            samples, expected[first_frame:last_frame]
         )
-        buffer.write(part)
-        start = start + len(part)
 
-        if not part or start >= filesize:
-            break
-
-    buffer.seek(0)
-
-    with sf.SoundFile(buffer) as f:
-        assert f.samplerate == 16_000
-        assert f.channels == 1
-        assert f.frames == 8_000
-
-
-@pytest.mark.parametrize("fmt", ["wav", "flac", "mp3"])
-def test_stream_an_audio_clip(fmt: str, random_wav_factory):
-    path = random_wav_factory(
-        duration=3,
-        samplerate=8_000,
-        channels=1,
-        fmt=fmt,
-    )
-
-    start = 0
-    filesize = None
-    buffer = BytesIO()
-    while True:
-        part, start, _, filesize = load_clip_bytes(
-            path=path,
-            start=start,
-            speed=2,
-            start_time=1,
-            end_time=2,
+    async def test_reads_full_recording_by_default(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        expected, rate = sf.read(
+            dataset_dir / "test_audio.wav", always_2d=True
         )
-        buffer.write(part)
-        start = start + len(part)
-
-        if not part or start >= filesize:
-            break
-
-    buffer.seek(0)
-
-    with sf.SoundFile(buffer) as f:
-        assert f.samplerate == 16_000
-        assert f.channels == 1
-        assert f.frames == 8_000
-        streamed_data = f.read()
-
-    # MP3 files are not guaranteed to be the same when streamed
-    # because of the compression.
-    if fmt != "mp3":
-        with sf.SoundFile(path) as f:
-            f.seek(8_000)
-            original_data = f.read(8_000)
-        assert (streamed_data == original_data).all()
-
-
-CHUNK_SIZE = 1024 * 512
-
-
-def test_can_stream_a_real_audio_file(data_dir: Path):
-    path = data_dir / "bats.wav"
-
-    assert path.exists()
-
-    start = 0
-    filesize = None
-    buffer = BytesIO()
-    while True:
-        part, start, _, filesize = load_clip_bytes(
-            path=path,
-            start=start,
-            frames=CHUNK_SIZE,
+        samples, samplerate = await api.audio.load_recording(
+            session, dataset_recording
         )
-        buffer.write(part)
-        start = start + len(part)
+        assert samplerate == rate
+        np.testing.assert_array_equal(samples, expected)
 
-        if not part or start >= filesize:
-            break
+    async def test_explicit_dataset_selects_its_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+        tmp_path: Path,
+    ) -> None:
+        other_dir = tmp_path / "other"
+        other_dir.mkdir()
+        original = dataset_dir / "test_audio.wav"
+        alternate = other_dir / "alternate.wav"
+        alternate.write_bytes(original.read_bytes())
+        other = await api.datasets.create(
+            session,
+            name="other",
+            storage=schemas.DatasetStorageCreate(
+                storage_type="local",
+                config=schemas.LocalDatasetStorageConfigCreate(
+                    base_dir=other_dir
+                ),
+            ),
+        )
+        await api.datasets.add_recording(
+            session, other, dataset_recording, "alternate.wav"
+        )
+        expected, _ = sf.read(original, always_2d=True)
+        sf.write(
+            alternate, np.zeros_like(expected), dataset_recording.samplerate
+        )
 
-    streamed_data = buffer.getvalue()
-    original_data = path.read_bytes()
+        samples, _ = await api.audio.load_recording(
+            session, dataset_recording, dataset=other
+        )
+        np.testing.assert_array_equal(samples, np.zeros_like(expected))
+        assert (
+            await api.datasets.get_recording_locator(
+                session, other, dataset_recording
+            )
+            == "alternate.wav"
+        )
+        assert dataset.id != other.id
 
-    assert streamed_data == original_data
+    async def test_missing_binding_raises_not_found(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        recording: schemas.Recording,
+    ) -> None:
+        with pytest.raises(exceptions.NotFoundError, match="binding"):
+            await api.audio.load_recording(session, recording, dataset=dataset)
+
+    async def test_missing_file_raises_recording_not_found(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        (dataset_dir / "test_audio.wav").unlink()
+        with pytest.raises(RecordingNotFoundError):
+            await api.audio.load_recording(
+                session, dataset_recording, dataset=dataset
+            )
+
+    async def test_invalid_audio_raises_decode_error(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        (dataset_dir / "test_audio.wav").write_bytes(b"invalid audio")
+        with pytest.raises(sf.LibsndfileError):
+            await api.audio.load_recording(session, dataset_recording)
+
+    async def test_unavailable_storage_raises_storage_error(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        dataset_dir.rename(dataset_dir.with_name("unmounted"))
+        with pytest.raises(StorageUnavailableError):
+            await api.audio.load_recording(
+                session, dataset_recording, dataset=dataset
+            )
+
+    async def test_unbound_metadata_has_no_audio(
+        self, session: AsyncSession, recording: schemas.Recording
+    ) -> None:
+        with pytest.raises(RuntimeError, match="No available storage"):
+            await api.audio.load_recording(session, recording)
 
 
-def test_dataset_scoped_audio_route_reads_from_dataset_binding(
-    client: TestClient,
-    dataset,
-    dataset_recording,
-):
-    response = client.get(
-        f"/api/v1/audio/datasets/{dataset.uuid}/recordings/{dataset_recording.uuid}/download/"
-    )
+class TestLoadClip:
+    async def test_pads_clip_outside_recording_file(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session,
+            recording=dataset_recording,
+            start_time=-0.02,
+            end_time=0.12,
+        )
+        expected, _ = sf.read(dataset_dir / "test_audio.wav", always_2d=True)
+        samples, samplerate = await api.audio.load_clip(session, clip)
+        beyond, _ = await api.audio.load_clip(
+            session, clip, start_time=0.11, end_time=0.12
+        )
+        assert samplerate == 22_100
+        assert samples.shape == (3_094, 1)
+        np.testing.assert_array_equal(samples[:442], 0)
+        np.testing.assert_array_equal(samples[442:2_652], expected)
+        np.testing.assert_array_equal(samples[2_652:], 0)
+        assert beyond.shape == (221, 1)
+        np.testing.assert_array_equal(beyond, 0)
 
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "audio/wav"
+    async def test_reads_requested_interval_within_clip(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session,
+            recording=dataset_recording,
+            start_time=0.01,
+            end_time=0.07,
+        )
+        expected, _ = sf.read(dataset_dir / "test_audio.wav", always_2d=True)
+        samples, samplerate = await api.audio.load_clip(
+            session, clip, dataset=dataset, start_time=0.02, end_time=0.03
+        )
+        assert samplerate == 22_100
+        np.testing.assert_array_equal(samples, expected[442:663])
+        whole_clip, _ = await api.audio.load_clip(session, clip)
+        np.testing.assert_array_equal(whole_clip, expected[221:1_547])
+        with pytest.raises(ValueError, match="within the clip"):
+            await api.audio.load_clip(session, clip, start_time=0)
+
+
+class TestLoadDatasetRecording:
+    async def test_reads_explicit_binding(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        assert dataset_recording.id > 0
+        expected, _ = sf.read(dataset_dir / "test_audio.wav", always_2d=True)
+        samples, samplerate = await api.audio.load_dataset_recording(
+            session, dataset, "test_audio.wav", end_time=0.01
+        )
+        assert samplerate == 22_100
+        np.testing.assert_array_equal(samples, expected[:221])
+
+    async def test_previews_unregistered_file_and_accepts_time_expansion(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory,
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "preview.wav")
+        expanded, expanded_rate = await api.audio.load_dataset_recording(
+            session, dataset, "preview.wav", time_expansion=2, end_time=0.01
+        )
+        assert expanded_rate == 44_200
+        assert expanded.shape == (442, 1)
+
+    async def test_previews_unregistered_file_at_original_rate(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        random_wav_factory,
+    ) -> None:
+        random_wav_factory(path=dataset_dir / "preview.wav")
+        samples, samplerate = await api.audio.load_dataset_recording(
+            session, dataset, "preview.wav", end_time=0.01
+        )
+        assert samplerate == 22_100
+        assert samples.shape == (221, 1)
+
+
+class TestLoadClipBytes:
+    async def test_streams_bound_clip(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session,
+            recording=dataset_recording,
+            start_time=0.01,
+            end_time=0.03,
+        )
+        chunk, start, end, size = await api.audio.load_clip_bytes(
+            session, clip, dataset=dataset, frames=100
+        )
+        assert start == 0
+        assert end == len(chunk)
+        assert size == 44 + 442 * 2
+        assert len(chunk) == 44 + 100 * 2
+
+    async def test_missing_binding_raises_not_found(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=recording, start_time=0, end_time=0.01
+        )
+        with pytest.raises(exceptions.NotFoundError, match="binding"):
+            await api.audio.load_clip_bytes(session, clip, dataset=dataset)
+
+    async def test_missing_file_raises_recording_not_found(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=dataset_recording, start_time=0, end_time=0.01
+        )
+        (dataset_dir / "test_audio.wav").unlink()
+        with pytest.raises(RecordingNotFoundError):
+            await api.audio.load_clip_bytes(session, clip, dataset=dataset)
+
+    async def test_invalid_audio_raises_decode_error(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session,
+            recording=dataset_recording,
+            start_time=0,
+            end_time=0.01,
+        )
+        (dataset_dir / "test_audio.wav").write_bytes(b"invalid audio")
+        with pytest.raises(sf.LibsndfileError):
+            await api.audio.load_clip_bytes(session, clip)
+
+    async def test_unavailable_storage_raises_storage_error(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session,
+            recording=dataset_recording,
+            start_time=0,
+            end_time=0.01,
+        )
+        dataset_dir.rename(dataset_dir.with_name("unmounted"))
+        with pytest.raises(StorageUnavailableError):
+            await api.audio.load_clip_bytes(session, clip, dataset=dataset)
