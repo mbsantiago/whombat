@@ -13,6 +13,7 @@ __all__ = [
     "load_recording",
     "load_clip",
     "load_dataset_recording",
+    "load_recording_bytes",
     "load_clip_bytes",
 ]
 
@@ -96,6 +97,33 @@ async def load_dataset_recording(
             start_time=start_time,
             end_time=end_time,
             time_expansion=time_expansion,
+        )
+
+
+async def load_recording_bytes(
+    session: AsyncSession,
+    recording: schemas.Recording,
+    *,
+    start_time: float | None = None,
+    end_time: float | None = None,
+    dataset: schemas.Dataset | None = None,
+    start: int = 0,
+    frames: int = 8192,
+    speed: float = 1,
+    bit_depth: int = 16,
+) -> tuple[bytes, int, int, int]:
+    """Stream a clip as PCM WAV chunks through its storage binding."""
+    storage, locator = await _resolve_reader(session, recording, dataset)
+    with storage.open_recording(locator) as reader:
+        return core_audio.load_audio_bytes(
+            reader,
+            start=start,
+            frames=frames,
+            speed=speed,
+            time_expansion=recording.time_expansion,
+            bit_depth=bit_depth,
+            start_time=start_time,
+            end_time=end_time,
         )
 
 

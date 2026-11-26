@@ -1,5 +1,6 @@
 from typing import Sequence
 
+from whombat.core.storages.exceptions import StorageResolutionError
 from whombat.core.storages.filesystem import LocalFilesystemStorage
 from whombat.core.storages.types import DatasetStorage
 
@@ -26,8 +27,6 @@ def resolve_storage(
         if storage.has_locator(locator):
             return storage, locator
 
-    # TODO: Think if this needs to be a more specific exception type, or if it
-    # should be handled differently.
-    raise RuntimeError(
+    raise StorageResolutionError(
         "No available storage backend could resolve the locator."
     )

@@ -7,7 +7,7 @@ import soundfile as sf
 from sqlalchemy.exc import IntegrityError
 
 from whombat import exceptions
-from whombat.core.storages.exceptions import (
+from whombat.core.storages import (
     InvalidLocatorError,
     RecordingNotFoundError,
     StorageError,

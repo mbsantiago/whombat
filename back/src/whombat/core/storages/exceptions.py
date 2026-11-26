@@ -11,6 +11,10 @@ class StorageError(WhombatError):
     """
 
 
+class StorageResolutionError(StorageError, RuntimeError):
+    """Raised when no storage binding contains the requested recording."""
+
+
 class StorageConfigurationError(StorageError):
     """Raised for an invalid storage config or unsupported schema version.
 

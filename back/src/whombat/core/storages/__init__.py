@@ -1,5 +1,14 @@
 """Dataset storage helpers and configuration types."""
 
+from whombat.core.storages.exceptions import (
+    InvalidLocatorError,
+    RecordingNotFoundError,
+    StorageConfigurationError,
+    StorageError,
+    StoragePermissionError,
+    StorageResolutionError,
+    StorageUnavailableError,
+)
 from whombat.core.storages.filesystem import (
     LocalDatasetStorageConfig,
     LocalFilesystemStorage,
@@ -28,9 +37,16 @@ register_built_in_dataset_storage_types()
 
 __all__ = [
     "DatasetStorage",
+    "InvalidLocatorError",
     "LocalDatasetStorageConfig",
     "LocalFilesystemStorage",
+    "RecordingNotFoundError",
+    "StorageConfigurationError",
+    "StorageError",
+    "StoragePermissionError",
+    "StorageResolutionError",
     "StorageStatus",
+    "StorageUnavailableError",
     "build_storage",
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",

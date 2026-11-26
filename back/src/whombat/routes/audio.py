@@ -1,17 +1,29 @@
 """REST API routes for audio."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from io import BytesIO
-from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 import soundfile as sf
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, schemas
-from whombat.routes.dependencies import Session, WhombatSettings
+from whombat.core.audio import (
+    AudioBuffer,
+    ButterworthConfig,
+    PreprocessingConfig,
+    ResampleConfig,
+    preprocess,
+)
+from whombat.core.storages import (
+    RecordingNotFoundError,
+    StorageResolutionError,
+    StorageUnavailableError,
+)
+from whombat.routes.dependencies import Session
 
 __all__ = ["audio_router"]
 
@@ -20,27 +32,49 @@ audio_router = APIRouter()
 CHUNK_SIZE = 1024 * 256
 
 
-async def _resolve_dataset_recording_path(
-    session: AsyncSession,
-    dataset_uuid: UUID,
+@contextmanager
+def _audio_storage_errors() -> Generator[None]:
+    try:
+        yield
+    except (RecordingNotFoundError, StorageResolutionError) as error:
+        raise HTTPException(404, "Recording audio unavailable") from error
+    except StorageUnavailableError as error:
+        raise HTTPException(503, "Recording storage unavailable") from error
+
+
+def _wav_download(
+    audio: AudioBuffer,
     recording_uuid: UUID,
-) -> tuple[schemas.Recording, Path]:
-    (
-        dataset_recording,
-        storage,
-    ) = await api.recordings.resolve_recording_storage(
-        session,
-        recording_uuid,
-        dataset_uuid=dataset_uuid,
+    parameters: schemas.AudioParameters,
+) -> StreamingResponse:
+    steps: list[ResampleConfig | ButterworthConfig] = []
+    if parameters.resample:
+        steps.append(ResampleConfig(target_samplerate=parameters.samplerate))
+    if parameters.low_freq is not None or parameters.high_freq is not None:
+        steps.append(
+            ButterworthConfig(
+                low_freq=parameters.low_freq,
+                high_freq=parameters.high_freq,
+                order=parameters.filter_order,
+            )
+        )
+    processed = preprocess(audio, PreprocessingConfig(steps=tuple(steps)))
+
+    buffer = BytesIO()
+    sf.write(buffer, processed.samples, processed.samplerate, format="WAV")
+    buffer.seek(0)
+    return StreamingResponse(
+        content=buffer,
+        media_type="audio/wav",
+        headers={
+            "Content-Disposition": f"attachment; filename={recording_uuid}.wav"
+        },
     )
-    recording = schemas.Recording.model_validate(dataset_recording.recording)
-    return recording, storage.resolve_path(dataset_recording.path)
 
 
 @audio_router.get("/stream/")
 async def stream_recording_audio(
     session: Session,
-    settings: WhombatSettings,
     recording_uuid: UUID,
     start_time: float | None = None,
     end_time: float | None = None,
@@ -53,8 +87,6 @@ async def stream_recording_audio(
     ----------
     session
         Database session.
-    settings
-        Whombat settings.
     recording_uuid
         The ID of the recording.
 
@@ -63,7 +95,6 @@ async def stream_recording_audio(
     Response
         The audio file.
     """
-    audio_dir = settings.audio_dir
     recording = await api.recordings.get(
         session,
         recording_uuid,
@@ -72,25 +103,16 @@ async def stream_recording_audio(
     start, _ = range.replace("bytes=", "").split("-")
     start = int(start)
 
-    if start_time is not None:
-        start_time = start_time * recording.time_expansion
-
-    if end_time is not None:
-        end_time = end_time * recording.time_expansion
-
-    if recording.path is None:
-        raise HTTPException(
-            status_code=404, detail="Recording audio unavailable"
+    with _audio_storage_errors():
+        data, start, end, filesize = await api.audio.load_recording_bytes(
+            session,
+            recording,
+            start=start,
+            frames=CHUNK_SIZE,
+            speed=speed,
+            start_time=start_time,
+            end_time=end_time,
         )
-
-    data, start, end, filesize = api.load_clip_bytes(
-        path=audio_dir / recording.path,
-        start=start,
-        frames=CHUNK_SIZE,
-        speed=speed * recording.time_expansion,
-        start_time=start_time,
-        end_time=end_time,
-    )
 
     headers = {
         "Content-Range": f"bytes {start}-{end - 1}/{filesize}",
@@ -108,7 +130,6 @@ async def stream_recording_audio(
 @audio_router.get("/download/")
 async def download_recording_audio(
     session: Session,
-    settings: WhombatSettings,
     recording_uuid: UUID,
     audio_parameters: Annotated[
         schemas.AudioParameters,
@@ -123,8 +144,6 @@ async def download_recording_audio(
     ----------
     session
         Database session.
-    settings
-        Whombat settings.
     recording_uuid
         The UUID of the recording.
     start_time
@@ -144,28 +163,15 @@ async def download_recording_audio(
     """
     recording = await api.recordings.get(session, recording_uuid)
 
-    audio = api.load_audio(
-        recording,
-        start_time=start_time,
-        end_time=end_time,
-        audio_parameters=audio_parameters,
-        audio_dir=settings.audio_dir,
-    )
-
-    # Get the samplerate and recording ID.
-    samplerate = int(1 / audio.time.attrs["step"])
-    id = audio.attrs["recording_id"]
-
-    # Write the audio to a buffer.
-    buffer = BytesIO()
-    sf.write(buffer, audio.data, samplerate, format="WAV")
-    buffer.seek(0)
-
-    # Return the audio.
-    return StreamingResponse(
-        content=buffer,
-        media_type="audio/wav",
-        headers={"Content-Disposition": f"attachment; filename={id}.wav"},
+    with _audio_storage_errors():
+        audio, samplerate = await api.audio.load_recording(
+            session,
+            recording,
+            start_time=start_time or 0,
+            end_time=end_time,
+        )
+    return _wav_download(
+        AudioBuffer(audio, samplerate), recording.uuid, audio_parameters
     )
 
 
@@ -183,31 +189,19 @@ async def download_dataset_recording_audio(
     start_time: float | None = None,
     end_time: float | None = None,
 ) -> StreamingResponse:
-    recording, path = await _resolve_dataset_recording_path(
-        session,
-        dataset_uuid,
-        recording_uuid,
-    )
+    recording = await api.recordings.get(session, recording_uuid)
+    dataset = await api.datasets.get(session, dataset_uuid)
 
-    audio = api.load_audio(
-        recording,
-        start_time=start_time,
-        end_time=end_time,
-        audio_parameters=audio_parameters,
-        path=path,
-    )
-
-    samplerate = int(1 / audio.time.attrs["step"])
-    id = audio.attrs["recording_id"]
-
-    buffer = BytesIO()
-    sf.write(buffer, audio.data, samplerate, format="WAV")
-    buffer.seek(0)
-
-    return StreamingResponse(
-        content=buffer,
-        media_type="audio/wav",
-        headers={"Content-Disposition": f"attachment; filename={id}.wav"},
+    with _audio_storage_errors():
+        audio, samplerate = await api.audio.load_recording(
+            session,
+            recording,
+            dataset=dataset,
+            start_time=start_time or 0,
+            end_time=end_time,
+        )
+    return _wav_download(
+        AudioBuffer(audio, samplerate), recording.uuid, audio_parameters
     )
 
 
@@ -223,29 +217,23 @@ async def stream_dataset_recording_audio(
     speed: float = 1,
     range: str = Header(None),
 ) -> Response:
-    recording, path = await _resolve_dataset_recording_path(
-        session,
-        dataset_uuid,
-        recording_uuid,
-    )
+    recording = await api.recordings.get(session, recording_uuid)
+    dataset = await api.datasets.get(session, dataset_uuid)
 
     start, _ = range.replace("bytes=", "").split("-")
     start = int(start)
 
-    if start_time is not None:
-        start_time = start_time * recording.time_expansion
-
-    if end_time is not None:
-        end_time = end_time * recording.time_expansion
-
-    data, start, end, filesize = api.load_clip_bytes(
-        path=path,
-        start=start,
-        frames=CHUNK_SIZE,
-        speed=speed * recording.time_expansion,
-        start_time=start_time,
-        end_time=end_time,
-    )
+    with _audio_storage_errors():
+        data, start, end, filesize = await api.audio.load_recording_bytes(
+            session,
+            recording,
+            dataset=dataset,
+            start=start,
+            frames=CHUNK_SIZE,
+            speed=speed,
+            start_time=start_time,
+            end_time=end_time,
+        )
 
     headers = {
         "Content-Range": f"bytes {start}-{end - 1}/{filesize}",

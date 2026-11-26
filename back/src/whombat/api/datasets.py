@@ -29,11 +29,11 @@ from whombat.core.metadata import (
     scan_recordings_metadata,
 )
 from whombat.core.storages import DatasetStorage as StorageBackend
-from whombat.core.storages import build_storage
-from whombat.core.storages.exceptions import (
+from whombat.core.storages import (
     InvalidLocatorError,
     StorageConfigurationError,
     StorageError,
+    build_storage,
 )
 from whombat.exceptions import InvalidAudioFileError
 from whombat.filters.base import Filter
