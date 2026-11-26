@@ -38,6 +38,11 @@ class AudioBuffer:
     samples: np.ndarray
     samplerate: int
 
+    def __iter__(self):
+        """Iterate over the samples and samplerate."""
+        yield self.samples
+        yield self.samplerate
+
 
 class ResampleConfig(BaseModel):
     """Change the sample rate using Fourier resampling."""
