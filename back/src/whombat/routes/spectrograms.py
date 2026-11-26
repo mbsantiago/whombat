@@ -1,4 +1,4 @@
-"""REST API routes for spectrograms."""
+"""REST API routes for spectrogram images."""
 
 from typing import Annotated
 from uuid import UUID
@@ -6,20 +6,60 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 
 from whombat import api, schemas
-from whombat.core import images
-from whombat.routes.dependencies import Session, WhombatSettings
+from whombat.core import images, spectrograms
+from whombat.core.audio import AudioBuffer
+from whombat.routes.audio import audio_storage_errors, preprocess_audio
+from whombat.routes.dependencies import Session
 
 __all__ = ["spectrograms_router"]
 
 spectrograms_router = APIRouter()
 
 
-@spectrograms_router.get(
-    "/",
-)
+def _spectrogram_response(
+    audio: AudioBuffer,
+    audio_parameters: schemas.AudioParameters,
+    parameters: schemas.SpectrogramParameters,
+) -> Response:
+    audio = preprocess_audio(audio, audio_parameters)
+    grid = spectrograms.compute_spectrogram(
+        audio,
+        window_size=parameters.window_size,
+        overlap=parameters.overlap,
+        window=parameters.window,
+        channel=parameters.channel,
+    )
+    steps: list[
+        spectrograms.PCENConfig
+        | spectrograms.DecibelConfig
+        | spectrograms.NormalizationConfig
+    ] = []
+    if parameters.pcen:
+        steps.append(spectrograms.PCENConfig())
+    steps.extend(
+        [
+            spectrograms.DecibelConfig(
+                peak_relative=parameters.normalize,
+                floor_db=min(-200.0, parameters.min_dB),
+            ),
+            spectrograms.NormalizationConfig(
+                min_value=parameters.min_dB,
+                max_value=parameters.max_dB,
+            ),
+        ]
+    )
+    rendered = spectrograms.transform_spectrogram(
+        grid, spectrograms.SpectrogramTransformConfig(steps=tuple(steps))
+    )
+    image = images.array_to_image(rendered.values, cmap=parameters.cmap)
+    return Response(
+        images.image_to_buffer(image).getvalue(), media_type="image/png"
+    )
+
+
+@spectrograms_router.get("/")
 async def get_spectrogram(
     session: Session,
-    settings: WhombatSettings,
     recording_uuid: UUID,
     start_time: float,
     end_time: float,
@@ -27,61 +67,17 @@ async def get_spectrogram(
         schemas.AudioParameters, Depends(schemas.AudioParameters)
     ],
     spectrogram_parameters: Annotated[
-        schemas.SpectrogramParameters,
-        Depends(schemas.SpectrogramParameters),
+        schemas.SpectrogramParameters, Depends(schemas.SpectrogramParameters)
     ],
 ) -> Response:
-    """Get a spectrogram for a recording.
-
-    Parameters
-    ----------
-    session : Session
-        SQLAlchemy session.
-    recording_id : int
-        Recording ID.
-    start_time : float
-        Start time in seconds.
-    end_time : float
-        End time in seconds.
-    parameters : SpectrogramParameters
-        Spectrogram parameters.
-
-    Returns
-    -------
-    Response
-        Spectrogram image.
-
-    """
+    """Render a recording clip through an available dataset binding."""
     recording = await api.recordings.get(session, recording_uuid)
-
-    data = api.compute_spectrogram(
-        recording,
-        start_time,
-        end_time,
-        audio_parameters,
-        spectrogram_parameters,
-        audio_dir=settings.audio_dir,
-    )
-
-    # Normalize.
-    if spectrogram_parameters.normalize:
-        data_min = data.min()
-        data_max = data.max()
-        data = data - data_min
-        data_range = data_max - data_min
-        if data_range > 0:
-            data = data / data_range
-
-    image = images.array_to_image(
-        data,
-        cmap=spectrogram_parameters.cmap,
-    )
-
-    buffer = images.image_to_buffer(image)
-
-    return Response(
-        content=buffer.read(),
-        media_type="image/png",
+    with audio_storage_errors():
+        audio = await api.audio.load_recording(
+            session, recording, start_time=start_time, end_time=end_time
+        )
+    return _spectrogram_response(
+        AudioBuffer(*audio), audio_parameters, spectrogram_parameters
     )
 
 
@@ -98,45 +94,20 @@ async def get_dataset_recording_spectrogram(
         schemas.AudioParameters, Depends(schemas.AudioParameters)
     ],
     spectrogram_parameters: Annotated[
-        schemas.SpectrogramParameters,
-        Depends(schemas.SpectrogramParameters),
+        schemas.SpectrogramParameters, Depends(schemas.SpectrogramParameters)
     ],
 ) -> Response:
-    (
-        dataset_recording,
-        storage,
-    ) = await api.recordings.resolve_recording_storage(
-        session,
-        recording_uuid,
-        dataset_uuid=dataset_uuid,
-    )
-    recording = schemas.Recording.model_validate(dataset_recording.recording)
-
-    data = api.compute_spectrogram(
-        recording,
-        start_time,
-        end_time,
-        audio_parameters,
-        spectrogram_parameters,
-        path=storage.resolve_path(dataset_recording.path),
-    )
-
-    if spectrogram_parameters.normalize:
-        data_min = data.min()
-        data_max = data.max()
-        data = data - data_min
-        data_range = data_max - data_min
-        if data_range > 0:
-            data = data / data_range
-
-    image = images.array_to_image(
-        data,
-        cmap=spectrogram_parameters.cmap,
-    )
-
-    buffer = images.image_to_buffer(image)
-
-    return Response(
-        content=buffer.read(),
-        media_type="image/png",
+    """Render a recording clip from the selected dataset binding."""
+    dataset = await api.datasets.get(session, dataset_uuid)
+    recording = await api.recordings.get(session, recording_uuid)
+    with audio_storage_errors():
+        audio = await api.audio.load_recording(
+            session,
+            recording,
+            dataset=dataset,
+            start_time=start_time,
+            end_time=end_time,
+        )
+    return _spectrogram_response(
+        AudioBuffer(*audio), audio_parameters, spectrogram_parameters
     )

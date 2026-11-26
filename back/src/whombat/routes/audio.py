@@ -25,7 +25,7 @@ from whombat.core.storages import (
 )
 from whombat.routes.dependencies import Session
 
-__all__ = ["audio_router"]
+__all__ = ["audio_router", "audio_storage_errors", "preprocess_audio"]
 
 audio_router = APIRouter()
 
@@ -33,7 +33,8 @@ CHUNK_SIZE = 1024 * 256
 
 
 @contextmanager
-def _audio_storage_errors() -> Generator[None]:
+def audio_storage_errors() -> Generator[None]:
+    """Translate audio storage failures into HTTP responses."""
     try:
         yield
     except (RecordingNotFoundError, StorageResolutionError) as error:
@@ -42,11 +43,23 @@ def _audio_storage_errors() -> Generator[None]:
         raise HTTPException(503, "Recording storage unavailable") from error
 
 
-def _wav_download(
-    audio: AudioBuffer,
-    recording_uuid: UUID,
-    parameters: schemas.AudioParameters,
-) -> StreamingResponse:
+def preprocess_audio(
+    audio: AudioBuffer, parameters: schemas.AudioParameters
+) -> AudioBuffer:
+    """Apply HTTP audio options in resample-then-filter order.
+
+    Parameters
+    ----------
+    audio : AudioBuffer
+        Decoded samples and their current sample rate.
+    parameters : AudioParameters
+        Resampling and filtering options from the request.
+
+    Returns
+    -------
+    AudioBuffer
+        Processed samples and their current sample rate.
+    """
     steps: list[ResampleConfig | ButterworthConfig] = []
     if parameters.resample:
         steps.append(ResampleConfig(target_samplerate=parameters.samplerate))
@@ -58,7 +71,15 @@ def _wav_download(
                 order=parameters.filter_order,
             )
         )
-    processed = preprocess(audio, PreprocessingConfig(steps=tuple(steps)))
+    return preprocess(audio, PreprocessingConfig(steps=tuple(steps)))
+
+
+def _wav_download(
+    audio: AudioBuffer,
+    recording_uuid: UUID,
+    parameters: schemas.AudioParameters,
+) -> StreamingResponse:
+    processed = preprocess_audio(audio, parameters)
 
     buffer = BytesIO()
     sf.write(buffer, processed.samples, processed.samplerate, format="WAV")
@@ -103,7 +124,7 @@ async def stream_recording_audio(
     start, _ = range.replace("bytes=", "").split("-")
     start = int(start)
 
-    with _audio_storage_errors():
+    with audio_storage_errors():
         data, start, end, filesize = await api.audio.load_recording_bytes(
             session,
             recording,
@@ -163,7 +184,7 @@ async def download_recording_audio(
     """
     recording = await api.recordings.get(session, recording_uuid)
 
-    with _audio_storage_errors():
+    with audio_storage_errors():
         audio, samplerate = await api.audio.load_recording(
             session,
             recording,
@@ -192,7 +213,7 @@ async def download_dataset_recording_audio(
     recording = await api.recordings.get(session, recording_uuid)
     dataset = await api.datasets.get(session, dataset_uuid)
 
-    with _audio_storage_errors():
+    with audio_storage_errors():
         audio, samplerate = await api.audio.load_recording(
             session,
             recording,
@@ -223,7 +244,7 @@ async def stream_dataset_recording_audio(
     start, _ = range.replace("bytes=", "").split("-")
     start = int(start)
 
-    with _audio_storage_errors():
+    with audio_storage_errors():
         data, start, end, filesize = await api.audio.load_recording_bytes(
             session,
             recording,

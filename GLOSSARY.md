@@ -16,3 +16,9 @@ One configured transformation that takes an Audio Buffer and produces an Audio B
 
 **Preprocessing Pipeline**:
 An ordered sequence of Preprocessing Steps applied to decoded audio for a download or spectrogram.
+
+**Spectrogram**:
+A time–frequency grid of values representing the audio in a recording or clip, with coordinates for both axes.
+
+**Spectrogram Image**:
+A visual rendering of a Spectrogram that maps its values to colors.

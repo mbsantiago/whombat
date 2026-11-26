@@ -19,7 +19,6 @@ from whombat.api.sound_event_annotations import sound_event_annotations
 from whombat.api.sound_event_evaluations import sound_event_evaluations
 from whombat.api.sound_event_predictions import sound_event_predictions
 from whombat.api.sound_events import sound_events
-from whombat.api.spectrograms import compute_spectrogram
 from whombat.api.tags import find_tag, find_tag_value, tags
 from whombat.api.user_runs import user_runs
 from whombat.api.users import users
@@ -32,7 +31,6 @@ __all__ = [
     "clip_evaluations",
     "clip_predictions",
     "clips",
-    "compute_spectrogram",
     "create_session",
     "datasets",
     "evaluation_sets",
