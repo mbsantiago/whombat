@@ -11,6 +11,12 @@ Decoded audio samples paired with the sample rate that gives their frame sequenc
 A fragment of a recording with a definite start and end time.
 _Avoid_: Segment, interval
 
+**Dataset Import**:
+Creation of a new Whombat dataset from an external dataset document, with bindings for verified recordings.
+
+**Dataset Extension**:
+Addition of material from an external dataset document to an explicitly selected existing dataset.
+
 **Preprocessing Step**:
 One configured transformation that takes an Audio Buffer and produces an Audio Buffer.
 

@@ -4,7 +4,7 @@ import datetime
 import uuid
 from collections.abc import Mapping
 from math import isfinite
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import BinaryIO, Sequence
 
 import pandas as pd
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import exceptions, models, schemas
 from whombat.api import common
 from whombat.api.common import BaseAPI
-from whombat.api.io import aoef
+from whombat.api.io.aoef import datasets as aoef_datasets
 from whombat.api.recordings import recordings
 from whombat.core.db.create import (
     create_objects_without_duplicates,
@@ -31,6 +31,7 @@ from whombat.core.metadata import (
 from whombat.core.storages import DatasetStorage as StorageBackend
 from whombat.core.storages import (
     InvalidLocatorError,
+    LocalDatasetStorageConfig,
     StorageConfigurationError,
     StorageError,
     build_storage,
@@ -38,7 +39,7 @@ from whombat.core.storages import (
 from whombat.exceptions import InvalidAudioFileError
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
-from whombat.system import get_settings
+from whombat.schemas.dataset_import import DatasetImportReport
 
 __all__ = [
     "DatasetAPI",
@@ -635,7 +636,6 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         obj: schemas.Dataset,
-        audio_dir: Path | None = None,
     ) -> data.Dataset:
         """Create a soundevent dataset from a dataset.
 
@@ -645,23 +645,44 @@ class DatasetAPI(
             The database session to use.
         obj
             The dataset.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
 
         Returns
         -------
         dataset : soundevent.Dataset
             The soundevent dataset.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
+        storage = obj.storage
+        if storage is None or storage.storage_type != "local":
+            raise StorageConfigurationError(
+                "AOEF export requires local storage"
+            )
         recs, _ = await self.get_recordings(session, obj, limit=-1)
-
-        soundevent_recordings = [
-            recordings.to_soundevent(r, audio_dir=audio_dir) for r in recs
-        ]
+        bindings = await session.execute(
+            select(
+                models.DatasetRecording.recording_id,
+                models.DatasetRecording.path,
+            ).where(models.DatasetRecording.dataset_id == obj.id)
+        )
+        paths = dict(bindings.tuples().all())
+        soundevent_recordings = []
+        for recording in recs:
+            locator = paths[recording.id]
+            path = Path(locator)
+            if (
+                path.is_absolute()
+                or not path.parts
+                or ".." in path.parts
+                or path.as_posix() != locator
+                or "\\" in locator
+                or PureWindowsPath(locator).drive
+            ):
+                raise exceptions.DataFormatError(
+                    "Recording locator is not a portable AOEF path",
+                    format="aoef-dataset",
+                )
+            soundevent_recordings.append(
+                recordings.to_soundevent(recording, path=path)
+            )
 
         return data.Dataset(
             uuid=obj.uuid,
@@ -840,43 +861,44 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         dataset: Path | BinaryIO | str,
-        dataset_audio_dir: Path,
-        audio_dir: Path | None = None,
-    ) -> schemas.Dataset:
-        db_dataset = await aoef.import_dataset(
-            session,
-            dataset,
-            dataset_dir=dataset_audio_dir,
-            audio_dir=audio_dir or Path.cwd(),
+        *,
+        storage_config: LocalDatasetStorageConfig,
+    ) -> DatasetImportReport:
+        """Create a dataset from AOEF and report every recording outcome.
+
+        Parameters
+        ----------
+        session : AsyncSession
+            Session whose caller owns the transaction.
+        dataset : Path or BinaryIO or str
+            AOEF document source.
+        storage_config : LocalDatasetStorageConfig
+            Local storage containing the referenced audio files.
+
+        Returns
+        -------
+        DatasetImportReport
+            New dataset and per-entry outcomes. An import with entries that
+            all fail returns a report without a dataset.
+
+        Raises
+        ------
+        DuplicateObjectError
+            A dataset with the source UUID or name already exists.
+        StorageConfigurationError
+            The supplied configuration is not for local storage.
+        """
+        return await aoef_datasets.import_dataset(
+            self, session, dataset, storage_config
         )
-        await session.commit()
-        await session.refresh(db_dataset)
-        return self._schema.model_validate(db_dataset)
 
     async def export_dataset(
         self,
         session: AsyncSession,
         dataset: schemas.Dataset,
-        audio_dir: Path | None = None,
     ) -> AOEFObject:
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        legacy_audio_dir = await session.scalar(
-            select(models.Dataset.audio_dir).where(
-                models.Dataset.id == dataset.id
-            )
-        )
-        if legacy_audio_dir is None:
-            raise exceptions.NotFoundError("Dataset not found")
-        dataset_audio_dir = audio_dir / legacy_audio_dir
-
-        soundevent_dataset = await self.to_soundevent(
-            session,
-            dataset,
-            audio_dir=audio_dir,
-        )
-        return to_aeof(soundevent_dataset, audio_dir=dataset_audio_dir)
+        """Export recording metadata and local dataset-relative locators."""
+        return to_aeof(await self.to_soundevent(session, dataset))
 
 
 datasets = DatasetAPI()

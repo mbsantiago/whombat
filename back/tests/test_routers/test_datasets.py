@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -8,6 +9,15 @@ from soundevent import data
 from soundevent.io import aoef
 
 from whombat import schemas
+from whombat.core.metadata import recording_uuid_from_hash
+
+
+def _canonical_uuid(path: Path) -> str:
+    return str(
+        recording_uuid_from_hash(
+            f"sha256:{sha256(path.read_bytes()).hexdigest()}"
+        )
+    )
 
 
 class TestDatasetInfo:
@@ -133,7 +143,7 @@ class TestExportDataset:
         response = client.get(
             "/api/v1/recordings/detail/",
             params={
-                "recording_uuid": str(recording.uuid),
+                "recording_uuid": _canonical_uuid(recording_path),
             },
             cookies=cookies,
         )
@@ -184,7 +194,7 @@ class TestExportDataset:
         response = client.get(
             "/api/v1/recordings/detail/",
             params={
-                "recording_uuid": str(recording.uuid),
+                "recording_uuid": _canonical_uuid(recording_path),
             },
             cookies=cookies,
         )
@@ -235,7 +245,7 @@ class TestExportDataset:
         response = client.get(
             "/api/v1/recordings/detail/",
             params={
-                "recording_uuid": str(recording.uuid),
+                "recording_uuid": _canonical_uuid(recording_path),
             },
             cookies=cookies,
         )

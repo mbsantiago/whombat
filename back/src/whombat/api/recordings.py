@@ -744,6 +744,8 @@ class RecordingAPI(
         self,
         recording: schemas.Recording,
         audio_dir: Path | None = None,
+        *,
+        path: Path | None = None,
     ) -> data.Recording:
         """Create a soundevent.Recording from a recording.
 
@@ -754,14 +756,20 @@ class RecordingAPI(
         audio_dir
             The root directory for audio files. If not given, it will
             default to the value of `settings.audio_dir`.
+        path
+            Explicit path or portable export reference.
 
         Returns
         -------
         recording : soundevent.Recording
             The created soundevent.Recording.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
+        if path is None:
+            if recording.path is None:
+                raise exceptions.NotFoundError("Recording has no file path")
+            if audio_dir is None:
+                audio_dir = get_settings().audio_dir
+            path = audio_dir / recording.path
 
         rec_tags = [tags.to_soundevent(tag) for tag in recording.tags]
 
@@ -773,12 +781,10 @@ class RecordingAPI(
 
         rec_owners = [users.to_soundevent(owner) for owner in recording.owners]
 
-        if recording.path is None:
-            raise exceptions.NotFoundError("Recording has no file path")
-
         return data.Recording(
             uuid=recording.uuid,
-            path=audio_dir / recording.path,
+            path=path,
+            hash=recording.hash,
             time_expansion=recording.time_expansion,
             channels=recording.channels,
             samplerate=recording.samplerate,

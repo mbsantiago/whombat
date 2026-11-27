@@ -385,13 +385,13 @@ class TestExportDataset:
         audio_dir = example_data_dir / "audio"
         assert audio_dir.is_dir()
 
-        whombat_dataset = await api.datasets.import_dataset(
+        report = await api.datasets.import_dataset(
             session,
             example_dataset,
-            dataset_audio_dir=audio_dir,
-            audio_dir=example_data_dir,
+            storage_config=LocalDatasetStorageConfig(base_dir=audio_dir),
         )
-        exported = await api.datasets.export_dataset(session, whombat_dataset)
+        assert report.dataset is not None
+        exported = await api.datasets.export_dataset(session, report.dataset)
 
         for recording in exported.data.recordings or []:
             # Check that paths are not absolute (full paths)

@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import md5, sha256
 from re import fullmatch
 from typing import BinaryIO
 from uuid import UUID, uuid5
@@ -23,6 +23,7 @@ __all__ = [
     "recording_uuid_from_hash",
     "scan_recording_metadata",
     "scan_recordings_metadata",
+    "verify_hash",
 ]
 
 _PROJECT_NAMESPACE = UUID("e4fb3188-3350-5ec0-89e6-8816f025fc5a")
@@ -72,6 +73,54 @@ def hash_stream(reader: BinaryIO, *, chunk_size: int = _CHUNK_SIZE) -> str:
     finally:
         reader.seek(position)
     return f"sha256:{digest.hexdigest()}"
+
+
+def verify_hash(reader: BinaryIO, expected_hash: str) -> str:
+    """Verify encoded audio bytes and return their canonical SHA-256.
+
+    Parameters
+    ----------
+    reader : BinaryIO
+        Seekable stream. Its position is restored after verification.
+    expected_hash : str
+        SHA-256 or legacy MD5 digest, with an optional algorithm prefix.
+
+    Returns
+    -------
+    str
+        Verified SHA-256 in canonical prefixed form.
+
+    Raises
+    ------
+    ValueError
+        The expected digest is malformed or does not match the stream.
+    """
+    expected = expected_hash.lower()
+    if fullmatch(r"(?:sha256:)?[0-9a-f]{64}", expected):
+        canonical = hash_stream(reader)
+        if canonical.removeprefix("sha256:") != expected.removeprefix(
+            "sha256:"
+        ):
+            raise ValueError("Recording hash does not match the expected hash")
+
+        return canonical
+
+    if fullmatch(r"(?:md5:)?[0-9a-f]{32}", expected):
+        legacy = md5(usedforsecurity=False)
+        current = sha256()
+        position = reader.tell()
+        try:
+            reader.seek(0)
+            while chunk := reader.read(_CHUNK_SIZE):
+                legacy.update(chunk)
+                current.update(chunk)
+        finally:
+            reader.seek(position)
+        if legacy.hexdigest() != expected.removeprefix("md5:"):
+            raise ValueError("Recording hash does not match the expected hash")
+        return f"sha256:{current.hexdigest()}"
+
+    raise ValueError("Expected a SHA-256 or legacy MD5 hash")
 
 
 def recording_uuid_from_hash(canonical_hash: str) -> UUID:

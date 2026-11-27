@@ -3,7 +3,8 @@ from pathlib import Path
 from soundevent import data, io
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat.api.io.aoef.datasets import import_dataset
+from whombat import api
+from whombat.core.storages import LocalDatasetStorageConfig
 
 
 async def test_can_import_a_dataset_with_user_without_email(
@@ -34,14 +35,18 @@ async def test_can_import_a_dataset_with_user_without_email(
     aoef_file = "test_dataset.aoef"
     io.save(dataset, audio_dir / aoef_file, audio_dir=audio_dir)
 
-    imported = await import_dataset(
+    report = await api.datasets.import_dataset(
         session,
         audio_dir / aoef_file,
-        dataset_dir=audio_dir,
-        audio_dir=audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=audio_dir),
     )
 
-    assert imported.name == dataset.name
+    assert report.dataset is not None
+    assert report.dataset.name == dataset.name
+    (imported,) = report.entries
+    assert imported.recording is not None
+    (owner,) = imported.recording.owners
+    assert owner.name == "Test user"
 
 
 async def test_can_import_example_dataset(
@@ -49,13 +54,15 @@ async def test_can_import_example_dataset(
     example_dataset_path: Path,
     example_audio_dir: Path,
 ):
-    imported = await import_dataset(
+    report = await api.datasets.import_dataset(
         session,
         example_dataset_path,
-        dataset_dir=example_audio_dir,
-        audio_dir=example_audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=example_audio_dir),
     )
-    assert imported.name == "Example Dataset"
+    assert report.dataset is not None
+    assert report.dataset.name == "Example Dataset"
+    assert report.entries
+    assert all(entry.error is None for entry in report.entries)
 
 
 async def test_can_import_dataset_with_missing_hashes(
@@ -89,11 +96,14 @@ async def test_can_import_dataset_with_missing_hashes(
     aoef_file = "test_dataset.aoef"
     io.save(dataset, audio_dir / aoef_file, audio_dir=audio_dir)
 
-    imported = await import_dataset(
+    report = await api.datasets.import_dataset(
         session,
         audio_dir / aoef_file,
-        dataset_dir=audio_dir,
-        audio_dir=audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=audio_dir),
     )
 
-    assert imported.name == dataset.name
+    assert report.dataset is not None
+    assert report.dataset.name == dataset.name
+    (imported,) = report.entries
+    assert imported.recording is not None
+    assert imported.recording.hash.startswith("sha256:")

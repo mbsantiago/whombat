@@ -7,7 +7,7 @@ from io import StringIO
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, UploadFile
+from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import DirectoryPath
 from soundevent.io.aoef import DatasetObject
@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.storages import LocalDatasetStorageConfig
 from whombat.filters.datasets import DatasetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
 from whombat.routes.types import Limit, Offset
@@ -184,15 +185,10 @@ async def delete_dataset(
 async def download_dataset_json(
     session: Session,
     dataset_uuid: UUID,
-    settings: WhombatSettings,
 ):
     """Export a dataset."""
     whombat_dataset = await api.datasets.get(session, dataset_uuid)
-    obj = await api.datasets.export_dataset(
-        session,
-        whombat_dataset,
-        audio_dir=settings.audio_dir,
-    )
+    obj = await api.datasets.export_dataset(session, whombat_dataset)
     filename = f"{whombat_dataset.name}_{obj.created_on.isoformat()}.json"
     return Response(
         obj.model_dump_json(),
@@ -202,9 +198,7 @@ async def download_dataset_json(
     )
 
 
-@dataset_router.get(
-    "/detail/download/csv/",
-)
+@dataset_router.get("/detail/download/csv/")
 async def download_dataset_csv(
     session: Session,
     dataset_uuid: UUID,
@@ -229,18 +223,32 @@ async def download_dataset_csv(
     response_model=schemas.Dataset,
 )
 async def import_dataset(
-    settings: WhombatSettings,
     session: Session,
+    settings: WhombatSettings,
     dataset: UploadFile,
     audio_dir: Annotated[DirectoryPath, Body()],
 ):
-    """Import a dataset."""
-    if not audio_dir.exists():
-        raise FileNotFoundError(f"Audio directory {audio_dir} does not exist.")
-
-    return await api.datasets.import_dataset(
+    """Import a dataset from the selected local audio directory."""
+    root = audio_dir.resolve()
+    if not root.is_relative_to(settings.audio_dir.resolve()):
+        raise HTTPException(
+            422, "Dataset directory must be inside the configured audio root"
+        )
+    report = await api.datasets.import_dataset(
         session,
         dataset.file,
-        dataset_audio_dir=audio_dir,
-        audio_dir=settings.audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=root),
     )
+    failures = sum(entry.error is not None for entry in report.entries)
+    if failures:
+        logger.warning(
+            "Dataset AOEF import: %d of %d recordings failed",
+            failures,
+            len(report.entries),
+        )
+    if report.dataset is None:
+        raise exceptions.DataFormatError(
+            "No recordings could be imported", format="aoef-dataset"
+        )
+    await session.commit()
+    return report.dataset

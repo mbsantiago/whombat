@@ -1,4 +1,6 @@
+import json
 from collections.abc import Awaitable, Callable
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -8,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, filters, schemas
 from whombat.api.io.aoef.annotation_projects import import_annotation_project
-from whombat.api.io.aoef.datasets import import_dataset
+from whombat.core.storages import LocalDatasetStorageConfig
 
 
 @pytest.fixture
@@ -41,14 +43,14 @@ async def sample_dataset_recording(
     aoef_file = "test_dataset.aoef"
     io.save(dataset, audio_dir / aoef_file, audio_dir=audio_dir)
 
-    await import_dataset(
+    report = await api.datasets.import_dataset(
         session,
         audio_dir / aoef_file,
-        dataset_dir=audio_dir,
-        audio_dir=audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=audio_dir),
     )
-
-    return recording
+    (entry,) = report.entries
+    assert entry.recording is not None
+    return recording.model_copy(update={"uuid": entry.recording.uuid})
 
 
 async def test_can_import_clip_annotation_with_tags(
@@ -227,16 +229,28 @@ async def test_can_import_example_annotation_project(
     example_annotation_project_path: Path,
     user: schemas.SimpleUser,
 ):
-    await import_dataset(
+    report = await api.datasets.import_dataset(
         session,
         example_dataset_path,
-        dataset_dir=example_audio_dir,
-        audio_dir=example_audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=example_audio_dir),
     )
+    # The project importer resolves references by UUID. Adapt the legacy fixture
+    # to the canonical recording identities produced by dataset import.
+    canonical = {
+        str(entry.source_uuid): str(entry.recording.uuid)
+        for entry in report.entries
+        if entry.recording is not None
+    }
+    document = json.loads(example_annotation_project_path.read_text())
+    for collection in ("clips", "sound_events"):
+        for item in document["data"].get(collection) or []:
+            item["recording"] = canonical.get(
+                item["recording"], item["recording"]
+            )
 
     db_project = await import_annotation_project(
         session,
-        example_annotation_project_path,
+        BytesIO(json.dumps(document).encode()),
         audio_dir=example_audio_dir,
         base_audio_dir=example_audio_dir,
         imported_by=user,

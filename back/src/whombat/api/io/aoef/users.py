@@ -60,7 +60,7 @@ async def import_users(
         email = user.email
         if not email:
             # If the user has no email, generate a random one.
-            email = f"{username}@whombat.com"
+            email = f"{user.uuid.hex}@whombat.com"
 
         db_user = models.User(
             id=user.uuid,
