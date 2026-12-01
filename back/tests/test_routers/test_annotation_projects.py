@@ -16,15 +16,27 @@ class TestExportAnnotationProject:
         self,
         client: TestClient,
         annotation_project: schemas.AnnotationProject,
-        audio_dir: Path,
-        clip: schemas.Clip,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
         cookies: dict[str, str],
     ):
-        # Create annotation task
+        response = client.post(
+            "/api/v1/clips/",
+            json=[
+                [
+                    str(dataset_recording.uuid),
+                    {"start_time": 0, "end_time": 0.1},
+                ]
+            ],
+            cookies=cookies,
+        )
+        assert response.status_code == 200
+        clip_uuid = response.json()[0]["uuid"]
         response = client.post(
             "/api/v1/annotation_tasks/",
             params={"annotation_project_uuid": str(annotation_project.uuid)},
-            json=[str(clip.uuid)],
+            json=[clip_uuid],
             cookies=cookies,
         )
         assert response.status_code == 200
@@ -34,6 +46,7 @@ class TestExportAnnotationProject:
             "/api/v1/annotation_projects/detail/download/",
             params={
                 "annotation_project_uuid": str(annotation_project.uuid),
+                "dataset_uuid": str(dataset.uuid),
             },
             cookies=cookies,
         )
@@ -47,7 +60,8 @@ class TestExportAnnotationProject:
 
         recording = content.data.recordings[0]
         assert not recording.path.is_absolute()
-        assert (audio_dir / recording.path).exists()
+        assert (dataset_dir / recording.path).is_file()
+        assert recording.hash == dataset_recording.hash
 
     def test_can_export_annotation_project(
         self,
@@ -100,7 +114,9 @@ class TestAnnotationProjectImport:
         cookies: dict[str, str],
         recording: schemas.Recording,
     ) -> None:
-        rec = data.Recording.model_validate(recording.model_dump())
+        rec = data.Recording.model_validate(
+            {**recording.model_dump(), "path": "recording.wav"}
+        )
         clip = data.Clip(
             recording=rec,
             start_time=0,
@@ -210,7 +226,9 @@ class TestAnnotationProjectImport:
         cookies: dict[str, str],
         recording: schemas.Recording,
     ) -> None:
-        rec = data.Recording.model_validate(recording.model_dump())
+        rec = data.Recording.model_validate(
+            {**recording.model_dump(), "path": "recording.wav"}
+        )
         clip = data.Clip(
             recording=rec,
             start_time=0,

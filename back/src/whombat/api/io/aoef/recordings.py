@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path, PureWindowsPath
+from re import fullmatch
 from uuid import UUID
 
 from soundevent.audio import compute_md5_checksum
@@ -9,15 +10,46 @@ from soundevent.io.aoef import (
     PredictionSetObject,
 )
 from soundevent.io.aoef.recording import RecordingObject
-from sqlalchemy import select, tuple_
+from sqlalchemy import or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import models
+from whombat import exceptions, models, schemas
 from whombat.api.common import create_objects_without_duplicates
 from whombat.api.io.aoef.common import get_mapping
 from whombat.api.io.aoef.notes import import_notes
+from whombat.core.metadata import verify_hash
+from whombat.core.storages import StorageError, build_storage
 
 logger = logging.getLogger(__name__)
+
+
+def _is_md5_hash(value: str) -> bool:
+    """Check if a string is a valid MD5 hash."""
+    return bool(fullmatch(r"(?:md5:)?[0-9a-f]{32}", value))
+
+
+def _is_sha256_hash(value: str) -> bool:
+    """Check if a string is a valid SHA256 hash."""
+    return bool(fullmatch(r"(?:sha256:)?[0-9a-f]{64}", value))
+
+
+def _normalize_hash(value: str) -> str | None:
+    """Normalize a hash string to the format 'sha256:<hash>'."""
+    value = value.lower()
+
+    if _is_sha256_hash(value):
+        return f"sha256:{value.removeprefix('sha256:')}"
+
+    return None
+
+
+def _normalize_path(path: Path) -> str:
+    str_path = path.as_posix()
+
+    if not path.is_absolute() and "\\" in str_path:
+        return PureWindowsPath(path).as_posix()
+
+    return str_path
 
 
 async def get_recordings(
@@ -53,6 +85,138 @@ async def get_recordings(
         return {}
 
     return await get_mapping(session, recording_uuids, models.Recording)
+
+
+async def resolve_recording_references(
+    session: AsyncSession,
+    uuids: set[UUID],
+    sources: list[RecordingObject],
+    *,
+    dataset: schemas.Dataset | None = None,
+    imported_uuids: dict[UUID, UUID] | None = None,
+) -> dict[UUID, int]:
+    """Resolve AOEF references to existing recording identities."""
+    if not uuids:
+        return {}
+
+    # Normalize content hashes supplied for referenced recordings.
+    source_by_uuid = {
+        source.uuid: source for source in sources if source.uuid in uuids
+    }
+    canonical = {
+        key: normalized
+        for key, source in source_by_uuid.items()
+        if source.hash is not None
+        and (normalized := _normalize_hash(source.hash)) is not None
+    }
+
+    # Fetch existing identities in one query
+    imported_uuids = imported_uuids or {}
+    stmt = select(
+        models.Recording.uuid, models.Recording.id, models.Recording.hash
+    ).where(
+        or_(
+            models.Recording.uuid.in_(uuids | set(imported_uuids.values())),
+            models.Recording.hash.in_(set(canonical.values())),
+        )
+    )
+    if dataset is not None:
+        stmt = stmt.join(
+            models.DatasetRecording,
+            models.DatasetRecording.recording_id == models.Recording.id,
+        ).where(models.DatasetRecording.dataset_id == dataset.id)
+
+    rows = (await session.execute(stmt)).tuples().all()
+    by_uuid = {uuid: id_ for uuid, id_, _ in rows}
+    by_hash = {hash_: id_ for _, id_, hash_ in rows}
+
+    # Prefer canonical hashes, then known UUIDs. Legacy references can use a
+    # verified import mapping or a file whose MD5 and canonical hash both
+    # match.
+    resolved = {}
+    for key in sorted(uuids):
+        source = source_by_uuid.get(key)
+        if key in canonical:
+            resolved_id = by_hash.get(canonical[key])
+        elif key in by_uuid:
+            resolved_id = by_uuid[key]
+        elif (source is None or source.hash is None) and key in imported_uuids:
+            resolved_id = by_uuid.get(imported_uuids[key])
+        else:
+            resolved_id = (
+                await _resolve_legacy_reference(session, source, dataset)
+                if source is not None
+                else None
+            )
+
+        if resolved_id is not None:
+            resolved[key] = resolved_id
+            continue
+
+        raise exceptions.NotFoundError(
+            f"Could not resolve AOEF recording {key}"
+        )
+
+    return resolved
+
+
+async def _resolve_legacy_reference(
+    session: AsyncSession,
+    source: RecordingObject,
+    dataset: schemas.Dataset | None,
+) -> int | None:
+    if source.hash is None or not _is_md5_hash(source.hash.lower()):
+        return None
+
+    stmt = (
+        select(
+            models.DatasetRecording.recording_id,
+            models.DatasetRecording.path,
+            models.Recording.hash,
+            models.DatasetStorage.config,
+        )
+        .join(
+            models.Recording,
+            models.Recording.id == models.DatasetRecording.recording_id,
+        )
+        .join(
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id
+            == models.DatasetRecording.dataset_id,
+        )
+        .where(models.DatasetStorage.storage_type == "local")
+    )
+
+    if dataset is not None:
+        stmt = stmt.where(models.DatasetRecording.dataset_id == dataset.id)
+
+    path = _normalize_path(source.path)
+    if not Path(path).is_absolute():
+        stmt = stmt.where(models.DatasetRecording.path == path)
+
+    candidates = await session.execute(stmt)
+    matches = set()
+
+    for id_, locator, hash_, config in candidates.tuples():
+        try:
+            storage = build_storage(config)
+
+            if storage.normalize_locator(path) != locator:
+                continue
+
+            with storage.open_recording(locator) as reader:
+                if verify_hash(reader, source.hash) == hash_:
+                    matches.add(id_)
+
+        except (StorageError, ValueError, OSError):
+            continue
+
+    if len(matches) > 1:
+        raise exceptions.DataIntegrityError(
+            f"Ambiguous AOEF recording {source.uuid}"
+        )
+
+    return next(iter(matches), None)
 
 
 async def import_recordings(

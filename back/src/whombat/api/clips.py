@@ -377,7 +377,11 @@ class ClipAPI(
         )
 
     def to_soundevent(
-        self, obj: schemas.Clip, audio_dir: Path | None = None
+        self,
+        obj: schemas.Clip,
+        audio_dir: Path | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.Clip:
         """Create a soundevent Clip object from a clip.
 
@@ -396,6 +400,7 @@ class ClipAPI(
             recording=recordings.to_soundevent(
                 obj.recording,
                 audio_dir=audio_dir,
+                path=recording_path,
             ),
             start_time=obj.start_time,
             end_time=obj.end_time,

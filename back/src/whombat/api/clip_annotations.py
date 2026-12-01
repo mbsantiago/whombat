@@ -388,6 +388,8 @@ class ClipAnnotationAPI(
         session: AsyncSession,
         clip_annotation: schemas.ClipAnnotation,
         audio_dir: Path | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.ClipAnnotation:
         """Convert a clip annotation to a soundevent object.
 
@@ -401,13 +403,18 @@ class ClipAnnotationAPI(
         data.ClipAnnotation
             The converted object in the soundevent format.
         """
-        se_clip = clips.to_soundevent(clip_annotation.clip)
+        se_clip = clips.to_soundevent(
+            clip_annotation.clip,
+            audio_dir=audio_dir,
+            recording_path=recording_path,
+        )
         se_sound_events = [
             await sound_event_annotations.to_soundevent(
                 session,
                 annotation,
                 audio_dir=audio_dir,
                 recording=clip_annotation.clip.recording,
+                recording_path=recording_path,
             )
             for annotation in clip_annotation.sound_events
         ]

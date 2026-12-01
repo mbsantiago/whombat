@@ -314,7 +314,8 @@ class AnnotationTaskAPI(
         session: AsyncSession,
         task: schemas.AnnotationTask,
         clip: schemas.Clip | None = None,
-        audio_dir: Path | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.AnnotationTask:
         """Convert a task to a `soundevent` task.
 
@@ -332,7 +333,7 @@ class AnnotationTaskAPI(
             clip = await self.get_clip(session, task)
         return data.AnnotationTask(
             uuid=task.uuid,
-            clip=clips.to_soundevent(clip, audio_dir=audio_dir),
+            clip=clips.to_soundevent(clip, recording_path=recording_path),
             status_badges=[
                 data.StatusBadge(
                     owner=users.to_soundevent(sb.user) if sb.user else None,

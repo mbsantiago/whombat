@@ -1,7 +1,7 @@
 """Python API for annotation projects."""
 
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Sequence
 from uuid import UUID
 
@@ -313,7 +313,8 @@ class AnnotationProjectAPI(
         self,
         session: AsyncSession,
         obj: schemas.AnnotationProject,
-        audio_dir: Path | None = None,
+        *,
+        dataset: schemas.Dataset | None = None,
     ) -> data.AnnotationProject:
         """Convert a Whombat annotation project to a soundevent annotation project.
 
@@ -323,6 +324,9 @@ class AnnotationProjectAPI(
             SQLAlchemy AsyncSession.
         obj
             Whombat annotation project.
+        dataset
+            Dataset supplying the recording locators. Defaults to the local
+            binding with the lowest dataset ID for each recording.
 
         Returns
         -------
@@ -348,21 +352,27 @@ class AnnotationProjectAPI(
         results = await session.execute(stmt)
         mapping = {r[1]: r[0] for r in results.unique().all()}
 
+        annotations, _ = await self.get_annotations(session, obj, limit=-1)
+        paths = await _export_recording_paths(
+            session,
+            {clip.recording_id for clip in mapping.values()}
+            | {item.clip.recording.id for item in annotations},
+            dataset,
+        )
         se_tasks = [
             await annotation_tasks.to_soundevent(
                 session,
                 task,
-                audio_dir=audio_dir,
-                clip=mapping[task.id],
+                clip=schemas.Clip.model_validate(mapping[task.id]),
+                recording_path=paths[mapping[task.id].recording_id],
             )
             for task in tasks
             if task.id in mapping
         ]
 
-        annotations, _ = await self.get_annotations(session, obj, limit=-1)
         se_clip_annotations = [
             await clip_annotations.to_soundevent(
-                session, ca, audio_dir=audio_dir
+                session, ca, recording_path=paths[ca.clip.recording.id]
             )
             for ca in annotations
         ]
@@ -377,6 +387,66 @@ class AnnotationProjectAPI(
             annotation_tags=[tags.to_soundevent(tag) for tag in obj.tags],
             tasks=se_tasks,
         )
+
+
+async def _export_recording_paths(
+    session: AsyncSession,
+    recording_ids: set[int],
+    dataset: schemas.Dataset | None,
+) -> dict[int, Path]:
+    if not recording_ids:
+        return {}
+    stmt = (
+        select(
+            models.DatasetRecording.recording_id, models.DatasetRecording.path
+        )
+        .join(
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id
+            == models.DatasetRecording.dataset_id,
+        )
+        .where(
+            models.DatasetRecording.recording_id.in_(recording_ids),
+            models.DatasetStorage.storage_type == "local",
+        )
+        .order_by(
+            models.DatasetRecording.dataset_id,
+            models.DatasetRecording.recording_id,
+        )
+    )
+    if dataset is not None:
+        stmt = stmt.where(models.DatasetRecording.dataset_id == dataset.id)
+    locators: dict[int, str] = {}
+    for recording_id, locator in (await session.execute(stmt)).tuples():
+        locators.setdefault(recording_id, locator)
+    if missing := recording_ids - locators.keys():
+        raise exceptions.NotFoundError(
+            f"Project recordings require local dataset bindings: {sorted(missing)}"
+        )
+    paths: dict[int, Path] = {}
+    recording_by_path: dict[Path, int] = {}
+    for recording_id, locator in locators.items():
+        path = Path(locator)
+        if (
+            not path.parts
+            or path.is_absolute()
+            or ".." in path.parts
+            or path.as_posix() != locator
+            or "\\" in locator
+            or PureWindowsPath(locator).drive
+        ):
+            raise exceptions.DataFormatError(
+                "Recording locator is not a portable AOEF path",
+                format="aoef-annotation-project",
+            )
+        if path in recording_by_path:
+            raise exceptions.DataIntegrityError(
+                f"Project recordings {recording_by_path[path]} and "
+                f"{recording_id} share export locator {locator!r}"
+            )
+        recording_by_path[path] = recording_id
+        paths[recording_id] = path
+    return paths
 
 
 annotation_projects = AnnotationProjectAPI()

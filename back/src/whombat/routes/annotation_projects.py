@@ -178,28 +178,23 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
     async def download_annotation_project(
         session: Session,
         annotation_project_uuid: UUID,
-        settings: WhombatSettings,
+        dataset_uuid: UUID | None = None,
     ):
         """Export an annotation project."""
-        audio_dir = settings.audio_dir
-
         whombat_project = await api.annotation_projects.get(
             session,
             annotation_project_uuid,
         )
 
-        base_dir = await api.annotation_projects.get_base_dir(
-            session,
-            whombat_project,
+        dataset = (
+            await api.datasets.get(session, dataset_uuid)
+            if dataset_uuid is not None
+            else None
         )
-
         project = await api.annotation_projects.to_soundevent(
-            session,
-            whombat_project,
-            audio_dir=audio_dir / base_dir,
+            session, whombat_project, dataset=dataset
         )
-
-        obj = to_aeof(project, audio_dir=audio_dir / base_dir)
+        obj = to_aeof(project)
         filename = f"{project.name}_{obj.created_on.isoformat()}.json"
         return Response(
             obj.model_dump_json(),
@@ -215,18 +210,22 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
         response_model=schemas.AnnotationProject,
     )
     async def import_annotation_project(
-        settings: WhombatSettings,
         session: Session,
         annotation_project: UploadFile,
         user: Annotated[schemas.SimpleUser, Depends(active_user)],
+        dataset_uuid: UUID | None = None,
     ):
         """Import an annotation project."""
+        dataset = (
+            await api.datasets.get(session, dataset_uuid)
+            if dataset_uuid is not None
+            else None
+        )
         db_project = await aoef.import_annotation_project(
             session,
             annotation_project.file,
-            audio_dir=settings.audio_dir,
-            base_audio_dir=settings.audio_dir,
             imported_by=user,
+            dataset=dataset,
         )
         await session.commit()
         await session.refresh(db_project)

@@ -336,6 +336,8 @@ class SoundEventAnnotationAPI(
         annotation: schemas.SoundEventAnnotation,
         audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.SoundEventAnnotation:
         """Convert an annotation to a `soundevent` annotation.
 
@@ -362,6 +364,7 @@ class SoundEventAnnotationAPI(
                 annotation.sound_event,
                 audio_dir=audio_dir,
                 recording=recording,
+                recording_path=recording_path,
             ),
             tags=[tags.to_soundevent(t) for t in annotation.tags],
             notes=[notes.to_soundevent(n) for n in annotation.notes],
