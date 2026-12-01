@@ -383,7 +383,7 @@ async def test_project_export_reports_recordings_with_colliding_locators(
             session, annotation_project
         )
     assert str(error.value) == (
-        f"Project recordings {dataset_recording.id} and {recording.id} "
+        f"Recordings {dataset_recording.id} and {recording.id} "
         "share export locator 'test_audio.wav'"
     )
 

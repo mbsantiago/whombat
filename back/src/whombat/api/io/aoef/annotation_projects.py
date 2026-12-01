@@ -53,14 +53,6 @@ async def import_annotation_project(
     models.AnnotationProject
         Imported annotation project.
     """
-    if dataset_import is not None:
-        if dataset_import.dataset is None or (
-            dataset is not None and dataset.uuid != dataset_import.dataset.uuid
-        ):
-            raise exceptions.DataIntegrityError(
-                "Dataset import report does not match the selected dataset"
-            )
-        dataset = dataset_import.dataset
     obj = parse_aoef_object(src)
 
     if obj.data.collection_type != "annotation_project":
@@ -77,22 +69,8 @@ async def import_annotation_project(
         )
 
     imported_data = obj.data
-    recording_uuids = {clip.recording for clip in imported_data.clips or []}
-    recording_uuids.update(
-        event.recording for event in imported_data.sound_events or []
-    )
     recordings = await resolve_recording_references(
-        session,
-        recording_uuids,
-        imported_data.recordings or [],
-        dataset=dataset,
-        imported_uuids={
-            entry.source_uuid: entry.recording.uuid
-            for entry in dataset_import.entries
-            if entry.recording is not None and entry.binding is not None
-        }
-        if dataset_import is not None
-        else None,
+        session, imported_data, dataset=dataset, dataset_import=dataset_import
     )
     project = await get_or_create_annotation_project(session, imported_data)
     tags = await import_tags(session, imported_data.tags or [])

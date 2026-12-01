@@ -1,7 +1,6 @@
 """API functions for interacting with evaluation sets."""
 
 import uuid
-from pathlib import Path
 from typing import Sequence
 
 from soundevent import data
@@ -16,6 +15,7 @@ from whombat.api.common import (
     create_objects_without_duplicates,
     delete_object,
 )
+from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.model_runs import model_runs
 from whombat.api.tags import tags
 from whombat.api.user_runs import user_runs
@@ -361,10 +361,30 @@ class EvaluationSetAPI(
         self,
         session: AsyncSession,
         obj: schemas.EvaluationSet,
-        audio_dir: Path | None = None,
+        *,
+        dataset: schemas.Dataset | None = None,
     ) -> data.EvaluationSet:
-        """Create an object in `soundevent` format from an evaluation set."""
+        """Convert an evaluation set and its recording locators to soundevent.
+
+        Parameters
+        ----------
+        session
+            Database session.
+        obj
+            Evaluation set to convert.
+        dataset
+            Dataset supplying the recording locators. Defaults to the local
+            binding with the lowest dataset ID for each recording.
+
+        Returns
+        -------
+        data.EvaluationSet
+            The evaluation set with portable recording paths.
+        """
         anns, _ = await self.get_clip_annotations(session, obj, limit=-1)
+        paths = await get_export_recording_paths(
+            session, {ann.clip.recording.id for ann in anns}, dataset
+        )
 
         return data.EvaluationSet(
             uuid=obj.uuid,
@@ -376,7 +396,7 @@ class EvaluationSetAPI(
                 await clip_annotations.to_soundevent(
                     session,
                     a,
-                    audio_dir=audio_dir,
+                    recording_path=paths[a.clip.recording.id],
                 )
                 for a in anns
             ],

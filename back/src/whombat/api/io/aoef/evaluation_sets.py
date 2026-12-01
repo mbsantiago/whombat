@@ -1,33 +1,57 @@
 import datetime
-from pathlib import Path
 from uuid import UUID
 
 from soundevent.io.aoef import EvaluationSetObject
 from sqlalchemy import insert, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import models
+from whombat import models, schemas
 from whombat.api.io.aoef.clip_annotations import get_clip_annotations
 from whombat.api.io.aoef.clips import get_clips
 from whombat.api.io.aoef.features import get_feature_names
-from whombat.api.io.aoef.recordings import get_recordings
+from whombat.api.io.aoef.recordings import resolve_recording_references
 from whombat.api.io.aoef.sound_event_annotations import (
     get_sound_event_annotations,
 )
 from whombat.api.io.aoef.sound_events import get_sound_events
 from whombat.api.io.aoef.tags import import_tags
 from whombat.api.io.aoef.users import import_users
+from whombat.schemas.dataset_import import DatasetImportReport
 from whombat.schemas.users import SimpleUser
 
 
 async def import_evaluation_set(
     session: AsyncSession,
     obj: dict,
+    *,
     task: str,
-    audio_dir: Path,
-    base_audio_dir: Path,
     imported_by: SimpleUser,
+    dataset: schemas.Dataset | None = None,
+    dataset_import: DatasetImportReport | None = None,
 ) -> models.EvaluationSet:
+    """Import an AOEF evaluation set for existing recordings.
+
+    Parameters
+    ----------
+    session
+        Caller-owned transaction.
+    obj
+        Parsed AOEF document.
+    task
+        Evaluation task for the imported set.
+    imported_by
+        User importing the evaluation set.
+    dataset
+        Dataset that supplies the recordings.
+    dataset_import
+        Verified recording identities from a prior dataset import. Supplies
+        the dataset and maps hashless legacy references.
+
+    Returns
+    -------
+    models.EvaluationSet
+        Imported evaluation set.
+    """
     if not isinstance(obj, dict):
         raise TypeError(f"Expected dict, got {type(obj)}")
 
@@ -36,6 +60,9 @@ async def import_evaluation_set(
 
     data = obj["data"]
     evalset_object = EvaluationSetObject.model_validate(data)
+    recordings = await resolve_recording_references(
+        session, evalset_object, dataset=dataset, dataset_import=dataset_import
+    )
 
     project = await get_or_create_evaluation_set(
         session,
@@ -48,16 +75,6 @@ async def import_evaluation_set(
     feature_names = await get_feature_names(
         session,
         evalset_object,
-    )
-    recordings = await get_recordings(
-        session,
-        evalset_object,
-        tags=tags,
-        users=users,
-        feature_names=feature_names,
-        audio_dir=audio_dir,
-        base_audio_dir=base_audio_dir,
-        should_import=False,
     )
     clips = await get_clips(
         session,

@@ -1,7 +1,7 @@
 """Python API for annotation projects."""
 
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Sequence
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from whombat.api import common
 from whombat.api.annotation_tasks import annotation_tasks
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.common import BaseAPI
+from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.tags import tags
 from whombat.filters.annotation_tasks import (
     AnnotationProjectFilter as AnnotationTaskAnnotationProjectFilter,
@@ -353,7 +354,7 @@ class AnnotationProjectAPI(
         mapping = {r[1]: r[0] for r in results.unique().all()}
 
         annotations, _ = await self.get_annotations(session, obj, limit=-1)
-        paths = await _export_recording_paths(
+        paths = await get_export_recording_paths(
             session,
             {clip.recording_id for clip in mapping.values()}
             | {item.clip.recording.id for item in annotations},
@@ -387,66 +388,6 @@ class AnnotationProjectAPI(
             annotation_tags=[tags.to_soundevent(tag) for tag in obj.tags],
             tasks=se_tasks,
         )
-
-
-async def _export_recording_paths(
-    session: AsyncSession,
-    recording_ids: set[int],
-    dataset: schemas.Dataset | None,
-) -> dict[int, Path]:
-    if not recording_ids:
-        return {}
-    stmt = (
-        select(
-            models.DatasetRecording.recording_id, models.DatasetRecording.path
-        )
-        .join(
-            models.DatasetStorage,
-            models.DatasetStorage.dataset_id
-            == models.DatasetRecording.dataset_id,
-        )
-        .where(
-            models.DatasetRecording.recording_id.in_(recording_ids),
-            models.DatasetStorage.storage_type == "local",
-        )
-        .order_by(
-            models.DatasetRecording.dataset_id,
-            models.DatasetRecording.recording_id,
-        )
-    )
-    if dataset is not None:
-        stmt = stmt.where(models.DatasetRecording.dataset_id == dataset.id)
-    locators: dict[int, str] = {}
-    for recording_id, locator in (await session.execute(stmt)).tuples():
-        locators.setdefault(recording_id, locator)
-    if missing := recording_ids - locators.keys():
-        raise exceptions.NotFoundError(
-            f"Project recordings require local dataset bindings: {sorted(missing)}"
-        )
-    paths: dict[int, Path] = {}
-    recording_by_path: dict[Path, int] = {}
-    for recording_id, locator in locators.items():
-        path = Path(locator)
-        if (
-            not path.parts
-            or path.is_absolute()
-            or ".." in path.parts
-            or path.as_posix() != locator
-            or "\\" in locator
-            or PureWindowsPath(locator).drive
-        ):
-            raise exceptions.DataFormatError(
-                "Recording locator is not a portable AOEF path",
-                format="aoef-annotation-project",
-            )
-        if path in recording_by_path:
-            raise exceptions.DataIntegrityError(
-                f"Project recordings {recording_by_path[path]} and "
-                f"{recording_id} share export locator {locator!r}"
-            )
-        recording_by_path[path] = recording_id
-        paths[recording_id] = path
-    return paths
 
 
 annotation_projects = AnnotationProjectAPI()
