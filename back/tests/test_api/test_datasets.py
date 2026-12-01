@@ -584,7 +584,6 @@ class TestRegisterRecording:
             session, dataset, str(file)
         )
 
-        assert recording.path is None
         storage = await api.datasets.get_storage(session, dataset)
         binding = await session.get(
             models.DatasetRecording, (dataset.id, recording.id)

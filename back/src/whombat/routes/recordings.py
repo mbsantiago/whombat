@@ -16,6 +16,12 @@ __all__ = [
 ]
 
 
+class RecordingWithPath(schemas.Recording):
+    """Recording metadata with a dataset-relative path for display."""
+
+    path: str | None = None
+
+
 def get_recording_router(settings: WhombatSettings) -> APIRouter:
     """Get the API router for recordings."""
     active_user = get_current_user_dependency(settings)
@@ -24,7 +30,7 @@ def get_recording_router(settings: WhombatSettings) -> APIRouter:
 
     @recording_router.get(
         "/",
-        response_model=schemas.Page[schemas.Recording],
+        response_model=schemas.Page[RecordingWithPath],
         response_model_exclude_none=True,
     )
     async def get_recordings(
@@ -37,16 +43,30 @@ def get_recording_router(settings: WhombatSettings) -> APIRouter:
         offset: Offset = 0,
         sort_by: str = "-created_on",
     ):
-        """Get a page of datasets."""
-        datasets, total = await api.recordings.get_many(
+        """Get a page of recordings."""
+        recordings, total = await api.recordings.get_many(
             session,
             limit=limit,
             offset=offset,
             filters=[filter],
             sort_by=sort_by,
         )
-        return schemas.Page(
-            items=datasets,
+        locators: dict[int, str] = {}
+        dataset_uuid = getattr(filter, "dataset__eq", None)
+        if dataset_uuid is not None:
+            locators = await api.datasets.get_recording_locators(
+                session,
+                [recording.id for recording in recordings],
+                dataset_uuid=dataset_uuid,
+            )
+
+        return schemas.Page[RecordingWithPath](
+            items=[
+                RecordingWithPath.model_validate(
+                    {**vars(recording), "path": locators.get(recording.id)}
+                )
+                for recording in recordings
+            ],
             total=total,
             offset=offset,
             limit=limit,
@@ -54,15 +74,22 @@ def get_recording_router(settings: WhombatSettings) -> APIRouter:
 
     @recording_router.get(
         "/detail/",
-        response_model=schemas.Recording,
+        response_model=RecordingWithPath,
         response_model_exclude_none=True,
     )
     async def get_recording(
         session: Session,
         recording_uuid: UUID,
-    ):
-        """Get a recording."""
-        return await api.recordings.get(session, recording_uuid)
+        dataset_uuid: UUID | None = None,
+    ) -> RecordingWithPath:
+        """Get a recording and its display path."""
+        recording = await api.recordings.get(session, recording_uuid)
+        locators = await api.datasets.get_recording_locators(
+            session, [recording.id], dataset_uuid=dataset_uuid
+        )
+        return RecordingWithPath.model_validate(
+            {**vars(recording), "path": locators.get(recording.id)}
+        )
 
     @recording_router.patch(
         "/detail/",

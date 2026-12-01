@@ -124,6 +124,51 @@ class DatasetAPI(
             )
         return locator
 
+    async def get_recording_locators(
+        self,
+        session: AsyncSession,
+        recording_ids: Sequence[int],
+        *,
+        dataset_uuid: uuid.UUID | None = None,
+    ) -> dict[int, str]:
+        """Get stored locators without checking storage availability.
+
+        Parameters
+        ----------
+        session
+            Database session.
+        recording_ids
+            IDs of the recordings to look up.
+        dataset_uuid
+            Dataset to search. By default, use the lowest dataset ID for
+            each recording.
+
+        Returns
+        -------
+        dict[int, str]
+            Locators by recording ID for recordings with matching bindings.
+        """
+        if not recording_ids:
+            return {}
+
+        stmt = (
+            select(
+                models.DatasetRecording.recording_id,
+                models.DatasetRecording.path,
+            )
+            .where(models.DatasetRecording.recording_id.in_(recording_ids))
+            .order_by(models.DatasetRecording.dataset_id)
+        )
+        if dataset_uuid is not None:
+            stmt = stmt.join(models.Dataset).where(
+                models.Dataset.uuid == dataset_uuid
+            )
+
+        locators: dict[int, str] = {}
+        for recording_id, locator in (await session.execute(stmt)).tuples():
+            locators.setdefault(recording_id, locator)
+        return locators
+
     async def update_storage_config(
         self,
         session: AsyncSession,

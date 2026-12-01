@@ -16,6 +16,10 @@ export const ClipAnnotationSchema = z.object({
   created_on: z.coerce.date(),
 });
 
+export const TaskClipAnnotationSchema = ClipAnnotationSchema.extend({
+  recording_path: z.string().nullish(),
+});
+
 export const ClipAnnotationTagSchema = TagAssociationSchema.extend({
   clip_annotation_uuid: z.string().uuid(),
 });

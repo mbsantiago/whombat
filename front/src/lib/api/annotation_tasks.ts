@@ -74,13 +74,13 @@ export function registerAnnotationTasksAPI(
 
   async function getTaskAnnotations(
     annotationTask: types.AnnotationTask,
-  ): Promise<types.ClipAnnotation> {
+  ): Promise<types.TaskClipAnnotation> {
     const response = await instance.get(endpoints.getAnnotations, {
       params: {
         annotation_task_uuid: annotationTask.uuid,
       },
     });
-    return schemas.ClipAnnotationSchema.parse(response.data);
+    return schemas.TaskClipAnnotationSchema.parse(response.data);
   }
 
   async function deleteAnnotationTask(

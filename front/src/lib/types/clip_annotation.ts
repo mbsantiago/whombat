@@ -4,6 +4,10 @@ import * as schemas from "@/lib/schemas";
 
 export type ClipAnnotation = z.infer<typeof schemas.ClipAnnotationSchema>;
 
+export type TaskClipAnnotation = z.infer<
+  typeof schemas.TaskClipAnnotationSchema
+>;
+
 export type ClipAnnotationFilter = z.infer<
   typeof schemas.ClipAnnotationFilterSchema
 >;

@@ -12,11 +12,13 @@ import type {
   NoteUpdate,
   Recording,
   RecordingUpdate,
+  RecordingWithPath,
   Tag,
 } from "@/lib/types";
 
 export default function useRecording({
   uuid,
+  datasetUuid,
   recording,
   enabled = true,
   onUpdateRecording,
@@ -32,6 +34,7 @@ export default function useRecording({
   onError,
 }: {
   uuid: string;
+  datasetUuid?: string | null;
   recording?: Recording;
   enabled?: boolean;
   onUpdateRecording?: (recording: Recording) => void;
@@ -50,12 +53,15 @@ export default function useRecording({
     throw new Error("Recording uuid does not match");
   }
 
-  const { query, useMutation, useDestruction } = useObject<Recording>({
+  const { query, useMutation, useDestruction } = useObject<RecordingWithPath>({
     id: uuid,
     initialData: recording,
-    name: "recording",
+    name:
+      datasetUuid === undefined
+        ? "recording"
+        : `recording-detail:${datasetUuid ?? ""}`,
     enabled,
-    queryFn: api.recordings.get,
+    queryFn: (id) => api.recordings.get(id, datasetUuid ?? undefined),
     onError,
   });
 

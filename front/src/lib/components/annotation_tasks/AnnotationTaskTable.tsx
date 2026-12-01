@@ -13,19 +13,16 @@ export default function AnnotationTaskTable({
   filter,
   fixed,
   getAnnotationTaskLink,
-  pathFormatter,
 }: {
   filter: AnnotationTaskFilter;
   fixed?: (keyof AnnotationTaskFilter)[];
   getAnnotationTaskLink?: (annotationTask: AnnotationTask) => string;
-  pathFormatter?: (path: string) => string;
 }) {
   const annotationTasks = useAnnotationTasks({ filter, fixed });
 
   const table = useAnnotationTaskTable({
     data: annotationTasks.items,
     getAnnotationTaskLink: getAnnotationTaskLink,
-    pathFormatter,
   });
 
   if (annotationTasks.isLoading || annotationTasks.data == null) {

@@ -11,7 +11,12 @@ import TagSearchBarBase, {
   type TagSearchBarProps,
 } from "@/lib/components/tags/TagSearchBar";
 import useRecordingTable from "@/lib/hooks/recordings/useRecordingTable";
-import type { Recording, RecordingFilter, Tag } from "@/lib/types";
+import type {
+  Recording,
+  RecordingFilter,
+  RecordingListItem,
+  Tag,
+} from "@/lib/types";
 import { type Color } from "@/lib/utils/tags";
 
 export default function RecordingTable({
@@ -19,7 +24,6 @@ export default function RecordingTable({
   filter,
   numRecordings,
   fixedFilterFields,
-  pathFormatter,
   onClickRecording,
   onSearchChange,
   onSetFilterField,
@@ -36,15 +40,13 @@ export default function RecordingTable({
   ...props
 }: {
   /** The list of recordings to display. */
-  recordings: Recording[];
+  recordings: RecordingListItem[];
   /** The filter that is currently applied to the recordings. */
   filter?: RecordingFilter;
   /** The total number of recordings. */
   numRecordings?: number;
   /** List of filter fields that should not be editable. */
   fixedFilterFields?: (keyof RecordingFilter)[];
-  /** Function to format the path of a recording. */
-  pathFormatter?: (path: string) => string;
   /** Callback function to handle clicking on a tag. */
   onClickTag?: (tag: Tag) => void;
   /** Callback function to handle searching for recordings. */
@@ -84,7 +86,6 @@ export default function RecordingTable({
   ComponentProps<typeof Pagination>) {
   const table = useRecordingTable({
     data: recordings,
-    pathFormatter,
     onCreateTag: props.onCreateTag,
     onClickRecording,
     onUpdateRecording,

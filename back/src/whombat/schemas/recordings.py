@@ -1,7 +1,6 @@
 """Schemas for handling Recordings."""
 
 import datetime
-from pathlib import Path
 from typing import Self
 from uuid import UUID
 
@@ -93,18 +92,20 @@ class RecordingCreate(BaseModel):
     ) -> Self:
         """Create a RecordingCreate from precomputed metadata."""
         mediainfo = metadata.media_info
-        return cls(
-            uuid=metadata.uuid,
-            hash=metadata.hash,
-            duration=mediainfo.duration_s / time_expansion,
-            samplerate=mediainfo.samplerate_hz * time_expansion,
-            channels=mediainfo.channels,
-            time_expansion=time_expansion,
-            date=date,
-            time=time,
-            latitude=latitude,
-            longitude=longitude,
-            rights=rights,
+        return cls.model_validate(
+            {
+                "uuid": metadata.uuid,
+                "hash": metadata.hash,
+                "duration": mediainfo.duration_s / time_expansion,
+                "samplerate": mediainfo.samplerate_hz * time_expansion,
+                "channels": mediainfo.channels,
+                "time_expansion": time_expansion,
+                "date": date,
+                "time": time,
+                "latitude": latitude,
+                "longitude": longitude,
+                "rights": rights,
+            }
         )
 
 
@@ -116,10 +117,6 @@ class Recording(BaseSchema):
 
     id: int = Field(..., exclude=True)
     """The database id of the recording."""
-
-    # TODO: Remove after path-based readers use dataset bindings in this branch.
-    path: Path | None
-    """Temporary relative path for earlier path-based recordings."""
 
     date: datetime.date | None
     """The date of the recording."""

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { fn } from "storybook/test";
 
 import RecordingTable from "@/lib/components/recordings/RecordingTable";
-import type { Note, Recording } from "@/lib/types";
+import type { Note, RecordingListItem } from "@/lib/types";
 
 import TagSearchBar, { type TagSearchBarProps } from "../tags/TagSearchBar";
 
@@ -35,10 +35,10 @@ const tags = [
   { key: "tag1", value: "value1" },
 ];
 
-const recordings: Recording[] = [
+const recordings: RecordingListItem[] = [
   {
     uuid: "1",
-    path: "/path/to/audio/file.wav",
+    path: "path/to/audio/file.wav",
     hash: "hash",
     duration: 10,
     channels: 1,
@@ -53,7 +53,7 @@ const recordings: Recording[] = [
   },
   {
     uuid: "2",
-    path: "/audio/file/with_an_unreasonably/long_path/that_contains/many/subdirectories/and/ends/with/a/file.wav",
+    path: "audio/file/with_an_unreasonably/long_path/that_contains/many/subdirectories/and/ends/with/a/file.wav",
     hash: "hash",
     duration: 10,
     channels: 1,
@@ -68,7 +68,6 @@ const recordings: Recording[] = [
   },
   {
     uuid: "3",
-    path: "/audio/with/minimal/metadata.flac",
     hash: "hash",
     duration: 10,
     channels: 1,
@@ -79,7 +78,7 @@ const recordings: Recording[] = [
   },
   {
     uuid: "4",
-    path: "/audio/with/tags.wav",
+    path: "audio/with/tags.wav",
     hash: "hash",
     duration: 10,
     channels: 1,
@@ -93,7 +92,7 @@ const recordings: Recording[] = [
   },
   {
     uuid: "4",
-    path: "/audio/with/notes.wav",
+    path: "audio/with/notes.wav",
     hash: "hash",
     duration: 10,
     channels: 1,

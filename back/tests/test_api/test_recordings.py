@@ -218,12 +218,10 @@ class TestCreateFromFile:
     async def test_rejects_duplicate_file(
         self, session: AsyncSession, path: Path
     ) -> None:
-        recording = await api.recordings.create_from_file(session, path)
+        await api.recordings.create_from_file(session, path)
 
         with pytest.raises(exceptions.DuplicateObjectError):
             await api.recordings.create_from_file(session, path)
-
-        assert recording.path is None
 
     async def test_file_metadata_can_remain_unbound(
         self, session: AsyncSession, path: Path

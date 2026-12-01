@@ -8,6 +8,7 @@ import type {
   Page,
   Recording,
   RecordingFilter,
+  RecordingListItem,
   RecordingUpdate,
   Tag,
 } from "@/lib/types";
@@ -46,12 +47,12 @@ export default function useRecordings({
         index: number;
       },
     ) => {
-      client.setQueryData(queryKey, (old: Page<Recording>) => {
+      client.setQueryData(queryKey, (old: Page<RecordingListItem>) => {
         return {
           ...old,
           items: old.items.map((recording, other) => {
             if (other !== index) return recording;
-            return updatedRecording;
+            return { ...updatedRecording, path: recording.path };
           }),
         };
       });
@@ -68,7 +69,7 @@ export default function useRecordings({
         index: number;
       },
     ) => {
-      client.setQueryData(queryKey, (old: Page<Recording>) => ({
+      client.setQueryData(queryKey, (old: Page<RecordingListItem>) => ({
         ...old,
         items: old.items.filter((_, other) => {
           return other !== index;

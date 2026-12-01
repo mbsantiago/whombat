@@ -25,7 +25,7 @@ export function registerRecordingAPI(
 ) {
   async function getMany(
     query: types.GetMany & types.RecordingFilter,
-  ): Promise<types.Page<types.Recording>> {
+  ): Promise<types.Page<types.RecordingListItem>> {
     const params = GetMany(schemas.RecordingFilterSchema).parse(query);
     const { data } = await instance.get(endpoints.getMany, {
       params: {
@@ -56,14 +56,17 @@ export function registerRecordingAPI(
         time__is_null: params.time?.is_null,
       },
     });
-    return Page(schemas.RecordingSchema).parse(data);
+    return Page(schemas.RecordingListItemSchema).parse(data);
   }
 
-  async function get(uuid: string): Promise<types.Recording> {
+  async function get(
+    uuid: string,
+    datasetUuid?: string,
+  ): Promise<types.RecordingWithPath> {
     const { data } = await instance.get(endpoints.get, {
-      params: { recording_uuid: uuid },
+      params: { recording_uuid: uuid, dataset_uuid: datasetUuid },
     });
-    return schemas.RecordingSchema.parse(data);
+    return schemas.RecordingWithPathSchema.parse(data);
   }
 
   async function update(

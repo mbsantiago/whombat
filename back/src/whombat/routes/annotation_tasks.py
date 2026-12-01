@@ -18,6 +18,12 @@ __all__ = [
 ]
 
 
+class TaskClipAnnotation(schemas.ClipAnnotation):
+    """Clip annotation with a locator for the task header."""
+
+    recording_path: str | None = None
+
+
 def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
     """Get the API router for annotation tasks."""
     active_user = get_current_user_dependency(settings)
@@ -126,20 +132,30 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
 
     @annotation_tasks_router.get(
         "/detail/clip_annotation/",
-        response_model=schemas.ClipAnnotation,
+        response_model=TaskClipAnnotation,
     )
     async def get_task_annotations(
         session: Session,
         annotation_task_uuid: UUID,
-    ) -> schemas.ClipAnnotation:
-        """Get an annotation task."""
+    ) -> TaskClipAnnotation:
+        """Get a task's clip annotation and recording locator."""
         annotation_task = await api.annotation_tasks.get(
             session,
             annotation_task_uuid,
         )
 
-        return await api.annotation_tasks.get_clip_annotation(
+        annotation = await api.annotation_tasks.get_clip_annotation(
             session, annotation_task
+        )
+        recording_id = annotation.clip.recording.id
+        locators = await api.datasets.get_recording_locators(
+            session, [recording_id]
+        )
+        return TaskClipAnnotation.model_validate(
+            {
+                **vars(annotation),
+                "recording_path": locators.get(recording_id),
+            }
         )
 
     @annotation_tasks_router.post(

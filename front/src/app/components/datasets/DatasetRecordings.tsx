@@ -168,18 +168,6 @@ export default function DatasetRecordings({
 
   const tagColorFn = useStore((state) => state.getTagColor);
 
-  const pathFormatter = useCallback(
-    (path: string) => {
-      const prefix = dataset.audio_dir;
-      if (prefix == null) return path;
-      if (path.startsWith(prefix)) {
-        return path.slice(prefix.length);
-      }
-      return path;
-    },
-    [dataset.audio_dir],
-  );
-
   const onClickRecording = useCallback(
     (recording: types.Recording) => {
       const url = `detail/?recording_uuid=${recording.uuid}`;
@@ -259,7 +247,6 @@ export default function DatasetRecordings({
       filter={recordings.filter.filter}
       numRecordings={recordings.total}
       fixedFilterFields={recordings.filter.fixed}
-      pathFormatter={pathFormatter}
       onSearchChange={handleSearchChange}
       onSetFilterField={handleSetFilterField}
       onClearFilterField={handleClearFilterField}

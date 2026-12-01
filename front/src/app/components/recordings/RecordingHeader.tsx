@@ -6,9 +6,11 @@ import type { Recording } from "@/lib/types";
 
 export default function RecordingHeader({
   recording,
+  recordingPath,
   onUpdateRecording,
 }: {
   recording: Recording;
+  recordingPath?: string;
   onUpdateRecording?: (data: Recording) => void;
 }) {
   const { data, isLoading, error, update } = useRecording({
@@ -26,6 +28,10 @@ export default function RecordingHeader({
   }
 
   return (
-    <RecordingHeaderBase recording={data} onRecordingUpdate={update.mutate} />
+    <RecordingHeaderBase
+      recording={data}
+      recordingPath={recordingPath}
+      onRecordingUpdate={update.mutate}
+    />
   );
 }

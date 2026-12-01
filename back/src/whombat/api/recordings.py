@@ -716,7 +716,6 @@ class RecordingAPI(
             samplerate=recording.samplerate,
             channels=recording.channels,
         )
-        created.path = path
 
         for owner in recording.owners:
             owner = await users.from_soundevent(session, owner)
@@ -754,10 +753,9 @@ class RecordingAPI(
         recording
             The recording to create the soundevent.Recording from.
         audio_dir
-            The root directory for audio files. If not given, it will
-            default to the value of `settings.audio_dir`.
+            Deprecated. Pass the recording file reference as ``path``.
         path
-            Explicit path or portable export reference.
+            Audio path or portable export reference supplied by the caller.
 
         Returns
         -------
@@ -765,11 +763,12 @@ class RecordingAPI(
             The created soundevent.Recording.
         """
         if path is None:
-            if recording.path is None:
-                raise exceptions.NotFoundError("Recording has no file path")
-            if audio_dir is None:
-                audio_dir = get_settings().audio_dir
-            path = audio_dir / recording.path
+            message = "Recording conversion requires a file path"
+            if audio_dir is not None:
+                message += (
+                    "; an audio directory alone does not identify the file"
+                )
+            raise exceptions.NotFoundError(message)
 
         rec_tags = [tags.to_soundevent(tag) for tag in recording.tags]
 

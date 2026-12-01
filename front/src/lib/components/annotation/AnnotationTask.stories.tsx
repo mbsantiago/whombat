@@ -43,7 +43,6 @@ const bounds: SpectrogramWindow = {
 
 const baseRecording: Recording = {
   uuid: "1",
-  path: "path/to/recording.wav",
   hash: "hash",
   duration: 1,
   channels: 1,

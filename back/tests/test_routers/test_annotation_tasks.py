@@ -23,13 +23,57 @@ async def searchable_task(
     return task
 
 
+class TestTaskClipAnnotation:
+    @pytest.mark.usefixtures("alternate_recording_dataset")
+    async def test_uses_the_first_dataset_binding(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=dataset_recording, start_time=0, end_time=0.1
+        )
+        annotation = await api.clip_annotations.create(session, clip=clip)
+        task = await api.annotation_tasks.create(
+            session, annotation_project, clip, clip_annotation_id=annotation.id
+        )
+        await session.commit()
+
+        response = client.get(
+            "/api/v1/annotation_tasks/detail/clip_annotation/",
+            params={"annotation_task_uuid": str(task.uuid)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["recording_path"] == "test_audio.wav"
+
+    def test_unbound_recording_has_no_locator(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/detail/clip_annotation/",
+            params={"annotation_task_uuid": str(annotation_task.uuid)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["recording_path"] is None
+
+
 class TestAnnotationTaskSearch:
+    @pytest.mark.usefixtures("alternate_recording_dataset")
     def test_multiple_matching_bindings_return_one_task(
         self,
         client: TestClient,
         cookies: dict[str, str],
         searchable_task: schemas.AnnotationTask,
-        alternate_recording_dataset: schemas.Dataset,
     ) -> None:
         response = client.get(
             "/api/v1/annotation_tasks/",

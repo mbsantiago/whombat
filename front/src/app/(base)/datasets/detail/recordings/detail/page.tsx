@@ -10,7 +10,10 @@ import Loading from "@/app/loading";
 export default function Page() {
   const searchParams = useSearchParams();
   const recordingUUID = searchParams.get("recording_uuid") ?? "recording_uuid";
-  const recording = useRecording({ uuid: recordingUUID });
+  const recording = useRecording({
+    uuid: recordingUUID,
+    datasetUuid: searchParams.get("dataset_uuid"),
+  });
 
   if (recordingUUID == null) {
     notFound();

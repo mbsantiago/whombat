@@ -20,15 +20,11 @@ import type {
   Tag,
 } from "@/lib/types";
 
-const defaultPathFormatter = (path: string) => path;
-
 export default function useAnnotationTaskTable({
   data,
-  pathFormatter = defaultPathFormatter,
   getAnnotationTaskLink,
 }: {
   data: AnnotationTask[];
-  pathFormatter?: (path: string) => string;
   getAnnotationTaskLink?: (annotationTask: AnnotationTask) => string;
 }) {
   const getTagColor = useStore((state) => state.getTagColor);
@@ -43,7 +39,7 @@ export default function useAnnotationTaskTable({
         size: 100,
         accessorFn: (row) => row.clip?.recording,
         cell: ({ row }) => {
-          const recording = row.getValue("recording") as Recording;
+          const recording = row.getValue<Recording | undefined>("recording");
           return (
             <TableCell>
               <Link
@@ -53,7 +49,7 @@ export default function useAnnotationTaskTable({
                     getAnnotationTaskLink?.(row.original) || "#"
                 }
               >
-                {pathFormatter(recording.path)}
+                {recording?.uuid ?? row.original.uuid}
               </Link>
             </TableCell>
           );
@@ -110,7 +106,7 @@ export default function useAnnotationTaskTable({
           return (
             <TableCell>
               <div className="flex flex-row flex-wrap gap-1">
-                {tags.map((tag) => (
+                {tags?.map((tag) => (
                   <TagComponent
                     key={`${tag.key}-${tag.value}`}
                     tag={tag}
@@ -165,7 +161,7 @@ export default function useAnnotationTaskTable({
         },
       },
     ],
-    [getAnnotationTaskLink, getTagColor, pathFormatter],
+    [getAnnotationTaskLink, getTagColor],
   );
   return useReactTable<AnnotationTask>({
     data,
