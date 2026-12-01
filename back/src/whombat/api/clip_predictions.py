@@ -194,7 +194,6 @@ class ClipPredictionAPI(
         self,
         session: AsyncSession,
         clip_prediction: schemas.ClipPrediction,
-        audio_dir: Path | None = None,
         *,
         recording_path: Path | None = None,
     ) -> data.ClipPrediction:
@@ -221,7 +220,6 @@ class ClipPredictionAPI(
             await sound_event_predictions.to_soundevent(
                 session,
                 prediction,
-                audio_dir=audio_dir,
                 recording=clip_prediction.clip.recording,
                 recording_path=recording_path,
             )

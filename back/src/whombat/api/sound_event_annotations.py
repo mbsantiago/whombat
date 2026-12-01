@@ -334,7 +334,6 @@ class SoundEventAnnotationAPI(
         self,
         session: AsyncSession,
         annotation: schemas.SoundEventAnnotation,
-        audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
         *,
         recording_path: Path | None = None,
@@ -362,7 +361,6 @@ class SoundEventAnnotationAPI(
             sound_event=await sound_events.to_soundevent(
                 session,
                 annotation.sound_event,
-                audio_dir=audio_dir,
                 recording=recording,
                 recording_path=recording_path,
             ),

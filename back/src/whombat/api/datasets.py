@@ -3,6 +3,7 @@
 import datetime
 import uuid
 from collections.abc import Mapping
+from io import BytesIO
 from math import isfinite
 from pathlib import Path, PureWindowsPath
 from typing import BinaryIO, Sequence
@@ -671,11 +672,19 @@ class DatasetAPI(
         data: data.Dataset,
         dataset_audio_dir: Path,
     ) -> schemas.Dataset:
-        """Reject legacy imports until storage-backed import is implemented."""
-        del session, data, dataset_audio_dir
-        raise NotImplementedError(
-            "Dataset import is deferred until storage-backed import is rebuilt"
+        """Import a soundevent dataset from a local audio directory."""
+        storage_config = LocalDatasetStorageConfig(base_dir=dataset_audio_dir)
+        document = to_aeof(data, audio_dir=dataset_audio_dir)
+        report = await self.import_dataset(
+            session,
+            BytesIO(document.model_dump_json().encode()),
+            storage_config=storage_config,
         )
+        if report.dataset is None:
+            raise exceptions.DataIntegrityError(
+                "Dataset import did not produce a dataset"
+            )
+        return report.dataset
 
     async def to_soundevent(
         self,
@@ -790,7 +799,6 @@ class DatasetAPI(
                 {
                     "name": data.name,
                     "description": data.description,
-                    "audio_dir": Path(),
                     **kwargs,
                 },
                 data.name,

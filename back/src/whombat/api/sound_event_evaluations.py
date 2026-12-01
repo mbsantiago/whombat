@@ -1,6 +1,5 @@
 """API functions to interact with sound event evaluations."""
 
-from pathlib import Path
 from uuid import UUID
 
 from soundevent import data
@@ -238,7 +237,6 @@ class SoundEventEvaluationAPI(
         self,
         session: AsyncSession,
         obj: schemas.SoundEventEvaluation,
-        audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
     ) -> data.Match:
         """Convert a sound event evaluation to soundevent format."""
@@ -247,7 +245,6 @@ class SoundEventEvaluationAPI(
             source = await sound_event_predictions.to_soundevent(
                 session,
                 obj.source,
-                audio_dir=audio_dir,
                 recording=recording,
             )
 
@@ -256,7 +253,6 @@ class SoundEventEvaluationAPI(
             target = await sound_event_annotations.to_soundevent(
                 session,
                 obj.target,
-                audio_dir=audio_dir,
                 recording=recording,
             )
 

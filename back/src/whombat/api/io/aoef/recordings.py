@@ -370,15 +370,6 @@ async def import_recordings(
     )
     mapping.update(recs_by_hash)
 
-    # Get existing recordings by path
-    recs_by_path = await _get_existing_recordings_by_path(
-        session,
-        [rec for rec in recordings if rec.uuid not in mapping],
-        audio_dir=audio_dir,
-        base_audio_dir=base_audio_dir,
-    )
-    mapping.update(recs_by_path)
-
     # Create all missing recordings
     missing_recordings = [
         rec
@@ -442,27 +433,6 @@ async def _get_existing_recordings_by_hash(
     }
 
 
-async def _get_existing_recordings_by_path(
-    session: AsyncSession,
-    recordings: list[RecordingObject],
-    audio_dir: Path,
-    base_audio_dir: Path,
-) -> dict[UUID, int]:
-    paths = {
-        normalize_audio_path(rec, audio_dir, base_audio_dir)
-        for rec in recordings
-    }
-    if not paths:
-        return {}
-    existing_recordings = await session.execute(
-        select(models.Recording).filter(models.Recording.path.in_(paths))
-    )
-    return {
-        rec.uuid: rec.id
-        for rec in existing_recordings.unique().scalars().all()
-    }
-
-
 def _get_recording_hash(
     rec: RecordingObject,
     audio_dir: Path,
@@ -485,7 +455,6 @@ async def _create_recordings(
         {
             "uuid": rec.uuid,
             "hash": _get_recording_hash(rec, audio_dir, base_audio_dir),
-            "path": normalize_audio_path(rec, audio_dir, base_audio_dir),
             "time_expansion": rec.time_expansion or 1,
             "duration": rec.duration,
             "samplerate": rec.samplerate,

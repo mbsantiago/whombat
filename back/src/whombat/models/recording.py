@@ -10,7 +10,6 @@ in ``whombat.models.dataset``.
 """
 
 import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -63,12 +62,6 @@ class Recording(Base):
 
     hash: orm.Mapped[str] = orm.mapped_column(unique=True, index=True)
     """Content hash identifying the encoded audio bytes."""
-
-    # TODO: Remove after path-based callers use dataset bindings in this branch.
-    path: orm.Mapped[Path | None] = orm.mapped_column(
-        unique=True, index=True, default=None, kw_only=True
-    )
-    """Temporary relative path for existing path-based callers."""
 
     duration: orm.Mapped[float]
     """The duration of the recording in seconds."""

@@ -1,7 +1,6 @@
 """Test suite to check database integrity."""
 
 import inspect
-from pathlib import Path
 
 import pytest
 import sqlalchemy
@@ -30,12 +29,9 @@ async def test_can_create_all_models(session: AsyncSession):
 async def test_dataset_recording_is_unique_per_dataset_and_recording(
     session: AsyncSession,
 ):
-    dataset = models.Dataset(
-        name="dataset-a", description="desc", audio_dir=Path("dataset-a")
-    )
+    dataset = models.Dataset(name="dataset-a", description="desc")
     recording = models.Recording(
         hash="sha256:recording-a",
-        path=Path("recording-a.wav"),
         duration=1.0,
         samplerate=44100,
         channels=1,
@@ -49,7 +45,7 @@ async def test_dataset_recording_is_unique_per_dataset_and_recording(
             models.DatasetStorage(
                 dataset_id=dataset.id,
                 storage_type="local",
-                config={"base_path": "dataset-a"},
+                config={"base_dir": "dataset-a"},
             ),
             models.DatasetRecording(
                 dataset_id=dataset.id,

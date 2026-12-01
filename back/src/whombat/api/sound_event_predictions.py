@@ -223,7 +223,6 @@ class SoundEventPredictionAPI(
         self,
         session: AsyncSession,
         sound_event_prediction: schemas.SoundEventPrediction,
-        audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
         *,
         recording_path: Path | None = None,
@@ -243,7 +242,6 @@ class SoundEventPredictionAPI(
         sound_event = await sound_events.to_soundevent(
             session,
             sound_event_prediction.sound_event,
-            audio_dir=audio_dir,
             recording=recording,
             recording_path=recording_path,
         )

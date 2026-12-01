@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, select
 
 from whombat import models
 from whombat.filters import base
@@ -78,10 +78,19 @@ class SearchFilter(base.SearchFilter):
         if self.search is None and self.dataset__eq is None:
             return query
 
-        return query.where(
-            models.Recording.id.in_(
-                matching_recording_ids(self.search, self.dataset__eq)
+        binding_conditions = []
+        if self.search is not None:
+            binding_conditions.append(
+                models.DatasetRecording.path.ilike(f"%{self.search}%")
             )
+        if self.dataset__eq is not None:
+            binding_conditions.append(
+                models.DatasetRecording.dataset.has(
+                    models.Dataset.uuid == self.dataset__eq
+                )
+            )
+        return query.where(
+            models.Recording.recording_datasets.any(and_(*binding_conditions))
         )
 
 

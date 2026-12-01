@@ -437,15 +437,16 @@ class TestUpdate:
 
 
 class TestFromSoundevent:
-    async def test_from_soundevent_rejects_import_before_writing(
+    async def test_imports_soundevent_dataset_into_local_storage(
         self, session: AsyncSession, dataset_dir: Path
     ):
-        with pytest.raises(NotImplementedError, match="storage-backed import"):
-            await api.datasets.from_soundevent(
-                session, data.Dataset(name="imported"), dataset_dir
-            )
+        imported = await api.datasets.from_soundevent(
+            session, data.Dataset(name="imported"), dataset_dir
+        )
 
-        assert await session.scalar(select(models.Dataset.id)) is None
+        assert imported.name == "imported"
+        assert imported.storage is not None
+        assert imported.storage.config.base_dir == dataset_dir
 
 
 class TestExportDataset:
@@ -1409,6 +1410,22 @@ class TestDeleteDataset:
 
         with pytest.raises(exceptions.NotFoundError):
             await api.datasets.get(session, dataset.uuid)
+
+    async def test_deletion_removes_recording_bindings(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        await api.datasets.delete(session, dataset)
+
+        assert (
+            await session.get(
+                models.DatasetRecording,
+                (dataset.id, dataset_recording.id),
+            )
+            is None
+        )
 
     async def test_metadata_survives_deletion(
         self,

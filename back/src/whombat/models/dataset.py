@@ -14,7 +14,6 @@ to the app and import recordings into them, or remove datasets and their
 associated recordings from the app.
 """
 
-from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -40,15 +39,7 @@ __all__ = [
 
 
 class Dataset(Base):
-    """Dataset model for dataset table.
-
-    Notes
-    -----
-    The `audio_dir` attribute is the path to the audio directory of the dataset.
-    This is the directory that contains all the recordings of the dataset. Only
-    the relative path to the base audio directory is stored in the database.
-    Note that we should NEVER store absolute paths in the database.
-    """
+    """Dataset identity and its recording bindings."""
 
     __tablename__ = "dataset"
 
@@ -67,9 +58,6 @@ class Dataset(Base):
 
     description: orm.Mapped[str] = orm.mapped_column(nullable=True)
     """A textual description of the dataset."""
-
-    audio_dir: orm.Mapped[Path] = orm.mapped_column()
-    """The path to the audio directory of the dataset."""
 
     # Relations
     recordings: orm.Mapped[list[Recording]] = orm.relationship(

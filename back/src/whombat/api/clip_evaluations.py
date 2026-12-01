@@ -1,6 +1,5 @@
 """API functions to interact with clip evaluations."""
 
-from pathlib import Path
 from typing import Sequence
 from uuid import UUID
 
@@ -236,7 +235,6 @@ class ClipEvaluationAPI(
         self,
         session: AsyncSession,
         obj: schemas.ClipEvaluation,
-        audio_dir: Path | None = None,
         evaluations: Sequence[schemas.SoundEventEvaluation] | None = None,
     ) -> data.ClipEvaluation:
         """Create a clip evaluation in soundevent format from a clip evaluation in whombat format.
@@ -263,13 +261,11 @@ class ClipEvaluationAPI(
         annotations = await clip_annotations.to_soundevent(
             session,
             obj.clip_annotation,
-            audio_dir=audio_dir,
         )
 
         predictions = await clip_predictions.to_soundevent(
             session,
             obj.clip_prediction,
-            audio_dir=audio_dir,
         )
 
         return data.ClipEvaluation(
@@ -281,7 +277,6 @@ class ClipEvaluationAPI(
                 await sound_event_evaluations.to_soundevent(
                     session,
                     se_eval,
-                    audio_dir=audio_dir,
                     recording=obj.clip_annotation.clip.recording,
                 )
                 for se_eval in evaluations

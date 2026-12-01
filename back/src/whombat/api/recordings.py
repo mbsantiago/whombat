@@ -26,7 +26,6 @@ from whombat.core.db.getters import get_objects_by_keys_batched
 from whombat.core.db.types import CreateManyReport, CreateOutcome
 from whombat.core.metadata import scan_recording_metadata
 from whombat.core.storages import DatasetStorage, resolve_storage
-from whombat.system import get_settings
 
 __all__ = [
     "RecordingAPI",
@@ -160,6 +159,49 @@ class RecordingAPI(
 
         return await self.create(session, data)
 
+    async def from_soundevent(
+        self, session: AsyncSession, recording: data.Recording
+    ) -> schemas.Recording:
+        """Create metadata from a soundevent recording."""
+        if recording.hash is None:
+            raise exceptions.DataFormatError(
+                "Recording metadata requires a verified content hash",
+                format="aoef",
+            )
+        metadata = schemas.RecordingCreate(
+            uuid=recording.uuid,
+            hash=recording.hash,
+            duration=recording.duration,
+            samplerate=recording.samplerate,
+            channels=recording.channels,
+            date=recording.date,
+            time=recording.time,
+            latitude=recording.latitude,
+            longitude=recording.longitude,
+            rights=recording.rights,
+            time_expansion=recording.time_expansion,
+        )
+        created = await self.create(session, metadata)
+        for owner in recording.owners:
+            created = await self.add_owner(
+                session, created, await users.from_soundevent(session, owner)
+            )
+        for se_tag in recording.tags:
+            created = await self.add_tag(
+                session, created, await tags.from_soundevent(session, se_tag)
+            )
+        for note in recording.notes:
+            created = await self.add_note(
+                session, created, await notes.from_soundevent(session, note)
+            )
+        for feature in recording.features:
+            created = await self.add_feature(
+                session,
+                created,
+                await features.from_soundevent(session, feature),
+            )
+        return created
+
     async def create_many(
         self,
         session: AsyncSession,
@@ -218,9 +260,6 @@ class RecordingAPI(
             The recording to update.
         data
             The data to update the recording with.
-        audio_dir
-            The root directory for audio files. If not given, it will
-            default to the value of `settings.audio_dir`.
 
         Returns
         -------
@@ -668,81 +707,9 @@ class RecordingAPI(
         self._update_cache(obj)
         return obj
 
-    async def from_soundevent(
-        self,
-        session: AsyncSession,
-        recording: data.Recording,
-        audio_dir: Path | None = None,
-    ) -> schemas.Recording:
-        """Create a recording from a soundevent.Recording.
-
-        Parameters
-        ----------
-        session
-            The database session to use.
-        recording
-            The soundevent.Recording to create the recording from.
-        audio_dir
-            The root directory for audio files. If not given, it will
-            default to the value of `settings.audio_dir`.
-
-        Returns
-        -------
-        recording : schemas.recordings.Recording
-            The created recording.
-        """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        path = recording.path
-        if not path.is_absolute():
-            path = audio_dir / recording.path
-
-        if not path.is_file():
-            raise FileNotFoundError(f"File {path} does not exist.")
-
-        created = await self.create_from_data(
-            session,
-            path=path.relative_to(audio_dir),
-            time_expansion=recording.time_expansion,
-            date=recording.date,
-            time=recording.time,
-            latitude=recording.latitude,
-            longitude=recording.longitude,
-            rights=recording.rights,
-            uuid=recording.uuid,
-            hash=recording.hash,
-            duration=recording.duration,
-            samplerate=recording.samplerate,
-            channels=recording.channels,
-        )
-
-        for owner in recording.owners:
-            owner = await users.from_soundevent(session, owner)
-            created = await self.add_owner(session, created, owner)
-
-        for se_tag in recording.tags:
-            tag = await tags.from_soundevent(session, se_tag)
-            created = await self.add_tag(session, created, tag)
-
-        for note in recording.notes:
-            note = await notes.from_soundevent(session, note)
-            created = await self.add_note(session, created, note)
-
-        for feature in recording.features:
-            feature = await features.from_soundevent(session, feature)
-            created = await self.add_feature(
-                session,
-                created,
-                feature,
-            )
-
-        return created
-
     def to_soundevent(
         self,
         recording: schemas.Recording,
-        audio_dir: Path | None = None,
         *,
         path: Path | None = None,
     ) -> data.Recording:
@@ -752,8 +719,6 @@ class RecordingAPI(
         ----------
         recording
             The recording to create the soundevent.Recording from.
-        audio_dir
-            Deprecated. Pass the recording file reference as ``path``.
         path
             Audio path or portable export reference supplied by the caller.
 
@@ -763,12 +728,9 @@ class RecordingAPI(
             The created soundevent.Recording.
         """
         if path is None:
-            message = "Recording conversion requires a file path"
-            if audio_dir is not None:
-                message += (
-                    "; an audio directory alone does not identify the file"
-                )
-            raise exceptions.NotFoundError(message)
+            raise exceptions.NotFoundError(
+                "Recording conversion requires a file path"
+            )
 
         rec_tags = [tags.to_soundevent(tag) for tag in recording.tags]
 

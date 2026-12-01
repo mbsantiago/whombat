@@ -428,7 +428,6 @@ class SoundEventAPI(
         self,
         session: AsyncSession,
         sound_event: schemas.SoundEvent,
-        audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
         *,
         recording_path: Path | None = None,
@@ -450,9 +449,7 @@ class SoundEventAPI(
         return data.SoundEvent(
             uuid=sound_event.uuid,
             geometry=sound_event.geometry,
-            recording=recordings.to_soundevent(
-                recording, audio_dir=audio_dir, path=recording_path
-            ),
+            recording=recordings.to_soundevent(recording, path=recording_path),
             features=[features.to_soundevent(f) for f in sound_event.features],
         )
 
