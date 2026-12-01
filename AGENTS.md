@@ -15,6 +15,7 @@
 
 ## Testing rules
 
+- Test one behavior per test. If the test name joins two outcomes with “and,” split them into separate tests by default. Keep assertions together when they verify the same outcome.
 - Keep tests focused on the contracts users rely on. Add lower-level tests when a lower-level API is itself a supported contract.
 - Test behavior Whombat introduces, including its integration choices; rely on built-in and third-party libraries' own tests for their behavior.
 - Add tests that protect meaningful behavior or regressions; weigh their value against runtime and maintenance cost.
