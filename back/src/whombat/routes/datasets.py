@@ -4,7 +4,7 @@ import datetime
 import logging
 from collections.abc import Sequence
 from io import StringIO
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Annotated
 from uuid import UUID
 
@@ -30,6 +30,7 @@ from whombat.core.storages import (
 from whombat.filters.datasets import DatasetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
 from whombat.routes.types import Limit, Offset
+from whombat.schemas.dataset_import import DatasetImportReport
 
 __all__ = [
     "dataset_router",
@@ -65,6 +66,53 @@ class DatasetInfo(DatasetResponse):
     """REST dataset details with the current number of registered recordings."""
 
     recording_count: int
+
+
+def _log_dataset_report(
+    report: schemas.RegistrationReport | DatasetImportReport,
+    *,
+    dataset_uuid: UUID | None = None,
+) -> None:
+    """Log the failure summary followed by the affected recordings."""
+    failures = report.failures
+    if not failures:
+        return
+
+    if isinstance(report, DatasetImportReport):
+        counts = report.counts
+        logger.warning(
+            "Dataset AOEF import: %d of %d recordings failed",
+            counts.failures,
+            counts.total,
+        )
+    else:
+        counts = report.counts
+        logger.warning(
+            "Dataset %s registration: %s registered, %s duplicates, %s failed",
+            dataset_uuid,
+            counts.registered,
+            counts.duplicates,
+            counts.failures,
+        )
+
+    for failure in failures:
+        filename = PureWindowsPath(failure.locator).name
+        if isinstance(failure, schemas.RegistrationFailure):
+            logger.info(
+                "Dataset %s registration failed for %r at %s: %s. Error: %s",
+                dataset_uuid,
+                filename,
+                failure.stage,
+                failure.code,
+                failure.error,
+            )
+        else:
+            logger.info(
+                "Dataset AOEF import failed for recording %s (%r): %s",
+                failure.source_uuid,
+                filename,
+                type(failure.error).__name__,
+            )
 
 
 async def _with_recording_counts(
@@ -172,15 +220,7 @@ async def create_dataset(
         raise HTTPException(503, "Dataset storage unavailable") from error
 
     await session.commit()
-    counts = report.counts
-    if counts.failures:
-        logger.warning(
-            "Dataset %s registration: %d registered, %d duplicates, %d failed",
-            created.uuid,
-            counts.registered,
-            counts.duplicates,
-            counts.failures,
-        )
+    _log_dataset_report(report, dataset_uuid=created.uuid)
     return DatasetResponse.model_validate(created)
 
 
@@ -299,13 +339,7 @@ async def import_dataset(
         dataset.file,
         storage_config=LocalDatasetStorageConfig(base_dir=root),
     )
-    failures = sum(entry.error is not None for entry in report.entries)
-    if failures:
-        logger.warning(
-            "Dataset AOEF import: %d of %d recordings failed",
-            failures,
-            len(report.entries),
-        )
+    _log_dataset_report(report)
     if report.dataset is None:
         raise exceptions.DataFormatError(
             "No recordings could be imported", format="aoef-dataset"

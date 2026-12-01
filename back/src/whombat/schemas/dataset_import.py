@@ -24,8 +24,26 @@ class DatasetImportEntry:
 
 
 @dataclass(frozen=True)
+class DatasetImportCounts:
+    """Counts of source recordings and failures in an import."""
+
+    total: int
+    failures: int
+
+
+@dataclass(frozen=True)
 class DatasetImportReport:
     """Imported dataset and the outcomes for all recording entries."""
 
     dataset: Dataset | None
     entries: list[DatasetImportEntry]
+
+    @property
+    def failures(self) -> list[DatasetImportEntry]:
+        """Return the entries carrying an import error."""
+        return [entry for entry in self.entries if entry.error is not None]
+
+    @property
+    def counts(self) -> DatasetImportCounts:
+        """Count the attempted and failed recording imports."""
+        return DatasetImportCounts(len(self.entries), len(self.failures))

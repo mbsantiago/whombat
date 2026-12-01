@@ -1,9 +1,11 @@
 import json
+import logging
 from collections.abc import Callable
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+import pytest
 from fastapi.testclient import TestClient
 from soundevent import data
 from soundevent.io import aoef
@@ -73,6 +75,45 @@ class TestCreateDataset:
         )
         assert detail.status_code == 200
         assert detail.json()["recording_count"] == 1
+
+    def test_logs_each_failed_registration_at_info(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        for name in ("bad-a.wav", "bad-b.wav"):
+            (tmp_path / name).write_bytes(b"invalid audio")
+
+        logger_name = "whombat.routes.datasets"
+        with caplog.at_level(logging.INFO, logger=logger_name):
+            response = client.post(
+                "/api/v1/datasets/",
+                json={"name": "Scan failures", "audio_dir": str(tmp_path)},
+                cookies=cookies,
+            )
+
+        assert response.status_code == 200, response.text
+        uuid = response.json()["uuid"]
+        assert [
+            (record.levelno, record.getMessage().partition(". Error:")[0])
+            for record in caplog.records
+            if record.name == logger_name
+        ] == [
+            (
+                logging.WARNING,
+                f"Dataset {uuid} registration: 0 registered, 0 duplicates, 2 failed",
+            ),
+            (
+                logging.INFO,
+                f"Dataset {uuid} registration failed for 'bad-a.wav' at scan: unreadable_audio",
+            ),
+            (
+                logging.INFO,
+                f"Dataset {uuid} registration failed for 'bad-b.wav' at scan: unreadable_audio",
+            ),
+        ]
 
     def test_unavailable_root_returns_storage_error(
         self, client: TestClient, cookies: dict[str, str], tmp_path: Path
@@ -152,6 +193,56 @@ class TestDatasetInfo:
             item for item in items if item["uuid"] == str(dataset.uuid)
         )
         assert info["recording_count"] == 1
+
+
+class TestImportDatasetLogging:
+    def test_logs_each_failed_recording_at_info(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        dataset_dir: Path,
+        random_wav_factory: Callable[..., Path],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        files = [
+            random_wav_factory(dataset_dir / name)
+            for name in ("valid.wav", "missing-a.wav", "missing-b.wav")
+        ]
+        recordings = [data.Recording.from_file(file) for file in files]
+        document = aoef.to_aeof(
+            data.Dataset(name="Partial import", recordings=recordings),
+            audio_dir=dataset_dir,
+        )
+        for file in files[1:]:
+            file.unlink()
+
+        logger_name = "whombat.routes.datasets"
+        with caplog.at_level(logging.INFO, logger=logger_name):
+            response = client.post(
+                "/api/v1/datasets/import/",
+                files={
+                    "dataset": ("dataset.json", document.model_dump_json())
+                },
+                data={"audio_dir": str(dataset_dir)},
+                cookies=cookies,
+            )
+
+        assert response.status_code == 200, response.text
+        assert [
+            (record.levelno, record.getMessage())
+            for record in caplog.records
+            if record.name == logger_name
+        ] == [
+            (logging.WARNING, "Dataset AOEF import: 2 of 3 recordings failed"),
+            (
+                logging.INFO,
+                f"Dataset AOEF import failed for recording {recordings[1].uuid} ('missing-a.wav'): RecordingNotFoundError",
+            ),
+            (
+                logging.INFO,
+                f"Dataset AOEF import failed for recording {recordings[2].uuid} ('missing-b.wav'): RecordingNotFoundError",
+            ),
+        ]
 
 
 class TestExportDataset:
