@@ -4,12 +4,19 @@ import datetime
 import logging
 from collections.abc import Sequence
 from io import StringIO
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from pydantic import DirectoryPath
+from pydantic import (
+    BaseModel,
+    DirectoryPath,
+    Field,
+    ValidationError,
+    computed_field,
+)
 from soundevent.io.aoef import DatasetObject
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -33,7 +40,28 @@ dataset_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-class DatasetInfo(schemas.Dataset):
+class DatasetCreateFromDirectory(BaseModel):
+    """Dataset creation request from the local-directory form."""
+
+    name: str = Field(min_length=1)
+    description: str | None = None
+    audio_dir: Path
+
+
+class DatasetResponse(schemas.Dataset):
+    """REST dataset with the local audio directory used by the web app."""
+
+    @computed_field
+    @property
+    def audio_dir(self) -> Path | None:
+        """Return the configured local storage root."""
+        if self.storage is None:
+            return None
+
+        return self.storage.config.base_dir
+
+
+class DatasetInfo(DatasetResponse):
     """REST dataset details with the current number of registered recordings."""
 
     recording_count: int
@@ -110,19 +138,33 @@ async def get_datasets(
 
 @dataset_router.post(
     "/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def create_dataset(
     session: Session,
-    dataset: schemas.DatasetCreate,
+    dataset: schemas.DatasetCreate | DatasetCreateFromDirectory,
 ):
     """Create a dataset and register discovered audio files."""
+    if isinstance(dataset, DatasetCreateFromDirectory):
+        try:
+            storage = schemas.DatasetStorageCreate(
+                config=schemas.LocalDatasetStorageConfigCreate(
+                    base_dir=dataset.audio_dir
+                )
+            )
+        except ValidationError as error:
+            raise HTTPException(
+                422, "Dataset audio directory must be absolute"
+            ) from error
+    else:
+        storage = dataset.storage
+
     try:
         created, report = await api.datasets.create_and_register_recordings(
             session,
             name=dataset.name,
             description=dataset.description,
-            storage=dataset.storage,
+            storage=storage,
         )
     except StoragePermissionError as error:
         raise HTTPException(403, "Dataset storage access denied") from error
@@ -139,12 +181,12 @@ async def create_dataset(
             counts.duplicates,
             counts.failures,
         )
-    return created
+    return DatasetResponse.model_validate(created)
 
 
 @dataset_router.patch(
     "/detail/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def update_dataset(
     session: Session,
@@ -155,7 +197,7 @@ async def update_dataset(
     dataset = await api.datasets.get(session, dataset_uuid)
     updated = await api.datasets.update(session, dataset, data)
     await session.commit()
-    return updated
+    return DatasetResponse.model_validate(updated)
 
 
 @dataset_router.get(
@@ -173,7 +215,7 @@ async def get_file_state(
 
 @dataset_router.delete(
     "/detail/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def delete_dataset(
     session: Session,
@@ -193,7 +235,7 @@ async def delete_dataset(
         ) from error
 
     await session.commit()
-    return deleted
+    return DatasetResponse.model_validate(deleted)
 
 
 @dataset_router.get(
@@ -238,7 +280,7 @@ async def download_dataset_csv(
 
 @dataset_router.post(
     "/import/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def import_dataset(
     session: Session,
@@ -269,4 +311,4 @@ async def import_dataset(
             "No recordings could be imported", format="aoef-dataset"
         )
     await session.commit()
-    return report.dataset
+    return DatasetResponse.model_validate(report.dataset)

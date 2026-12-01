@@ -21,6 +21,24 @@ def _canonical_uuid(path: Path) -> str:
 
 
 class TestCreateDataset:
+    def test_accepts_audio_directory_from_the_web_form(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "external-audio"
+        root.mkdir()
+        response = client.post(
+            "/api/v1/datasets/",
+            json={"name": "Web form", "audio_dir": str(root)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["audio_dir"] == str(root)
+        assert response.json()["storage"]["config"]["base_dir"] == str(root)
+
     def test_registers_audio_from_an_absolute_root(
         self,
         client: TestClient,
@@ -76,6 +94,26 @@ class TestCreateDataset:
 
 
 class TestDatasetInfo:
+    def test_list_and_detail_expose_the_configured_audio_directory(
+        self,
+        client: TestClient,
+        dataset: schemas.Dataset,
+        dataset_dir: Path,
+        cookies: dict[str, str],
+    ) -> None:
+        detail = client.get(
+            "/api/v1/datasets/detail/",
+            params={"dataset_uuid": str(dataset.uuid)},
+            cookies=cookies,
+        )
+        listing = client.get("/api/v1/datasets/", cookies=cookies)
+
+        assert detail.status_code == listing.status_code == 200
+        (item,) = listing.json()["items"]
+        assert (
+            detail.json()["audio_dir"] == item["audio_dir"] == str(dataset_dir)
+        )
+
     def test_detail_shows_zero_recordings(
         self,
         client: TestClient,
