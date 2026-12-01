@@ -1,5 +1,4 @@
 import datetime
-from pathlib import Path
 
 from soundevent.io.aoef import EvaluationObject
 from sqlalchemy import insert, select, tuple_
@@ -14,7 +13,7 @@ from whombat.api.io.aoef.features import (
     get_feature_names,
     import_feature_names,
 )
-from whombat.api.io.aoef.recordings import get_recordings
+from whombat.api.io.aoef.recordings import resolve_recording_references
 from whombat.api.io.aoef.sound_event_annotations import (
     get_sound_event_annotations,
 )
@@ -33,8 +32,7 @@ from whombat.schemas.users import SimpleUser
 async def import_evaluation(
     session: AsyncSession,
     obj: dict,
-    audio_dir: Path,
-    base_audio_dir: Path,
+    *,
     imported_by: SimpleUser,
 ) -> models.Evaluation:
     if not isinstance(obj, dict):
@@ -45,22 +43,13 @@ async def import_evaluation(
 
     data = obj["data"]
     eval_obj = EvaluationObject.model_validate(data)
+    recordings = await resolve_recording_references(session, eval_obj)
 
     tags = await import_tags(session, eval_obj.tags or [])
     users = await import_users(session, eval_obj.users or [])
     feature_names = await get_feature_names(
         session,
         eval_obj,
-    )
-    recordings = await get_recordings(
-        session,
-        eval_obj,
-        tags=tags,
-        users=users,
-        feature_names=feature_names,
-        audio_dir=audio_dir,
-        base_audio_dir=base_audio_dir,
-        should_import=False,
     )
     clips = await get_clips(
         session,

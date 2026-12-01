@@ -97,7 +97,6 @@ def get_model_runs_router(settings: WhombatSettings) -> APIRouter:
         session: Session,
         model_run_uuid: UUID,
         evaluation_set_uuid: UUID,
-        settings: WhombatSettings,
         user: Annotated[schemas.SimpleUser, Depends(active_user)],
     ) -> schemas.Evaluation:
         model_run = await api.model_runs.get(session, model_run_uuid)
@@ -108,7 +107,6 @@ def get_model_runs_router(settings: WhombatSettings) -> APIRouter:
             session,
             model_run,
             evaluation_set,
-            audio_dir=settings.audio_dir,
             user=user,
         )
         await session.commit()
@@ -130,7 +128,7 @@ def get_model_runs_router(settings: WhombatSettings) -> APIRouter:
         session: Session,
         model_run: UploadFile,
         evaluation_set_uuid: Annotated[UUID, Body()],
-        settings: WhombatSettings,
+        dataset_uuid: UUID | None = None,
     ) -> schemas.ModelRun:
         """Import model run."""
         evaluation_set = await api.evaluation_sets.get(
@@ -138,15 +136,14 @@ def get_model_runs_router(settings: WhombatSettings) -> APIRouter:
             evaluation_set_uuid,
         )
 
-        db_model_run = await aoef.import_model_run(
-            session,
-            model_run.file,
-            audio_dir=settings.audio_dir,
-            base_audio_dir=settings.audio_dir,
+        dataset = (
+            await api.datasets.get(session, dataset_uuid)
+            if dataset_uuid is not None
+            else None
         )
-
-        await session.commit()
-        await session.refresh(db_model_run)
+        db_model_run = await aoef.import_model_run(
+            session, model_run.file, dataset=dataset
+        )
         data = schemas.ModelRun.model_validate(db_model_run)
 
         await api.evaluation_sets.add_model_run(

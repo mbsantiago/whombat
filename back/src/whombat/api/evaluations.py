@@ -307,7 +307,6 @@ class EvaluationAPI(
         session: AsyncSession,
         model_run: schemas.ModelRun,
         evaluation_set: schemas.EvaluationSet,
-        audio_dir: Path,
         user: schemas.SimpleUser,
     ) -> schemas.Evaluation:
         model_run_se = await model_runs.to_soundevent(
@@ -328,8 +327,6 @@ class EvaluationAPI(
         db_eval = await import_evaluation(
             session,
             obj.model_dump(),
-            audio_dir=audio_dir,
-            base_audio_dir=audio_dir,
             imported_by=user,
         )
 

@@ -195,6 +195,8 @@ class ClipPredictionAPI(
         session: AsyncSession,
         clip_prediction: schemas.ClipPrediction,
         audio_dir: Path | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.ClipPrediction:
         """Convert a clip prediction to an object in soundevent format.
 
@@ -221,12 +223,15 @@ class ClipPredictionAPI(
                 prediction,
                 audio_dir=audio_dir,
                 recording=clip_prediction.clip.recording,
+                recording_path=recording_path,
             )
             for prediction in clip_prediction.sound_events
         ]
         return data.ClipPrediction(
             uuid=clip_prediction.uuid,
-            clip=clips.to_soundevent(clip_prediction.clip),
+            clip=clips.to_soundevent(
+                clip_prediction.clip, recording_path=recording_path
+            ),
             tags=predicted_tags,
             sound_events=sound_events,
         )

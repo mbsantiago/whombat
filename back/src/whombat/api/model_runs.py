@@ -1,6 +1,5 @@
 """API functions to interact with model runs."""
 
-from pathlib import Path
 from typing import Sequence
 from uuid import UUID
 
@@ -11,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import exceptions, models, schemas
 from whombat.api.clip_predictions import clip_predictions
 from whombat.api.common import BaseAPI, create_object
+from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.filters.base import Filter
 from whombat.filters.clip_predictions import ModelRunFilter
 
@@ -171,11 +171,35 @@ class ModelRunAPI(
         self,
         session: AsyncSession,
         obj: schemas.ModelRun,
-        audio_dir: Path | None = None,
+        *,
+        dataset: schemas.Dataset | None = None,
     ) -> data.ModelRun:
+        """Convert a model run and its recording locators to soundevent.
+
+        Parameters
+        ----------
+        session
+            Database session.
+        obj
+            Model run to convert.
+        dataset
+            Dataset supplying the recording locators. Defaults to the local
+            binding with the lowest dataset ID for each recording.
+
+        Returns
+        -------
+        data.ModelRun
+            The model run with portable recording paths.
+        """
         predictions, _ = await self.get_clip_predictions(
             session, obj, limit=-1
         )
+        paths = await get_export_recording_paths(
+            session,
+            {prediction.clip.recording.id for prediction in predictions},
+            dataset,
+        )
+
         return data.ModelRun(
             uuid=obj.uuid,
             created_on=obj.created_on,
@@ -191,7 +215,7 @@ class ModelRunAPI(
                 await clip_predictions.to_soundevent(
                     session,
                     cp,
-                    audio_dir=audio_dir,
+                    recording_path=paths[cp.clip.recording.id],
                 )
                 for cp in predictions
             ],

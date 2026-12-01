@@ -171,7 +171,7 @@ def _get_imported_recording_uuids(
 
 async def resolve_recording_references(
     session: AsyncSession,
-    obj: AnnotationSetObject,
+    obj: AnnotationSetObject | EvaluationObject | PredictionSetObject,
     *,
     dataset: schemas.Dataset | None = None,
     dataset_import: DatasetImportReport | None = None,

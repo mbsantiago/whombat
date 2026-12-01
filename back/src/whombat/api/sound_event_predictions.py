@@ -225,6 +225,8 @@ class SoundEventPredictionAPI(
         sound_event_prediction: schemas.SoundEventPrediction,
         audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.SoundEventPrediction:
         """Get the the sound event prediction in `soundevent` format.
 
@@ -243,6 +245,7 @@ class SoundEventPredictionAPI(
             sound_event_prediction.sound_event,
             audio_dir=audio_dir,
             recording=recording,
+            recording_path=recording_path,
         )
 
         return data.SoundEventPrediction(

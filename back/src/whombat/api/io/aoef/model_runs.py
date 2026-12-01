@@ -8,31 +8,58 @@ from soundevent.io.aoef import ModelRunObject
 from sqlalchemy import insert, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import models
+from whombat import exceptions, models, schemas
 from whombat.api.io.aoef.clip_predictions import get_clip_predictions
 from whombat.api.io.aoef.clips import get_clips
 from whombat.api.io.aoef.features import get_feature_names
-from whombat.api.io.aoef.recordings import get_recordings
+from whombat.api.io.aoef.recordings import resolve_recording_references
 from whombat.api.io.aoef.sound_event_predictions import (
     get_sound_event_predictions,
 )
 from whombat.api.io.aoef.sound_events import get_sound_events
 from whombat.api.io.aoef.tags import import_tags
 from whombat.api.io.aoef.users import import_users
+from whombat.schemas.dataset_import import DatasetImportReport
 
 
 async def import_model_run(
     session: AsyncSession,
     src: Path | BinaryIO | str,
-    audio_dir: Path,
-    base_audio_dir: Path,
+    *,
+    dataset: schemas.Dataset | None = None,
+    dataset_import: DatasetImportReport | None = None,
 ) -> models.ModelRun:
-    """Import model run."""
-    if isinstance(src, (Path, str)):
-        with open(src, "r") as file:
-            data = json.load(file)
-    else:
-        data = json.loads(src.read())
+    """Import an AOEF model run for existing recordings and clips.
+
+    Parameters
+    ----------
+    session
+        Caller-owned transaction.
+    src
+        Path or file containing a model run in AOEF format.
+    dataset
+        Dataset that supplies the recordings.
+    dataset_import
+        Verified recording identities from a prior dataset import. Supplies
+        the dataset and maps hashless legacy references.
+
+    Returns
+    -------
+    models.ModelRun
+        Imported model run.
+    """
+    try:
+        if isinstance(src, (Path, str)):
+            with open(src, "r") as file:
+                data = json.load(file)
+        else:
+            data = json.loads(src.read())
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise exceptions.DataFormatError(
+            "Expected a JSON file in AOEF format.",
+            format="json",
+            details=str(exc),
+        ) from exc
 
     if not isinstance(data, dict):
         raise TypeError(f"Expected dict, got {type(data)}")
@@ -41,24 +68,17 @@ async def import_model_run(
         raise ValueError("Missing 'data' key")
 
     obj = ModelRunObject.model_validate(data["data"])
+    recordings = await resolve_recording_references(
+        session, obj, dataset=dataset, dataset_import=dataset_import
+    )
 
     model_run = await get_or_create_model_run(session, obj)
 
     tags = await import_tags(session, obj.tags or [])
-    users = await import_users(session, obj.users or [])
+    await import_users(session, obj.users or [])
     feature_names = await get_feature_names(
         session,
         obj,
-    )
-    recordings = await get_recordings(
-        session,
-        obj,
-        tags=tags,
-        users=users,
-        feature_names=feature_names,
-        audio_dir=audio_dir,
-        base_audio_dir=base_audio_dir,
-        should_import=False,
     )
     clips = await get_clips(
         session,
