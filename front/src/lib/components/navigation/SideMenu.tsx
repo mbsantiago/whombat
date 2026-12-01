@@ -178,7 +178,7 @@ export function SideMenu({
       <div className="flex grow flex-col justify-between overflow-y-auto overflow-x-hidden bg-stone-50 dark:bg-stone-800">
         <div className="flex flex-col items-center">
           <div className="px-2 py-4">
-            <WhombatIcon width={46} height={46} />
+            <WhombatIcon width={46} />
           </div>
           <MainNavigation pathname={pathname} />
         </div>

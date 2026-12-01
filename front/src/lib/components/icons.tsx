@@ -86,8 +86,24 @@ import {
 import Image from "next/image";
 import { type ComponentProps, type HTMLProps } from "react";
 
-function WhombatIcon(props: Omit<ComponentProps<typeof Image>, "src" | "alt">) {
-  return <Image alt="Whombat Logo" src="/whombat.svg" {...props} />;
+function WhombatIcon({
+  width,
+  style,
+  ...props
+}: Omit<ComponentProps<typeof Image>, "src" | "alt" | "width" | "height"> & {
+  width: number;
+}) {
+  return (
+    <Image
+      alt="Whombat Logo"
+      src="/whombat.svg"
+      width={width}
+      height={Math.round((width * 2) / 3)}
+      loading="eager"
+      style={{ height: "auto", ...style }}
+      {...props}
+    />
+  );
 }
 
 function BoundingBoxIcon(props: HTMLProps<SVGSVGElement>) {

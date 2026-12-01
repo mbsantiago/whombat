@@ -9,7 +9,7 @@ export default function Page() {
       <Hero text="About Whombat" />
       <div className="p-6 flex flex-col items-center gap-4">
         <div className="flex flex-col items-center p-4">
-          <WhombatIcon width={128} height={128} />
+          <WhombatIcon width={128} />
           <h1 className="font-sans font-bold text-emerald-500 underline decoration-8 text-6xl">
             Whombat
           </h1>

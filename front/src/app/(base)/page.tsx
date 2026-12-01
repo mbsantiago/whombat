@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-
+import { WhombatIcon } from "@/lib/components/icons";
 import Card from "@/lib/components/ui/Card";
 import Link from "@/lib/components/ui/Link";
 
@@ -12,13 +11,7 @@ export default function Page() {
         <h1 className="text-center text-7xl">
           <span className="text-6xl font-thin">Welcome to</span>
           <br />
-          <Image
-            src="/whombat.svg"
-            alt="logo"
-            width={100}
-            height={100}
-            className="m-2 inline"
-          />
+          <WhombatIcon width={100} className="m-2 inline" />
           <span className="font-sans font-bold text-emerald-500 underline decoration-8">
             Whombat
           </span>
