@@ -3,10 +3,11 @@
 from uuid import UUID
 
 from soundevent import data
-from sqlalchemy import Select, or_
+from sqlalchemy import Select
 
 from whombat import models
 from whombat.filters import base
+from whombat.filters.recordings import matching_recording_ids
 
 __all__ = [
     "AnnotationProjectFilter",
@@ -227,31 +228,24 @@ class DatasetFilter(base.Filter):
 
 
 class SearchRecordingsFilter(base.Filter):
-    """Filter recordings by the dataset they are in."""
+    """Search tasks by their recording locators within an optional dataset."""
 
     search_recordings: str | None = None
+    dataset__eq: UUID | None = None
 
     def filter(self, query: Select) -> Select:
-        """Filter the query."""
-        query = (
-            query.join(
-                models.ClipAnnotation,
-                models.AnnotationTask.clip_annotation_id
-                == models.ClipAnnotation.id,
-            )
-            .join(
-                models.Clip,
-                models.ClipAnnotation.clip_id == models.Clip.id,
-            )
-            .join(
-                models.Recording,
-                models.Recording.id == models.Clip.recording_id,
+        """Filter tasks by the bindings of their clips' recordings."""
+        if self.search_recordings is None and self.dataset__eq is None:
+            return query
+
+        recording_ids = matching_recording_ids(
+            self.search_recordings, self.dataset__eq
+        )
+        return query.where(
+            models.AnnotationTask.clip.has(
+                models.Clip.recording_id.in_(recording_ids)
             )
         )
-        fields = [models.Recording.path]
-
-        term = f"%{self.search_recordings}%"
-        return query.where(or_(*[field.ilike(term) for field in fields]))
 
 
 class SoundEventAnnotationTagFilter(base.Filter):
@@ -314,7 +308,6 @@ AnnotationTaskFilter = base.combine(
     completed=IsCompletedFilter,
     assigned=IsAssignedFilter,
     annotation_project=AnnotationProjectFilter,
-    dataset=DatasetFilter,
     recording_tag=RecordingTagFilter,
     sound_event_annotation_tag=SoundEventAnnotationTagFilter,
 )

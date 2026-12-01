@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import schemas
+from whombat import api, schemas
 from whombat.system import create_app
 from whombat.system.settings import Settings, get_settings
 
@@ -31,3 +34,29 @@ def cookies(client: TestClient, user: schemas.SimpleUser) -> dict[str, str]:
     assert response.status_code == 204
     name, value = response.headers["set-cookie"].split(";")[0].split("=")
     return {name: value}
+
+
+@pytest.fixture
+async def alternate_recording_dataset(
+    session: AsyncSession,
+    dataset_dir: Path,
+    dataset_recording: schemas.Recording,
+    tmp_path: Path,
+) -> schemas.Dataset:
+    root = tmp_path / "alternate"
+    root.mkdir()
+    (root / "other_audio.wav").write_bytes(
+        (dataset_dir / "test_audio.wav").read_bytes()
+    )
+    dataset = await api.datasets.create(
+        session,
+        name="Alternate dataset",
+        storage=schemas.DatasetStorageCreate(
+            config=schemas.LocalDatasetStorageConfigCreate(base_dir=root)
+        ),
+    )
+    await api.datasets.add_recording(
+        session, dataset, dataset_recording, "other_audio.wav"
+    )
+    await session.commit()
+    return dataset
