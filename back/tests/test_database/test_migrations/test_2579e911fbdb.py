@@ -284,7 +284,7 @@ def test_upgrade_binds_recordings_under_a_dataset_root(
 
 
 def test_upgrade_reports_unbound_recordings_with_dependent_work(
-    alembic_runner, orphan_recording_row, alembic_engine
+    alembic_runner, orphan_recording_row, alembic_engine, caplog
 ):
     with alembic_engine.begin() as conn:
         conn.exec_driver_sql(
@@ -302,6 +302,13 @@ def test_upgrade_reports_unbound_recordings_with_dependent_work(
     with pytest.raises(ValueError, match="referenced by clip"):
         alembic_runner.migrate_up_one()
 
+    assert "Migration step failed: Backfill recording bindings" in caplog.text
+    assert (
+        f"Recording {orphan_recording_row['id']} has no dataset binding"
+        in caplog.text
+    )
+    assert orphan_recording_row["path"] in caplog.text
+
     with alembic_engine.connect() as conn:
         remaining = conn.exec_driver_sql(
             "SELECT id FROM recording WHERE id = ?",
@@ -315,7 +322,10 @@ def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(
     alembic_engine,
     migrated_dataset_row,
     orphan_recording_row,
+    tmp_path: Path,
+    caplog,
 ) -> None:
+    write_settings_to_file(Settings(audio_dir=tmp_path))
     with alembic_engine.begin() as conn:
         conn.exec_driver_sql(
             "INSERT INTO dataset_recording (dataset_id, recording_id, path, created_on) VALUES (?, ?, ?, ?)",
@@ -329,17 +339,19 @@ def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(
 
     alembic_runner.migrate_up_one()
 
+    assert "has a stale dataset binding" in caplog.text
+    assert orphan_recording_row["path"] in caplog.text
+    assert "dataset-a/audio/orphan.wav" in caplog.text
+
     with alembic_engine.begin() as conn:
         binding = conn.exec_driver_sql(
             "SELECT path FROM dataset_recording WHERE dataset_id = ? AND recording_id = ?",
             (migrated_dataset_row.id, orphan_recording_row["id"]),
         ).scalar_one()
-        legacy_path = conn.exec_driver_sql(
-            "SELECT path FROM recording WHERE id = ?",
-            (orphan_recording_row["id"],),
-        ).scalar_one()
         assert binding == orphan_recording_row["path"]
-        assert legacy_path == orphan_recording_row["path"]
+        assert "path" not in {
+            column["name"] for column in inspect(conn).get_columns("recording")
+        }
 
         conn.exec_driver_sql(
             "INSERT INTO recording (uuid, hash, duration, samplerate, channels, time_expansion, created_on) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -353,13 +365,6 @@ def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(
                 datetime.now(timezone.utc).isoformat(),
             ),
         )
-        assert (
-            conn.exec_driver_sql(
-                "SELECT path FROM recording WHERE hash = ?",
-                ("sha256:" + "b" * 64,),
-            ).scalar_one()
-            is None
-        )
 
         conn.exec_driver_sql(
             "DELETE FROM recording WHERE hash = ?",
@@ -368,10 +373,149 @@ def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(
 
     alembic_runner.migrate_down_one()
     with alembic_engine.connect() as conn:
+        assert conn.exec_driver_sql(
+            "SELECT path FROM recording WHERE id = ?",
+            (orphan_recording_row["id"],),
+        ).scalar_one() == str(
+            tmp_path
+            / migrated_dataset_row.audio_dir
+            / orphan_recording_row["path"]
+        )
+        assert conn.exec_driver_sql(
+            "SELECT audio_dir FROM dataset WHERE id = ?",
+            (migrated_dataset_row.id,),
+        ).scalar_one() == str(tmp_path / migrated_dataset_row.audio_dir)
         assert (
             conn.exec_driver_sql(
                 "SELECT path FROM dataset_recording WHERE dataset_id = ? AND recording_id = ?",
                 (migrated_dataset_row.id, orphan_recording_row["id"]),
+            ).scalar_one()
+            == orphan_recording_row["path"]
+        )
+
+
+@pytest.mark.usefixtures("migrated_dataset_row")
+def test_downgrade_reports_unbound_recording_before_changing_schema(
+    alembic_runner, alembic_engine, caplog
+) -> None:
+    alembic_runner.migrate_up_one()
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO recording (id, uuid, hash, duration, samplerate, channels, time_expansion, created_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                42,
+                str(uuid4()),
+                "sha256:" + "b" * 64,
+                1.0,
+                8000,
+                1,
+                1.0,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    with pytest.raises(ValueError, match="without dataset bindings"):
+        alembic_runner.migrate_down_one()
+
+    assert (
+        "Recording 42 requires a dataset binding before downgrade"
+        in caplog.text
+    )
+    with alembic_engine.connect() as conn:
+        assert inspect(conn).has_table("dataset_storage")
+        assert "audio_dir" not in {
+            column["name"] for column in inspect(conn).get_columns("dataset")
+        }
+
+
+@pytest.mark.usefixtures("migrated_dataset_row")
+def test_downgrade_rejects_multiple_locations_for_one_recording(
+    alembic_runner,
+    alembic_engine,
+    orphan_recording_row,
+    tmp_path: Path,
+) -> None:
+    write_settings_to_file(Settings(audio_dir=tmp_path))
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE recording SET path = ? WHERE id = ?",
+            ("dataset-a/audio/orphan.wav", orphan_recording_row["id"]),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO dataset (id, uuid, name, audio_dir, created_on) VALUES (?, ?, ?, ?, ?)",
+            (
+                2,
+                str(uuid4()),
+                "dataset-b",
+                "dataset-b/audio",
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    alembic_runner.migrate_up_one()
+    with alembic_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO dataset_recording (dataset_id, recording_id, path, created_on) VALUES (?, ?, ?, ?)",
+            (
+                2,
+                orphan_recording_row["id"],
+                "orphan.wav",
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    with pytest.raises(ValueError, match="ambiguous legacy paths"):
+        alembic_runner.migrate_down_one()
+
+    with alembic_engine.connect() as conn:
+        assert inspect(conn).has_table("dataset_storage")
+        assert (
+            conn.exec_driver_sql(
+                "SELECT version_num FROM alembic_version"
+            ).scalar_one()
+            == "2579e911fbdb"
+        )
+
+
+@pytest.mark.usefixtures("migrated_dataset_row")
+def test_failed_sqlite_fk_check_rolls_back_upgrade(
+    alembic_runner,
+    alembic_engine,
+    orphan_recording_row,
+    tmp_path: Path,
+) -> None:
+    write_settings_to_file(Settings(audio_dir=tmp_path))
+    with alembic_engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.exec_driver_sql(
+            "INSERT INTO dataset_recording (dataset_id, recording_id, path, created_on) VALUES (?, ?, ?, ?)",
+            (99, 99, "dangling.wav", datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+        conn.commit()
+
+    with pytest.raises(
+        ValueError, match="SQLite migration foreign key check failed"
+    ):
+        alembic_runner.migrate_up_one()
+
+    with alembic_engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+        assert (
+            conn.exec_driver_sql(
+                "SELECT version_num FROM alembic_version"
+            ).scalar_one()
+            == "a8a44e0eea11"
+        )
+        assert not inspect(conn).has_table("dataset_storage")
+        assert "audio_dir" in {
+            column["name"] for column in inspect(conn).get_columns("dataset")
+        }
+        assert (
+            conn.exec_driver_sql(
+                "SELECT path FROM recording WHERE id = ?",
+                (orphan_recording_row["id"],),
             ).scalar_one()
             == orphan_recording_row["path"]
         )

@@ -3,6 +3,8 @@
 from pathlib import Path
 
 import pytest
+from alembic import command
+from sqlalchemy import event
 from sqlalchemy.engine import URL
 
 from whombat.system import database
@@ -49,6 +51,31 @@ def test_can_detect_database_is_ok(db_path: Path, db_url: URL):
     engine = database.create_sync_db_engine(db_url)
     with engine.connect() as conn:
         assert database.get_db_state(conn, cfg) == database.DatabaseState.OK
+
+
+def test_current_accepts_caller_managed_sqlite_transaction(db_url: URL):
+    """Read revision state through a caller-owned SQLite transaction."""
+    cfg = database.create_alembic_config(db_url, is_async=False)
+    engine = database.create_sync_db_engine(db_url)
+    with engine.begin() as conn:
+        database.models.Base.metadata.create_all(conn)
+        cfg.attributes["connection"] = conn
+        command.stamp(cfg, "head")
+        command.current(cfg)
+
+
+def test_migration_respects_sqlite_begin_hook(db_url: URL):
+    """Avoid emitting a second BEGIN when the connection hook starts one."""
+    cfg = database.create_alembic_config(db_url, is_async=False)
+    engine = database.create_sync_db_engine(db_url)
+
+    @event.listens_for(engine, "begin")
+    def begin_sqlite_transaction(connection):
+        connection.exec_driver_sql("BEGIN")
+
+    with engine.connect() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "a8a44e0eea11")
 
 
 def test_can_create_database(db_url: URL, db_path: Path):
