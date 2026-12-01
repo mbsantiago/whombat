@@ -17,6 +17,7 @@ from whombat.core.storages.exceptions import (
     InvalidLocatorError,
     RecordingNotFoundError,
     StorageConfigurationError,
+    StorageUnavailableError,
 )
 from whombat.core.storages.filesystem import (
     LocalDatasetStorageConfig,
@@ -84,6 +85,80 @@ class TestDatasetStorageConfig:
             schemas.DatasetStorageCreate.model_validate(
                 {"storage_type": "remote", "config": config.model_dump()}
             )
+
+
+class TestCreateAndRegisterRecordings:
+    async def test_registers_valid_audio_after_an_invalid_file(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "recordings"
+        root.mkdir()
+        (root / "bad.wav").write_bytes(b"invalid audio")
+        random_wav_factory(path=root / "nested" / "good.wav")
+
+        dataset, report = await api.datasets.create_and_register_recordings(
+            session, name="scanned", storage=local_storage(root)
+        )
+
+        (entry,) = report.registered
+        assert entry.locator == "nested/good.wav"
+        recordings, count = await api.datasets.get_recordings(session, dataset)
+        assert count == 1
+        assert recordings[0].uuid == entry.recording.uuid
+
+    async def test_reports_unreadable_audio(
+        self,
+        session: AsyncSession,
+        tmp_path: Path,
+    ) -> None:
+        (tmp_path / "bad.wav").write_bytes(b"invalid audio")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session, name="scanned", storage=local_storage(tmp_path)
+        )
+
+        (failure,) = report.failures
+        assert failure.locator == "bad.wav"
+        assert failure.code == "unreadable_audio"
+
+    async def test_caller_rollback_undoes_the_workflow(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "recordings"
+        random_wav_factory(path=root / "good.wav")
+        _, report = await api.datasets.create_and_register_recordings(
+            session, name="scanned", storage=local_storage(root)
+        )
+        assert report.counts.registered == 1
+
+        await session.rollback()
+
+        _, dataset_count = await api.datasets.get_many(session)
+        _, recording_count = await api.recordings.get_many(session)
+        assert dataset_count == recording_count == 0
+
+    async def test_unavailable_root_leaves_no_dataset(
+        self,
+        session: AsyncSession,
+        tmp_path: Path,
+    ) -> None:
+        with pytest.raises(StorageUnavailableError):
+            await api.datasets.create_and_register_recordings(
+                session,
+                name="scanned",
+                storage=local_storage(tmp_path / "offline"),
+            )
+
+        await session.commit()
+
+        _, count = await api.datasets.get_many(session)
+        assert count == 0
 
 
 class TestCreate:

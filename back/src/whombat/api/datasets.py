@@ -780,6 +780,45 @@ class DatasetAPI(
         self._update_cache(obj)
         return obj
 
+    async def create_and_register_recordings(
+        self,
+        session: AsyncSession,
+        name: str,
+        storage: schemas.DatasetStorageCreate,
+        description: str | None = None,
+    ) -> tuple[schemas.Dataset, schemas.RegistrationReport]:
+        """Create a dataset and register audio discovered in its storage.
+
+        Parameters
+        ----------
+        session
+            Caller-owned transaction.
+        name
+            Name of the new dataset.
+        storage
+            Storage configuration to persist and scan.
+        description
+            Optional description of the dataset.
+
+        Returns
+        -------
+        tuple[schemas.Dataset, schemas.RegistrationReport]
+            The dataset and per-file outcomes. Successful registrations remain
+            pending in the caller's transaction.
+
+        Raises
+        ------
+        StorageError
+            If discovery fails. The new dataset is rolled back.
+        """
+        async with session.begin_nested():
+            dataset = await self.create(
+                session, name=name, storage=storage, description=description
+            )
+            report = await self.scan_and_register_recordings(session, dataset)
+
+        return dataset, report
+
     async def to_dataframe(
         self,
         session: AsyncSession,

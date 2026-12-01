@@ -20,6 +20,61 @@ def _canonical_uuid(path: Path) -> str:
     )
 
 
+class TestCreateDataset:
+    def test_registers_audio_from_an_absolute_root(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        tmp_path: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        root = tmp_path / "external-audio"
+        random_wav_factory(path=root / "valid.wav")
+        (root / "bad.wav").write_bytes(b"invalid audio")
+
+        response = client.post(
+            "/api/v1/datasets/",
+            json={
+                "name": "Scanned",
+                "storage": {
+                    "storage_type": "local",
+                    "config": {"base_dir": str(root)},
+                },
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 200, response.text
+        created = response.json()
+        assert created["name"] == "Scanned"
+        assert "recording_count" not in created
+
+        detail = client.get(
+            "/api/v1/datasets/detail/",
+            params={"dataset_uuid": created["uuid"]},
+            cookies=cookies,
+        )
+        assert detail.status_code == 200
+        assert detail.json()["recording_count"] == 1
+
+    def test_unavailable_root_returns_storage_error(
+        self, client: TestClient, cookies: dict[str, str], tmp_path: Path
+    ) -> None:
+        root = tmp_path / "offline"
+        response = client.post(
+            "/api/v1/datasets/",
+            json={
+                "name": "Offline",
+                "storage": {
+                    "storage_type": "local",
+                    "config": {"base_dir": str(root)},
+                },
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Dataset storage unavailable"
+
+
 class TestDatasetInfo:
     def test_detail_shows_zero_recordings(
         self,

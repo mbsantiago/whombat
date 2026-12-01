@@ -15,7 +15,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from whombat import api, exceptions, models, schemas
-from whombat.core.storages import LocalDatasetStorageConfig
+from whombat.core.storages import (
+    LocalDatasetStorageConfig,
+    StoragePermissionError,
+    StorageUnavailableError,
+)
 from whombat.filters.datasets import DatasetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
 from whombat.routes.types import Limit, Offset
@@ -112,15 +116,29 @@ async def create_dataset(
     session: Session,
     dataset: schemas.DatasetCreate,
 ):
-    """Create a new dataset."""
-    # TODO: Orchestrate recording registration here; create persists storage only.
-    created = await api.datasets.create(
-        session,
-        name=dataset.name,
-        description=dataset.description,
-        storage=dataset.storage,
-    )
+    """Create a dataset and register discovered audio files."""
+    try:
+        created, report = await api.datasets.create_and_register_recordings(
+            session,
+            name=dataset.name,
+            description=dataset.description,
+            storage=dataset.storage,
+        )
+    except StoragePermissionError as error:
+        raise HTTPException(403, "Dataset storage access denied") from error
+    except StorageUnavailableError as error:
+        raise HTTPException(503, "Dataset storage unavailable") from error
+
     await session.commit()
+    counts = report.counts
+    if counts.failures:
+        logger.warning(
+            "Dataset %s registration: %d registered, %d duplicates, %d failed",
+            created.uuid,
+            counts.registered,
+            counts.duplicates,
+            counts.failures,
+        )
     return created
 
 
