@@ -18,6 +18,7 @@ from whombat.api.notes import notes
 from whombat.api.tags import tags
 from whombat.api.users import users
 from whombat.core import build_storage
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.create import (
     create_objects_without_duplicates,
     get_or_create_object,
@@ -90,11 +91,11 @@ class RecordingAPI(
             models.Recording.hash,
         )
         if outcome.status == "existing":
-            raise exceptions.DuplicateObjectError(
+            raise db_exceptions.DuplicateObjectError(
                 f"Recording with hash {data.hash} already exists"
             )
         if outcome.obj is None:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "Could not create recording metadata"
             ) from outcome.error
         await session.refresh(outcome.obj)
@@ -116,7 +117,7 @@ class RecordingAPI(
             models.Recording.hash,
         )
         if outcome.obj is None:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "Could not create recording metadata"
             ) from outcome.error
         await session.refresh(outcome.obj)
@@ -228,7 +229,7 @@ class RecordingAPI(
             )
         }
         if len(hydrated) != len(keys):
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "Could not load created recording metadata"
             )
         return CreateManyReport(
@@ -336,7 +337,7 @@ class RecordingAPI(
         """
         for n in obj.notes:
             if n.uuid == note.uuid:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Recording already has a note with UUID {note.uuid}"
                 )
 
@@ -374,7 +375,7 @@ class RecordingAPI(
             The updated recording.
         """
         if tag in obj.tags:
-            raise exceptions.DuplicateObjectError(
+            raise db_exceptions.DuplicateObjectError(
                 f"Recording already has the tag {tag}"
             )
 
@@ -413,7 +414,7 @@ class RecordingAPI(
         """
         for f in obj.features:
             if f.name == feature.name:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Recording already has a feature with name {feature.name}"
                 )
 
@@ -458,7 +459,7 @@ class RecordingAPI(
         """
         for o in obj.owners:
             if o.id == owner.id:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Recording already has an owner with ID {owner.id}"
                 )
 

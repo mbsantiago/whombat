@@ -14,7 +14,8 @@ import soundfile as sf
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import api, exceptions, schemas
+from whombat import api, schemas
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.storages import LocalDatasetStorageConfig
 
 
@@ -131,7 +132,7 @@ class TestImportDataset:
         }
 
         with pytest.raises(
-            exceptions.DuplicateObjectError, match="UUID or name"
+            db_exceptions.DuplicateObjectError, match="UUID or name"
         ):
             await api.datasets.import_dataset(
                 session,

@@ -11,6 +11,7 @@ from whombat import exceptions, models, schemas
 from whombat.api.clip_predictions import clip_predictions
 from whombat.api.common import BaseAPI, create_object
 from whombat.api.io.aoef.recordings import get_export_recording_paths
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.base import Filter
 from whombat.filters.clip_predictions import ModelRunFilter
 
@@ -103,7 +104,7 @@ class ModelRunAPI(
                 model_run_id=obj.id,
                 clip_prediction_id=clip_prediction.id,
             )
-        except exceptions.DuplicateObjectError as err:
+        except db_exceptions.DuplicateObjectError as err:
             if raise_if_exists:
                 raise err
         return obj

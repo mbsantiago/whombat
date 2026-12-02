@@ -22,6 +22,8 @@ from whombat.api.io.aoef.recordings import (
 from whombat.api.io.aoef.tags import import_tags
 from whombat.api.io.aoef.users import import_users
 from whombat.api.recordings import recordings
+from whombat.core.audio import exceptions as audio_exceptions
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.create import create_objects_without_duplicates
 from whombat.core.metadata import (
     RecordingMetadata,
@@ -99,7 +101,7 @@ async def _require_new_dataset(
         .limit(1)
     )
     if exists is not None:
-        raise exceptions.DuplicateObjectError(
+        raise db_exceptions.DuplicateObjectError(
             "A dataset with the imported UUID or name already exists"
         )
 
@@ -173,7 +175,7 @@ def _verify_entry(
         ValueError,
         StorageError,
         OSError,
-        exceptions.InvalidAudioFileError,
+        audio_exceptions.InvalidAudioFileError,
     ) as error:
         return replace(entry, locator=locator, error=error), None
     return replace(entry, locator=locator), data
@@ -208,7 +210,7 @@ async def _restore_recordings(
             entry = replace(
                 entry,
                 error=result.error
-                or exceptions.DataIntegrityError(
+                or db_exceptions.DataIntegrityError(
                     "Could not create recording metadata"
                 ),
             )
@@ -321,7 +323,7 @@ async def _bind_import_entries(
             continue
         result = by_key[dataset.id, recording.id]
         if result.obj is None:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "Could not create imported dataset binding"
             ) from result.error
         retained = result.obj.path

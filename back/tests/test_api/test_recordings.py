@@ -11,6 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.audio import exceptions as audio_exceptions
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.metadata import recording_uuid_from_hash
 
 
@@ -81,7 +83,7 @@ class TestRecordingCreate:
     async def test_fails_if_already_exists(self, session: AsyncSession):
         first = await api.recordings.create(session, self.data)
 
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.recordings.create(session, self.data)
 
         assert await session.get(models.Recording, first.id) is not None
@@ -220,7 +222,7 @@ class TestCreateFromFile:
     ) -> None:
         await api.recordings.create_from_file(session, path)
 
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.recordings.create_from_file(session, path)
 
     async def test_file_metadata_can_remain_unbound(
@@ -319,7 +321,7 @@ class TestCreateFromFile:
         path.write_text("not an audio file")
 
         # Act/Assert
-        with pytest.raises(exceptions.InvalidAudioFileError):
+        with pytest.raises(audio_exceptions.InvalidAudioFileError):
             await api.recordings.create_from_file(session, path)
 
     async def test_fails_if_invalid_coordinates(
@@ -552,7 +554,7 @@ class TestRecordingNotes:
         assert len(recording.notes) == 1
 
         # Act
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.recordings.add_note(session, recording, note)
 
     async def test_remove_note_from_recording(
@@ -625,7 +627,7 @@ class TestRecordingTags:
         recording = await api.recordings.add_tag(session, recording, tag)
 
         # Act
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.recordings.add_tag(session, recording, tag)
 
     async def test_remove_tag_from_recording(
@@ -707,7 +709,7 @@ class TestRecordingFeatures:
         assert len(recording.features) == 1
 
         # Act
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.recordings.add_feature(
                 session,
                 recording,

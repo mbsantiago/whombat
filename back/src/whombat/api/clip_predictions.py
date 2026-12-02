@@ -13,6 +13,7 @@ from whombat.api.clips import clips
 from whombat.api.common import BaseAPI
 from whombat.api.sound_event_predictions import sound_event_predictions
 from whombat.api.tags import tags
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "ClipPredictionAPI",
@@ -87,7 +88,7 @@ class ClipPredictionAPI(
         """
         for t in obj.tags:
             if (t.tag.key, t.tag.value) == (tag.key, tag.value):
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag} already exists in clip prediction {obj.id}"
                 )
 

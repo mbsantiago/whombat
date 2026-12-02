@@ -12,6 +12,7 @@ from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.sound_events import sound_events
 from whombat.api.tags import tags
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "SoundEventPredictionAPI",
@@ -95,7 +96,7 @@ class SoundEventPredictionAPI(
         """
         for t in obj.tags:
             if (t.tag.key, t.tag.value) == (tag.key, tag.value):
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag} already exists in sound event "
                     f"prediction {obj.id}"
                 )

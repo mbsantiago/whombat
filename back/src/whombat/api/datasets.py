@@ -20,6 +20,8 @@ from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.io.aoef import datasets as aoef_datasets
 from whombat.api.recordings import recordings
+from whombat.core.audio.exceptions import InvalidAudioFileError
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.create import (
     create_objects_without_duplicates,
     get_or_create_object,
@@ -37,7 +39,6 @@ from whombat.core.storages import (
     StorageError,
     build_storage,
 )
-from whombat.exceptions import InvalidAudioFileError
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
 from whombat.schemas.dataset_import import DatasetImportReport
@@ -306,11 +307,11 @@ class DatasetAPI(
                 ),
             )
             if outcome.obj is None:
-                raise exceptions.DataIntegrityError(
+                raise db_exceptions.DataIntegrityError(
                     "Could not create dataset recording binding"
                 ) from outcome.error
             if outcome.obj.path != normalized:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Recording is already bound at {outcome.obj.path}"
                 )
         return recording
@@ -323,7 +324,7 @@ class DatasetAPI(
         with storage.open_recording(path) as reader:
             actual_hash = scan_recording_metadata(reader).hash
         if actual_hash != recording.hash:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "File content does not match the recording hash"
             )
 
@@ -359,11 +360,11 @@ class DatasetAPI(
             ),
         )
         if outcome.obj is None:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "Could not create dataset recording binding"
             ) from outcome.error
         if outcome.obj.path != normalized:
-            raise exceptions.DuplicateObjectError(
+            raise db_exceptions.DuplicateObjectError(
                 f"Recording is already bound at {outcome.obj.path}"
             )
         return recording
@@ -418,7 +419,7 @@ class DatasetAPI(
                 report.add_failure(
                     locator,
                     outcome.error
-                    or exceptions.DataIntegrityError(
+                    or db_exceptions.DataIntegrityError(
                         "Could not create dataset binding"
                     ),
                     stage="binding",
@@ -507,7 +508,7 @@ class DatasetAPI(
                 report.add_failure(
                     locator,
                     outcome.error
-                    or exceptions.DataIntegrityError(
+                    or db_exceptions.DataIntegrityError(
                         "Could not create recording metadata"
                     ),
                     stage="metadata",
@@ -681,7 +682,7 @@ class DatasetAPI(
             storage_config=storage_config,
         )
         if report.dataset is None:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 "Dataset import did not produce a dataset"
             )
         return report.dataset
@@ -805,11 +806,11 @@ class DatasetAPI(
                 models.Dataset.name,
             )
             if outcome.status == "existing":
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Dataset named {data.name} already exists"
                 )
             if outcome.obj is None:
-                raise exceptions.DataIntegrityError(
+                raise db_exceptions.DataIntegrityError(
                     "Could not create dataset"
                 ) from outcome.error
             db_obj = outcome.obj
@@ -825,7 +826,7 @@ class DatasetAPI(
                 models.DatasetStorage.dataset_id,
             )
             if storage_outcome.obj is None:
-                raise exceptions.DataIntegrityError(
+                raise db_exceptions.DataIntegrityError(
                     "Could not create dataset storage"
                 ) from storage_outcome.error
         await session.refresh(db_obj, ["storage"])

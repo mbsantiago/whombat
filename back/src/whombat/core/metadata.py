@@ -11,9 +11,9 @@ from uuid import UUID, uuid5
 import soundfile as sf
 from soundevent.audio import MediaInfo
 
+from whombat.core.audio.exceptions import InvalidAudioFileError
 from whombat.core.storages.exceptions import StorageError
 from whombat.core.storages.types import DatasetStorage
-from whombat.exceptions import InvalidAudioFileError
 
 __all__ = [
     "MetadataScanResult",

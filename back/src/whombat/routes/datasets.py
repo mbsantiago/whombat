@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.storages import (
     LocalDatasetStorageConfig,
     StoragePermissionError,
@@ -267,7 +268,7 @@ async def delete_dataset(
     try:
         deleted = await api.datasets.delete(session, dataset)
     except IntegrityError as error:
-        raise exceptions.DataIntegrityError(
+        raise db_exceptions.DataIntegrityError(
             "Cannot delete this dataset because it is currently in use. "
             "This dataset may be associated with active annotation projects "
             "or other processes. Please ensure that the dataset is not being "

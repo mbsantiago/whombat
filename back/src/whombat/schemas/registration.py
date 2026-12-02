@@ -6,7 +6,8 @@ from typing import Literal
 import soundfile as sf
 from sqlalchemy.exc import IntegrityError
 
-from whombat import exceptions
+from whombat.core.audio import exceptions as audio_exceptions
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.storages import (
     InvalidLocatorError,
     RecordingNotFoundError,
@@ -96,11 +97,11 @@ class RegistrationReport:
         elif isinstance(error, StorageError):
             code = "storage_error"
         elif isinstance(
-            error, (sf.LibsndfileError, exceptions.InvalidAudioFileError)
+            error, (sf.LibsndfileError, audio_exceptions.InvalidAudioFileError)
         ):
             code = "unreadable_audio"
         elif isinstance(
-            error, (exceptions.DataIntegrityError, IntegrityError)
+            error, (db_exceptions.DataIntegrityError, IntegrityError)
         ):
             code = "data_integrity"
         elif isinstance(error, OSError):

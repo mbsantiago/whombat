@@ -14,6 +14,7 @@ from whombat.api.clip_annotations import clip_annotations
 from whombat.api.clips import clips
 from whombat.api.common import BaseAPI
 from whombat.api.users import users
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -181,7 +182,7 @@ class AnnotationTaskAPI(
         """
         for b in obj.status_badges:
             if b.user == user and b.state == state:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Status badge {b} already exists in task {obj.id}"
                 )
 

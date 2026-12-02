@@ -22,6 +22,7 @@ from sqlalchemy.sql.expression import ColumnElement
 
 from whombat import exceptions, models
 from whombat.core.common import remove_duplicates
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -389,7 +390,7 @@ async def create_object(
         await session.refresh(obj)
     except IntegrityError as e:
         await session.rollback()
-        raise exceptions.DuplicateObjectError(
+        raise db_exceptions.DuplicateObjectError(
             f"A {model.__name__} could not be created due to a duplicate"
             " object error. This is likely due to a unique constraint "
             f" violation. Data: {data} {kwargs}"
@@ -692,7 +693,7 @@ async def update_object(
         await session.flush()
     except IntegrityError as e:
         await session.rollback()
-        raise exceptions.DuplicateObjectError(
+        raise db_exceptions.DuplicateObjectError(
             f"A {model.__name__} could not be updated due to a duplicate"
             " object error. This is likely due to a unique constraint"
             f" violation. Data: {data}"

@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.metadata import hash_stream
 from whombat.core.storages.exceptions import (
     InvalidLocatorError,
@@ -209,7 +210,7 @@ class TestCreate:
             description="This is a test dataset.",
             storage=local_storage(audio_dir1),
         )
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             # Creation stores metadata only; registration is a separate operation.
             await api.datasets.create(
                 session,
@@ -652,7 +653,7 @@ class TestRegisterRecording:
         )
 
         assert repeated.id == recording.id
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.datasets.register_recording(session, dataset, "copy.wav")
 
     async def test_missing_and_unsafe_locators_raise(
@@ -680,7 +681,7 @@ class TestAddRecording:
         random_wav_factory(path=dataset_dir / "different.wav")
         recording = await api.recordings.create_from_file(session, source)
 
-        with pytest.raises(exceptions.DataIntegrityError, match="hash"):
+        with pytest.raises(db_exceptions.DataIntegrityError, match="hash"):
             await api.datasets.add_recording(
                 session, dataset, recording, "different.wav"
             )
@@ -749,7 +750,7 @@ class TestAddRecording:
         repeated = await api.datasets.add_recording(
             session, dataset, recording, "sample.wav"
         )
-        with pytest.raises(exceptions.DuplicateObjectError):
+        with pytest.raises(db_exceptions.DuplicateObjectError):
             await api.datasets.add_recording(
                 session, dataset, recording, "copy.wav"
             )
@@ -853,7 +854,7 @@ class TestUpdateRecordingPath:
             session, dataset, "source.wav"
         )
 
-        with pytest.raises(exceptions.DataIntegrityError, match="hash"):
+        with pytest.raises(db_exceptions.DataIntegrityError, match="hash"):
             await api.datasets.update_recording_path(
                 session, dataset, recording, "different.wav"
             )

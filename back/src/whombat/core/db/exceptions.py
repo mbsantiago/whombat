@@ -1,6 +1,6 @@
 """Errors raised for database-backed operations."""
 
-from whombat.errors import WhombatError
+from whombat.exceptions import WhombatError
 
 __all__ = [
     "DataIntegrityError",

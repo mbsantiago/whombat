@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy import text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import exceptions, models, schemas
+from whombat import models, schemas
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.delete import delete_object
 
 
@@ -47,7 +48,7 @@ class TestDeleteObject:
             )
         )
 
-        with pytest.raises(exceptions.DataIntegrityError):
+        with pytest.raises(db_exceptions.DataIntegrityError):
             await delete_object(
                 session,
                 models.DatasetRecording,

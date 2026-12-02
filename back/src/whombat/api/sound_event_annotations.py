@@ -14,6 +14,7 @@ from whombat.api.notes import notes
 from whombat.api.sound_events import sound_events
 from whombat.api.tags import tags
 from whombat.api.users import users
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "SoundEventAnnotationAPI",
@@ -164,7 +165,7 @@ class SoundEventAnnotationAPI(
         user_id = user.id if user else None
         for t in obj.tags:
             if t.key == tag.key and t.value == tag.value:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag} already exists in annotation {obj}."
                 )
 
@@ -196,7 +197,7 @@ class SoundEventAnnotationAPI(
         """Add a note to an annotation project."""
         for n in obj.notes:
             if n.id == note.id:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Note {note} already exists in annotation {obj}."
                 )
 

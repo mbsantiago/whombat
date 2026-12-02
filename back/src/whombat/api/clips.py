@@ -13,6 +13,7 @@ from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.recordings import recordings
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "ClipAPI",
@@ -144,7 +145,7 @@ class ClipAPI(
         """
         for f in obj.features:
             if f.name == feature.name:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Clip {obj.id} already has a feature with feature name "
                     f"{feature.name}."
                 )

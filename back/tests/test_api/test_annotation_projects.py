@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def test_created_annotation_is_stored_in_the_database(
@@ -48,7 +49,7 @@ async def test_cannot_create_an_annotation_project_with_a_duplicate_name(
     annotation_project: schemas.AnnotationProject,
 ):
     """Test that an annotation project fails with a duplicate name."""
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.annotation_projects.create(
             session,
             name=annotation_project.name,
@@ -61,7 +62,7 @@ async def test_cannot_create_an_annotation_project_with_duplicate_uuid(
     annotation_project: schemas.AnnotationProject,
 ):
     """Test that an annotation project fails with a duplicate uuid."""
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.annotation_projects.create(
             session,
             name="foo",
@@ -251,7 +252,7 @@ async def test_add_tag_to_project_does_not_add_duplicate(
         annotation_project,
         tag,
     )
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.annotation_projects.add_tag(session, annotation_project, tag)
 
 

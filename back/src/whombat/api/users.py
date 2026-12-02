@@ -208,7 +208,7 @@ class UserAPI(
 
         Raises
         ------
-        whombat.exceptions.DuplicateObjectError
+        whombat.core.db.exceptions.DuplicateObjectError
             If a user with the same username or email already exists.
 
         Notes

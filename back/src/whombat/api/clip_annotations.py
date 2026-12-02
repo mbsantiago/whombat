@@ -15,6 +15,7 @@ from whombat.api.common import BaseAPI
 from whombat.api.notes import notes
 from whombat.api.sound_event_annotations import sound_event_annotations
 from whombat.api.tags import tags
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "ClipAnnotationAPI",
@@ -136,7 +137,7 @@ class ClipAnnotationAPI(
 
         for t in obj.tags:
             if t.key == tag.key and t.value == tag.value:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag.id} already exists in clip annotation {obj.id}."
                 )
 
@@ -185,7 +186,7 @@ class ClipAnnotationAPI(
         """
         for n in obj.notes:
             if n.id == note.id:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Note {note} already exists in clip annotation {obj}."
                 )
 

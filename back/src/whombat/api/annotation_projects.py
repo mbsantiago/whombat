@@ -14,6 +14,7 @@ from whombat.api.clip_annotations import clip_annotations
 from whombat.api.common import BaseAPI
 from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.tags import tags
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.annotation_tasks import (
     AnnotationProjectFilter as AnnotationTaskAnnotationProjectFilter,
 )
@@ -104,7 +105,7 @@ class AnnotationProjectAPI(
         """
         for t in obj.tags:
             if t.id == tag.id:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag.id} already exists in annotation "
                     f"project {obj.id}"
                 )

@@ -1,24 +1,18 @@
 """Custom exceptions for Whombat."""
 
-from whombat.core.db.exceptions import (
-    DataIntegrityError,
-    DuplicateObjectError,
-    MissingDatabaseError,
-)
-from whombat.errors import WhombatError
-
 __all__ = [
     "WhombatError",
     "NotFoundError",
-    "DuplicateObjectError",
-    "MissingDatabaseError",
-    "DataIntegrityError",
     "DataFormatError",
     "SettingsError",
 ]
 
 
-class SettingsError(RuntimeError):
+class WhombatError(Exception):
+    """Base class for application-defined errors."""
+
+
+class SettingsError(RuntimeError, WhombatError):
     """Raised when a Whombat settings file cannot be loaded."""
 
 
@@ -26,13 +20,6 @@ class NotFoundError(RuntimeError, WhombatError):
     """Raised when an application resource lookup finds no matching object.
 
     Storage-specific file lookups use ``RecordingNotFoundError`` instead.
-    """
-
-
-class InvalidAudioFileError(RuntimeError, WhombatError):
-    """Raised when an audio file is invalid or unreadable.
-
-    The message describes the failure and its affected file.
     """
 
 

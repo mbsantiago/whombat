@@ -17,6 +17,7 @@ from whombat import exceptions, models, schemas
 from whombat.api.common import create_objects_without_duplicates
 from whombat.api.io.aoef.common import get_mapping
 from whombat.api.io.aoef.notes import import_notes
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.metadata import verify_hash
 from whombat.core.storages import StorageError, build_storage
 from whombat.schemas.dataset_import import DatasetImportReport
@@ -78,7 +79,7 @@ async def get_export_recording_paths(
                 "Recording locator is not a portable AOEF path", format="aoef"
             )
         if path in recording_by_path:
-            raise exceptions.DataIntegrityError(
+            raise db_exceptions.DataIntegrityError(
                 f"Recordings {recording_by_path[path]} and "
                 f"{recording_id} share export locator {locator!r}"
             )
@@ -159,7 +160,7 @@ def _get_imported_recording_uuids(
     if report.dataset is None or (
         dataset is not None and dataset.uuid != report.dataset.uuid
     ):
-        raise exceptions.DataIntegrityError(
+        raise db_exceptions.DataIntegrityError(
             "Dataset import report does not match the selected dataset"
         )
     return report.dataset, {
@@ -302,7 +303,7 @@ async def _resolve_legacy_reference(
             continue
 
     if len(matches) > 1:
-        raise exceptions.DataIntegrityError(
+        raise db_exceptions.DataIntegrityError(
             f"Ambiguous AOEF recording {source.uuid}"
         )
 

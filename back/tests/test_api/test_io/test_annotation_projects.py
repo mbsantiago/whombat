@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, filters, schemas
 from whombat.api.io.aoef.annotation_projects import import_annotation_project
+from whombat.core.db import exceptions as db_exceptions
 from whombat.core.storages import LocalDatasetStorageConfig
 
 
@@ -378,7 +379,7 @@ async def test_project_export_reports_recordings_with_colliding_locators(
             session, annotation_project, clip, clip_annotation_id=None
         )
 
-    with pytest.raises(exceptions.DataIntegrityError) as error:
+    with pytest.raises(db_exceptions.DataIntegrityError) as error:
         await api.annotation_projects.to_soundevent(
             session, annotation_project
         )

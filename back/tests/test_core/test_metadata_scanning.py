@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from whombat.core.audio.exceptions import InvalidAudioFileError
 from whombat.core.metadata import scan_recordings_metadata
 from whombat.core.storages.exceptions import (
     InvalidLocatorError,
@@ -16,7 +17,6 @@ from whombat.core.storages.exceptions import (
     StorageUnavailableError,
 )
 from whombat.core.storages.filesystem import LocalFilesystemStorage
-from whombat.exceptions import InvalidAudioFileError
 
 
 def write_wav(path: Path) -> None:

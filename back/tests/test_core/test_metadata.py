@@ -9,7 +9,7 @@ import pytest
 import soundfile as sf
 
 from whombat.core import metadata
-from whombat.exceptions import InvalidAudioFileError
+from whombat.core.audio.exceptions import InvalidAudioFileError
 
 
 @pytest.mark.parametrize(

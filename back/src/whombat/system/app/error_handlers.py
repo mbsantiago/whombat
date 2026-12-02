@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from whombat import exceptions
+from whombat.core.db import exceptions as db_exceptions
 from whombat.system.settings import Settings
 
 __all__ = ["add_error_handlers"]
@@ -32,7 +33,7 @@ async def not_found_error_handler(_, exc: exceptions.NotFoundError):
 
 
 async def duplicate_object_error_handler(
-    _, exc: exceptions.DuplicateObjectError
+    _, exc: db_exceptions.DuplicateObjectError
 ):
     """Handle duplicate object errors.
 
@@ -40,7 +41,7 @@ async def duplicate_object_error_handler(
     ----------
     _ : Request
         The request that caused the exception (unused).
-    exc : exceptions.DuplicateObjectError
+    exc : db_exceptions.DuplicateObjectError
         The exception that was raised.
 
     Returns
@@ -59,7 +60,7 @@ async def duplicate_object_error_handler(
 
 async def data_integrity_error_handler(
     _,
-    exc: exceptions.DataIntegrityError,
+    exc: db_exceptions.DataIntegrityError,
 ):
     """Handle data integrity errors.
 
@@ -67,7 +68,7 @@ async def data_integrity_error_handler(
     ----------
     _ : Request
         The request that caused the exception (unused).
-    exc : exceptions.DataIntegrityError
+    exc : db_exceptions.DataIntegrityError
         The exception that was raised.
 
     Returns
@@ -125,10 +126,10 @@ def add_error_handlers(app: FastAPI, settings: Settings):
         The application settings.
     """
     app.exception_handler(exceptions.NotFoundError)(not_found_error_handler)
-    app.exception_handler(exceptions.DuplicateObjectError)(
+    app.exception_handler(db_exceptions.DuplicateObjectError)(
         duplicate_object_error_handler
     )
-    app.exception_handler(exceptions.DataIntegrityError)(
+    app.exception_handler(db_exceptions.DataIntegrityError)(
         data_integrity_error_handler
     )
     app.exception_handler(exceptions.DataFormatError)(

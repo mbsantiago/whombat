@@ -2,7 +2,11 @@
 
 from whombat.exceptions import WhombatError
 
-__all__ = ["PreprocessingStepError"]
+__all__ = ["InvalidAudioFileError", "PreprocessingStepError"]
+
+
+class InvalidAudioFileError(RuntimeError, WhombatError):
+    """Raised when an audio file is invalid or unreadable."""
 
 
 class PreprocessingStepError(ValueError, WhombatError):

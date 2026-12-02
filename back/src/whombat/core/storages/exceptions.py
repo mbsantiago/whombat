@@ -1,7 +1,7 @@
 """Errors raised by storage configuration and file operations."""
 
 from whombat.core.storages.types import DatasetStorage
-from whombat.errors import WhombatError
+from whombat.exceptions import WhombatError
 
 
 class StorageError(WhombatError):
