@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Generic, Protocol, Self, TypeVar
 
 from pydantic import BaseModel
@@ -36,8 +35,8 @@ class DatasetStorage(Generic[StorageConfig], Protocol):
     """Contract implemented by dataset-specific storage backends.
 
     A backend validates its own Pydantic config, addresses objects with
-    storage-relative locators, and opens encoded audio as a seekable binary
-    reader. It owns neither database sessions nor recording identities.
+    string locators in the format it supports, and opens encoded audio as a
+    seekable binary reader.
     """
 
     @property
@@ -56,9 +55,9 @@ class DatasetStorage(Generic[StorageConfig], Protocol):
         ...
 
     def normalize_locator(self, locator: str) -> str:
-        """Validate and return the normalised storage-relative string.
+        """Validate and return the backend's standard locator for a file.
 
-        Useful for storing a clean version of the locator in the database.
+        Whombat saves this string and uses it to look up the file later.
         """
         ...
 
@@ -72,13 +71,6 @@ class DatasetStorage(Generic[StorageConfig], Protocol):
 
     def open_recording(self, locator: str) -> BinaryIO:
         """Return a seekable reader that the caller closes."""
-        ...
-
-    def resolve_path(self, locator: Path) -> Path:
-        """Return a path for legacy path-based callers.
-
-        TODO: Remove this adapter after callers move to storage readers.
-        """
         ...
 
     @classmethod

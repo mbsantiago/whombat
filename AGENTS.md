@@ -5,6 +5,18 @@
 - Keep operational logging in REST API routes, not in lower-level Python API registration methods; return structured results to Python callers instead.
 - Python API `create` raises for duplicate identities; `get_or_create` returns the existing object or creates one.
 
+## Documentation
+
+- Write for people. Open each page or major section with a few sentences that explain why the topic matters and what the reader will understand or be able to do.
+- Use plain, simple language. Choose higher-level explanations before implementation detail; use technical terms when they add precision, and explain them for readers who may not know them. Be precise without becoming pedantic or telegraphic. Keep prose concise while giving readers enough context to follow the idea.
+- Match the level of detail to the section's purpose. Keep section introductions broad enough to orient readers to the whole section; use specific examples to make ideas concrete without defining the section too narrowly.
+- Make each page self-contained. Introduce concepts and code names where they first matter: explain what they do, why they matter here, and who uses them when that affects the reader. Link to related pages for details.
+- Link mentions of functions, classes, and methods to their reference entries using mkdocstrings cross-references, such as `` [`Object`][full.path.Object] ``. When a name appears several times close together, such as in one paragraph, link the first mention.
+- Match the audience to the section:
+  - The User Guide serves Whombat users, especially bioacousticians preparing data for annotation. Explain how to complete their work without exposing internal implementation details.
+  - The Developer Guide serves computational ecologists who know some Python and want to use the Python API or contribute to Whombat. Assume they are new to the codebase and may have limited Python experience; explain the concepts and steps they need to get started.
+  - The Reference serves developers consuming the code. Keep it precise and simple, and explain concepts instead of compressing them into terse descriptions.
+
 ## Code style
 
 - Prefer guard clauses with early `return` or `continue` to keep the main path flat.

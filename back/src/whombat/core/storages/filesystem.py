@@ -145,13 +145,6 @@ class LocalFilesystemStorage:
         """Return the validated storage-relative string for persistence."""
         return self.resolve_locator(locator).as_posix()
 
-    def resolve_path(self, locator: Path) -> Path:
-        """Resolve a path for transitional path-based callers.
-
-        TODO: Remove this adapter after callers move to storage readers.
-        """
-        return self.base_dir / self.resolve_locator(str(locator))
-
     def _check_root(self) -> None:
         """Distinguish an unavailable root from a denied one.
 

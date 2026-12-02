@@ -1,49 +1,47 @@
 # Whombat Python API
 
-Welcome to the Whombat Python API reference page. This section provides a
-comprehensive guide to all the functions available through the `whombat.api`
-module, designed to simplify the use of Whombat objects without the need to
-handle the intricacies of SQLAlchemy internals.
+The Python API is the supported way for Python programs to read and update Whombat data. It lets you work with datasets, recordings, and annotations while Whombat handles the database operations. This page lists the API objects and links to the methods for each kind of data.
 
-The API is organized into distinct submodules, each corresponding to a crucial
-data object within Whombat. Each sub-API contains functions tailored for
-interactions with that specific type of object.
+The API groups methods by subject: [`api.datasets`][whombat.api.datasets.DatasetAPI] works with datasets, and [`api.recordings`][whombat.api.recordings.RecordingAPI] works with recording metadata. The loaders in [`api.audio`][whombat.api.audio] read files through the storage configured for a dataset.
 
-## Getting Started
+## Reading Audio from a Dataset
 
-To get started, follow the example below, which demonstrates how to use these functions:
+When a workflow should use a particular dataset's copy of a recording, look up the dataset, find the recording by its locator, and pass the dataset to the audio loader. The example uses Whombat's configured database, and the UUID and locator must identify records that already exist there.
 
 ```python
+from uuid import UUID
+
 from whombat import api
 
+
 async def main():
-    # Create a session
     async with api.create_session() as session:
-        # Example 1: Get or create a tag
-        tag = await api.tags.get_or_create(session, key="species", value="Myotis myotis")
-
-        # Example 2: Retrieve a recording by path
-        recording = await api.recordings.get_by_path(session, path="<path_to_file>")
-
-        # Example 3: Add a tag to a recording
-        recording = await api.recordings.add_tag(session, recording, tag)
+        dataset = await api.datasets.get(
+            session,
+            UUID("01234567-89ab-cdef-0123-456789abcdef"),
+        )
+        recording = await api.datasets.get_recording(
+            session,
+            dataset,
+            "deployment/audio/recording.wav",
+        )
+        samples, samplerate = await api.audio.load_recording(
+            session,
+            recording,
+            dataset=dataset,
+        )
+        return samples, samplerate
 ```
 
 !!! info "Async functions"
 
-    Most functions in the Whombat API are asynchronous. This design choice enhances
-    code efficiency, particularly since many operations involve database
-    transactions that can potentially slow down the program if executed
-    synchronously.
+    Many Whombat API calls are asynchronous. You call them with `await` from inside an `async def` function, as in the example above. While an awaited call is waiting for a result, such as a database query, Python can run other tasks. To run `main()` from a standalone script, use `asyncio.run(main())`. In a notebook that supports top-level `await`, use `await main()`.
 
-On this page, you can explore all the submodules available and the functions
-they provide. It's worth noting that each submodule is an instance of a BaseAPI
-class, which manages an internal cache to minimize unnecessary database
-queries. To access the reference for a specific submodule, such as
-`api.sound_events`, please consult the corresponding class, in this case,
-[`SoundEventAPI`][whombat.api.sound_events.SoundEventAPI], to discover all the available functions.
+The API objects group common operations for each kind of data. For example, [`SoundEventAPI`][whombat.api.sound_events.SoundEventAPI] documents the methods available through `api.sound_events`.
 
 ::: whombat.api
+
+::: whombat.api.audio
 
 ::: whombat.api.users.UserAPI
     options:
