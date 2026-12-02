@@ -310,4 +310,3 @@ async def test_remove_tag_from_project_fails_if_tag_not_present(
         await api.annotation_projects.remove_tag(
             session, annotation_project, tag
         )
-
