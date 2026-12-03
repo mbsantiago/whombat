@@ -18,6 +18,7 @@ from whombat.api.common import (
     update_object,
 )
 from whombat.api.features import features
+from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.sound_event_evaluations import sound_event_evaluations
 from whombat.filters.base import Filter
 from whombat.filters.sound_event_evaluations import ClipEvaluationFilter
@@ -258,14 +259,26 @@ class ClipEvaluationAPI(
                 limit=-1,
             )
 
+        recording_paths = await get_export_recording_paths(
+            session,
+            {
+                obj.clip_annotation.clip.recording.id,
+                obj.clip_prediction.clip.recording.id,
+            },
+            dataset=None,
+        )
+        annotation_recording = obj.clip_annotation.clip.recording
         annotations = await clip_annotations.to_soundevent(
             session,
             obj.clip_annotation,
+            recording_path=recording_paths[annotation_recording.id],
         )
 
+        prediction_recording = obj.clip_prediction.clip.recording
         predictions = await clip_predictions.to_soundevent(
             session,
             obj.clip_prediction,
+            recording_path=recording_paths[prediction_recording.id],
         )
 
         return data.ClipEvaluation(
@@ -277,7 +290,8 @@ class ClipEvaluationAPI(
                 await sound_event_evaluations.to_soundevent(
                     session,
                     se_eval,
-                    recording=obj.clip_annotation.clip.recording,
+                    recording=annotation_recording,
+                    recording_path=recording_paths[annotation_recording.id],
                 )
                 for se_eval in evaluations
             ],

@@ -471,6 +471,7 @@ async def sound_event_prediction(
         clip_prediction=clip_prediction,
         sound_event=sound_event,
         score=0.5,
+        id=1,
     )
     await session.commit()
     return sound_event_prediction
