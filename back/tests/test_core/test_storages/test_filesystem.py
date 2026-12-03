@@ -261,6 +261,7 @@ class TestLocalStorageConfiguration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
         config = LocalDatasetStorageConfig(base_dir=Path("~/audio"))
         assert config.base_dir == tmp_path / "audio"
         assert config.model_dump(mode="json")["base_dir"] == str(
