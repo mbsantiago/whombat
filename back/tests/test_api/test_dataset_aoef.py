@@ -40,6 +40,30 @@ class TestExportDataset:
         ]
 
 
+class TestDatasetAOEFSerialization:
+    async def test_serializes_windows_locators_with_portable_separators(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        locator = await api.datasets.get_recording_locator(
+            session, dataset, dataset_recording
+        )
+        exported = await api.datasets.export_dataset(session, dataset)
+        recordings = getattr(exported.data, "recordings", None)
+        assert recordings
+        object.__setattr__(
+            recordings[0],
+            "path",
+            str(recordings[0].path).replace("/", "\\"),
+        )
+
+        document = json.loads(exported.model_dump_json())
+
+        assert document["data"]["recordings"][0]["path"] == locator
+
+
 class TestDatasetAOEFRoundTrip:
     async def test_round_trips_bound_recording_into_fresh_database(
         self,

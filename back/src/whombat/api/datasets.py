@@ -6,10 +6,15 @@ from collections.abc import Mapping
 from io import BytesIO
 from math import isfinite
 from pathlib import Path, PureWindowsPath
-from typing import BinaryIO, Sequence
+from typing import Any, BinaryIO, Sequence
 
 import pandas as pd
-from pydantic import BaseModel
+from pydantic import (
+    BaseModel,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 from soundevent import data
 from soundevent.io.aoef import AOEFObject, to_aeof
 from sqlalchemy import select, tuple_
@@ -47,6 +52,33 @@ __all__ = [
     "DatasetAPI",
     "datasets",
 ]
+
+
+class _DatasetAOEFObject(AOEFObject):
+    """Temporary workaround for portable dataset locator serialization.
+
+    Remove this class when the dataset import/export implementation is
+    redesigned to handle portable locators directly.
+    """
+
+    @model_serializer(mode="wrap")
+    def serialize_portable_locators(
+        self,
+        handler: SerializerFunctionWrapHandler,
+        info: SerializationInfo,
+    ) -> Any:
+        """Serialize dataset locators with portable POSIX separators."""
+        document = handler(self)
+        if info.mode != "json":
+            return document
+
+        dataset = document["data"]
+        if dataset.get("collection_type") != "dataset":
+            return document
+
+        for recording in dataset.get("recordings", []):
+            recording["path"] = recording["path"].replace("\\", "/")
+        return document
 
 
 class DatasetAPI(
@@ -991,7 +1023,10 @@ class DatasetAPI(
         dataset: schemas.Dataset,
     ) -> AOEFObject:
         """Export recording metadata and local dataset-relative locators."""
-        return to_aeof(await self.to_soundevent(session, dataset))
+        exported = to_aeof(await self.to_soundevent(session, dataset))
+        return _DatasetAOEFObject.model_validate(
+            exported.model_dump(mode="python")
+        )
 
 
 datasets = DatasetAPI()
