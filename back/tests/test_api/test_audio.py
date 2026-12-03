@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import api, exceptions, schemas
 from whombat.core.storages.exceptions import (
     RecordingNotFoundError,
+    StoragePermissionError,
     StorageUnavailableError,
 )
+from whombat.core.storages.filesystem import LocalFilesystemStorage
 
 
 class TestLoadRecording:
@@ -89,6 +91,78 @@ class TestLoadRecording:
             == "alternate.wav"
         )
         assert dataset.id != other.id
+
+    @pytest.mark.parametrize(
+        "failure", [StorageUnavailableError, StoragePermissionError]
+    )
+    async def test_uses_an_accessible_binding_after_a_storage_error(
+        self,
+        session: AsyncSession,
+        dataset_dir: Path,
+        dataset_recording: schemas.Recording,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: type[Exception],
+    ) -> None:
+        other_dir = tmp_path / "accessible"
+        other_dir.mkdir()
+        source = dataset_dir / "test_audio.wav"
+        alternate = other_dir / "alternate.wav"
+        alternate.write_bytes(source.read_bytes())
+        other = await api.datasets.create(
+            session,
+            name="accessible",
+            storage=schemas.DatasetStorageCreate(
+                config=schemas.LocalDatasetStorageConfigCreate(
+                    base_dir=other_dir
+                )
+            ),
+        )
+        await api.datasets.add_recording(
+            session, other, dataset_recording, "alternate.wav"
+        )
+        expected, expected_rate = sf.read(alternate, always_2d=True)
+        has_locator = LocalFilesystemStorage.has_locator
+
+        def check_locator(
+            storage: LocalFilesystemStorage, locator: str
+        ) -> bool:
+            if storage.base_dir == dataset_dir:
+                raise failure("storage unavailable")
+            return has_locator(storage, locator)
+
+        monkeypatch.setattr(
+            LocalFilesystemStorage, "has_locator", check_locator
+        )
+
+        samples, samplerate = await api.audio.load_recording(
+            session, dataset_recording
+        )
+
+        assert samplerate == expected_rate
+        np.testing.assert_array_equal(samples, expected)
+
+    @pytest.mark.parametrize(
+        "failure", [StorageUnavailableError, StoragePermissionError]
+    )
+    async def test_reports_storage_error_when_no_binding_is_accessible(
+        self,
+        session: AsyncSession,
+        dataset_recording: schemas.Recording,
+        monkeypatch: pytest.MonkeyPatch,
+        failure: type[Exception],
+    ) -> None:
+        def inaccessible(
+            _storage: LocalFilesystemStorage, _locator: str
+        ) -> bool:
+            raise failure("storage unavailable")
+
+        monkeypatch.setattr(
+            LocalFilesystemStorage, "has_locator", inaccessible
+        )
+
+        with pytest.raises(failure, match="storage unavailable"):
+            await api.audio.load_recording(session, dataset_recording)
 
     async def test_missing_binding_raises_not_found(
         self,

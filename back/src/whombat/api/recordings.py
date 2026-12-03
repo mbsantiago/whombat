@@ -789,6 +789,7 @@ class RecordingAPI(
                 == models.DatasetRecording.dataset_id,
             )
             .where(models.DatasetRecording.recording_id == recording.id)
+            .order_by(models.DatasetStorage.dataset_id)
         )
         result = await session.execute(stmt)
 
