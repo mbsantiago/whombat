@@ -8,6 +8,32 @@ from whombat.api.io.aoef import import_evaluation_set, import_model_run
 from whombat.core.storages import LocalDatasetStorageConfig
 
 
+class TestUserRunToSoundevent:
+    async def test_exports_nonempty_user_run_with_binding_paths(
+        self,
+        session: AsyncSession,
+        user_run: schemas.UserRun,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session,
+            recording=dataset_recording,
+            start_time=0,
+            end_time=0.1,
+        )
+        clip_prediction = await api.clip_predictions.create(
+            session, clip=clip, id=1
+        )
+        await api.user_runs.add_clip_prediction(
+            session, user_run, clip_prediction
+        )
+
+        exported = await api.user_runs.to_soundevent(session, user_run)
+
+        (converted,) = exported.clip_predictions
+        assert converted.clip.recording.path == Path("test_audio.wav")
+
+
 class TestImportModelRun:
     async def test_imports_and_exports_legacy_predictions_with_dataset_report(
         self,
