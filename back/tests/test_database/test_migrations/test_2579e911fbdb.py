@@ -341,7 +341,12 @@ def test_upgrade_preserves_binding_and_accepts_metadata_only_recording(
 
     assert "has a stale dataset binding" in caplog.text
     assert orphan_recording_row["path"] in caplog.text
-    assert "dataset-a/audio/orphan.wav" in caplog.text
+    resolved_path = (
+        tmp_path
+        / migrated_dataset_row.audio_dir
+        / orphan_recording_row["path"]
+    )
+    assert str(resolved_path) in caplog.text
 
     with alembic_engine.begin() as conn:
         binding = conn.exec_driver_sql(
