@@ -7,14 +7,17 @@ import type { Recording } from "@/lib/types";
 export default function RecordingHeader({
   recording,
   recordingPath,
+  datasetUuid,
   onUpdateRecording,
 }: {
   recording: Recording;
   recordingPath?: string;
+  datasetUuid?: string | null;
   onUpdateRecording?: (data: Recording) => void;
 }) {
   const { data, isLoading, error, update } = useRecording({
     uuid: recording.uuid,
+    datasetUuid,
     recording,
     onUpdateRecording,
   });

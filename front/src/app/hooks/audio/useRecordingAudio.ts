@@ -6,6 +6,7 @@ import type { AudioController, AudioSettings, Recording } from "@/lib/types";
 
 export default function useRecordingAudio({
   recording,
+  datasetUuid,
   startTime,
   endTime,
   audioSettings,
@@ -14,6 +15,7 @@ export default function useRecordingAudio({
   ...handlers
 }: {
   recording: Recording;
+  datasetUuid?: string | null;
   startTime: number;
   endTime: number;
   audioSettings: AudioSettings;
@@ -38,11 +40,12 @@ export default function useRecordingAudio({
     () =>
       api.audio.getStreamUrl({
         recording,
+        datasetUuid,
         startTime,
         endTime,
         speed: audioSettings.speed,
       }),
-    [recording, startTime, endTime, audioSettings.speed],
+    [recording, datasetUuid, startTime, endTime, audioSettings.speed],
   );
 
   const handleTimeUpdate = useCallback(

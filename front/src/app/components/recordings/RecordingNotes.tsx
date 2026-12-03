@@ -9,13 +9,15 @@ import type { Recording } from "@/lib/types";
 
 export default function RecordingNotes({
   recording,
+  datasetUuid,
 }: {
   recording: Recording;
+  datasetUuid?: string | null;
 }) {
   const currentUser = useContext(UserContext);
 
   const { data, isLoading, isError, error, addNote, updateNote, removeNote } =
-    useRecording({ uuid: recording.uuid });
+    useRecording({ uuid: recording.uuid, datasetUuid, recording });
 
   if (isLoading) {
     return <Loading />;

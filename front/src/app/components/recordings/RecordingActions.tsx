@@ -6,9 +6,11 @@ import type { Recording } from "@/lib/types";
 
 export default function RecordingActions({
   recording,
+  datasetUuid,
   onDeleteRecording,
 }: {
   recording: Recording;
+  datasetUuid?: string | null;
   onDeleteRecording?: (recording: Recording) => void;
 }) {
   const {
@@ -19,6 +21,7 @@ export default function RecordingActions({
     download,
   } = useRecording({
     uuid: recording.uuid,
+    datasetUuid,
     recording,
     onDeleteRecording,
   });

@@ -5,6 +5,7 @@ import type * as types from "@/lib/types";
 const DEFAULT_ENDPOINTS = {
   download: "/api/v1/audio/download/",
   stream: "/api/v1/audio/stream/",
+  datasetBase: "/api/v1/audio/datasets/",
 };
 
 export function registerAudioAPI({
@@ -16,19 +17,22 @@ export function registerAudioAPI({
 }) {
   function getStreamUrl({
     recording,
+    datasetUuid,
     speed = 1,
     startTime,
     endTime,
   }: {
-    recording: types.Recording;
+    recording: Pick<types.Recording, "uuid">;
+    datasetUuid?: string | null;
     speed?: number;
     startTime?: number;
     endTime?: number;
   }) {
     // Get url
-    const params: Record<string, string> = {
-      recording_uuid: recording.uuid,
-    };
+    const params: Record<string, string> = {};
+    if (datasetUuid == null) {
+      params.recording_uuid = recording.uuid;
+    }
 
     if (speed != null) {
       params["speed"] = speed.toString();
@@ -41,15 +45,21 @@ export function registerAudioAPI({
     }
 
     const urlparams = new URLSearchParams(params);
-    return `${baseUrl}${endpoints.stream}?${urlparams}`;
+    const endpoint =
+      datasetUuid == null
+        ? endpoints.stream
+        : `${endpoints.datasetBase}${encodeURIComponent(datasetUuid)}/recordings/${encodeURIComponent(recording.uuid)}/stream/`;
+    return `${baseUrl}${endpoint}?${urlparams}`;
   }
 
   function getDownloadUrl({
     recording,
+    datasetUuid,
     segment,
     parameters = DEFAULT_AUDIO_SETTINGS,
   }: {
-    recording: types.Recording;
+    recording: Pick<types.Recording, "uuid">;
+    datasetUuid?: string | null;
     segment?: types.Interval;
     parameters?: types.AudioSettings;
   }) {
@@ -62,7 +72,7 @@ export function registerAudioAPI({
 
     // Construct query
     const query = {
-      recording_uuid: recording.uuid,
+      recording_uuid: datasetUuid == null ? recording.uuid : undefined,
       start_time: segment?.min,
       end_time: segment?.max,
       ...parsed_params,
@@ -71,13 +81,16 @@ export function registerAudioAPI({
     const params = new URLSearchParams(
       Object.fromEntries(
         Object.entries(query)
-          .filter(([_, value]) => value != null)
+          .filter(([, value]) => value != null)
           .map(([key, value]) => [key, value?.toString() || ""]),
       ),
     );
 
-    // Get url
-    return `${baseUrl}${endpoints.download}?${params}`;
+    const endpoint =
+      datasetUuid == null
+        ? endpoints.download
+        : `${endpoints.datasetBase}${encodeURIComponent(datasetUuid)}/recordings/${encodeURIComponent(recording.uuid)}/download/`;
+    return `${baseUrl}${endpoint}?${params}`;
   }
 
   return {
