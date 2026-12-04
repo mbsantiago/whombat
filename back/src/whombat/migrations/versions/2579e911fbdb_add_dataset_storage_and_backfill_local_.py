@@ -284,6 +284,7 @@ def _create_dataset_storage(roots: dict[int, Path]) -> None:
             "config": LocalDatasetStorageConfig(base_dir=root).model_dump(
                 mode="json"
             ),
+            "created_on": datetime.now(timezone.utc),
         }
         for dataset_id, root in roots.items()
     ]
@@ -294,6 +295,7 @@ def _create_dataset_storage(roots: dict[int, Path]) -> None:
             "storage_type", sa.String(), nullable=False, server_default="local"
         ),
         sa.Column("config", sa.JSON(), nullable=False),
+        sa.Column("created_on", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
             ["dataset_id"], ["dataset.id"], ondelete="CASCADE"
         ),

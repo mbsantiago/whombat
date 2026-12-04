@@ -83,13 +83,15 @@ def test_upgrade_backfills_dataset_storage(
 
     with alembic_engine.connect() as conn:
         storage_rows = conn.exec_driver_sql(
-            "SELECT dataset_id, storage_type, config FROM dataset_storage"
+            "SELECT dataset_id, storage_type, config, created_on "
+            "FROM dataset_storage"
         ).fetchall()
 
     assert len(storage_rows) == 1
-    dataset_id, storage_type, config = storage_rows[0]
+    dataset_id, storage_type, config, created_on = storage_rows[0]
 
     assert dataset_id == migrated_dataset_row.id
+    assert created_on is not None
     assert storage_type == "local"
     assert json.loads(config) == {
         "storage_type": "local",
