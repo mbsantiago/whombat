@@ -256,18 +256,49 @@ def create_db(conn: Connection, cfg: Config) -> None:
 
 def create_or_update_db(conn: Connection, cfg: Config) -> None:
     """Create the database and tables."""
+    directory = script.ScriptDirectory.from_config(cfg)
+    current_revisions = get_current_revisions(conn)
+    head_revisions = set(directory.get_heads())
     state = get_db_state(conn, cfg)
 
+    logger.info(
+        "Database migration state: %s (current revisions: %s; target revisions: %s)",
+        state.name,
+        sorted(current_revisions) or "none",
+        sorted(head_revisions),
+    )
+
     if state == DatabaseState.OK:
+        logger.info("Database is up to date; no migrations required")
         return
 
     if state == DatabaseState.UNKNOWN:
         raise RuntimeError("Unknown database state.")
 
     if state == DatabaseState.NEEDS_CREATION:
+        logger.info(
+            "Creating database schema and stamping current migration heads"
+        )
         create_db(conn, cfg)
+        logger.info("New database initialized; no migration scripts required")
+        return
 
+    lower_revision = tuple(sorted(current_revisions)) or "base"
+    pending_revisions = list(
+        directory.iterate_revisions("head", lower_revision)
+    )
+    migration_names = [
+        f"{revision.revision} ({revision.doc or 'no description'})"
+        for revision in reversed(pending_revisions)
+    ]
+    logger.info(
+        "Running %d migration(s): %s", len(migration_names), migration_names
+    )
     run_migrations(cfg)
+    logger.info(
+        "Database migrations completed; current revisions: %s",
+        sorted(head_revisions),
+    )
 
 
 @asynccontextmanager
