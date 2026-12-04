@@ -1,45 +1,40 @@
 """Custom exceptions for Whombat."""
 
 __all__ = [
+    "WhombatError",
     "NotFoundError",
-    "DuplicateObjectError",
-    "MissingDatabaseError",
-    "DataIntegrityError",
     "DataFormatError",
     "SettingsError",
 ]
 
 
-class SettingsError(RuntimeError):
+class WhombatError(Exception):
+    """Base class for application-defined errors."""
+
+
+class SettingsError(RuntimeError, WhombatError):
     """Raised when a Whombat settings file cannot be loaded."""
 
 
-class NotFoundError(RuntimeError):
-    """Raised when a resource is not found."""
+class NotFoundError(RuntimeError, WhombatError):
+    """Raised when an application resource lookup finds no matching object.
 
-
-class DuplicateObjectError(RuntimeError):
-    """Raised when a duplicate object was tried to be created.
-
-    This is used for tags or for other resources are uniquely identified
-    by a set of fields.
+    Storage-specific file lookups use ``RecordingNotFoundError`` instead.
     """
 
 
-class MissingDatabaseError(RuntimeError):
-    """Raised when the database is not available."""
+class DataFormatError(RuntimeError, WhombatError):
+    """Raised when imported or supplied data has an unexpected format.
 
-
-class DataIntegrityError(RuntimeError):
-    """Raised if the operation is canceled due to database constraints.
-
-    These could be caused by cascading deletes clashing with foreign keys
-    restrictions.
+    Attributes
+    ----------
+    format : str
+        Expected format name.
+    name : str | None
+        Name of the input, if available.
+    details : str | None
+        Additional information about the format error.
     """
-
-
-class DataFormatError(RuntimeError):
-    """Raised if the data is not in the expected format."""
 
     format: str
     """The expected format."""

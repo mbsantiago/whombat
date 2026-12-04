@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, useCallback, useContext } from "react";
+import { type ReactNode, useCallback, useContext, useEffect } from "react";
 import toast from "react-hot-toast";
 import { HotkeysProvider } from "react-hotkeys-hook";
 
@@ -19,7 +19,9 @@ function WithLogIn({ children }: { children: React.ReactNode }) {
   const params = useSearchParams();
   const router = useRouter();
 
-  const currentPath = `${pathname}${params ? `?${params}` : ""}`;
+  const search = params.toString();
+  const currentPath = search ? `${pathname}?${search}` : pathname;
+  const loginUrl = `/login?back=${encodeURIComponent(currentPath)}`;
 
   const {
     data: user,
@@ -28,16 +30,20 @@ function WithLogIn({ children }: { children: React.ReactNode }) {
   } = useActiveUser({
     onLogout: () => {
       toast.success("You have been logged out");
-      router.push(`/login?back=${encodeURIComponent(currentPath)}`);
+      router.push(loginUrl);
     },
   });
+
+  useEffect(() => {
+    if (isError) router.replace(loginUrl);
+  }, [isError, loginUrl, router]);
 
   if (isLoading) {
     return (
       <div className="flex justify-center items-center w-screen h-screen">
         <div className="flex flex-col items-center">
           <div>
-            <WhombatIcon width={128} height={128} className="w-32 h-32" />
+            <WhombatIcon width={128} />
           </div>
           <div>
             <Loading />
@@ -47,10 +53,7 @@ function WithLogIn({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (isError) {
-    router.push(`/login?back=${encodeURIComponent(currentPath)}`);
-    return;
-  }
+  if (isError) return null;
 
   if (user == null) {
     throw Error("User is null");

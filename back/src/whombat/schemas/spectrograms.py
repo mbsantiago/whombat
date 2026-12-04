@@ -54,37 +54,26 @@ Scale = Literal["amplitude", "power", "dB"]
 
 
 class AmplitudeParameters(BaseModel):
-    """Parameters for amplitude clamping."""
+    """Parameters for decibel reference and display contrast."""
 
     scale: Scale = "dB"
-    """Scale to use for spectrogram computation."""
+    """Legacy scale parameter; PNG rendering uses decibels."""
 
     clamp: bool = False
-    """Whether to clamp amplitude values."""
+    """Legacy clamp parameter; PNG rendering saturates at the dB bounds."""
 
     min_dB: float = -100.0
-    """Minimum amplitude value."""
+    """Decibel value mapped to the bottom of the colormap."""
 
     max_dB: float = 0
-    """Maximum amplitude value."""
+    """Decibel value mapped to the top of the colormap."""
 
     normalize: bool = True
-    """Whether to normalize spectrogram before amplitude scaling.
+    """Choose the positive clip peak as the 0 dB reference.
 
-    If `True`, the spectrogram will be normalized to the range [0, 1] before
-    amplitude scaling. In particular dB values are relative to the maximum
-    amplitude value in the spectrogram, and not the maximum possible amplitude
-    value of the recorder.
-
-    This can have the effect of making the spectrogram appear noisier than it
-    actually is, since the maximum amplitude value in the spectrogram may be
-    much lower than the maximum possible amplitude value of the recorder.
-
-    Also, when visualizing spectrograms in clips, the amplitude scale will be
-    relative to the maximum amplitude value in the clip, and not the maximum
-    of the recording as a whole. This can make it difficult to compare
-    amplitude levels across clips, and will create artificial seams between
-    clips when visualizing spectrograms in recordings.
+    The peak is measured after optional PCEN. Fixed-reference mode uses 1.0.
+    Both modes map the configured dB bounds to the colormap. Clip-relative
+    colors can vary across adjacent images because each clip has its own peak.
     """
 
     @field_validator("min_dB", "max_dB")

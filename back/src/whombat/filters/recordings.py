@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, select
 
 from whombat import models
 from whombat.filters import base
@@ -53,11 +53,45 @@ TimeExpansionFilter = base.float_filter(models.Recording.time_expansion)
 HashFilter = base.string_filter(models.Recording.hash)
 """Filter recordings by hash."""
 
-SearchFilter = base.search_filter(
-    [
-        models.Recording.path,
-    ]
-)
+
+def matching_recording_ids(
+    search: str | None, dataset_uuid: UUID | None
+) -> Select[tuple[int]]:
+    """Select recording IDs with a binding matching the search scope."""
+    query = select(models.DatasetRecording.recording_id)
+    if search is not None:
+        query = query.where(models.DatasetRecording.path.ilike(f"%{search}%"))
+    if dataset_uuid is not None:
+        query = query.join(models.Dataset).where(
+            models.Dataset.uuid == dataset_uuid
+        )
+    return query
+
+
+class SearchFilter(base.SearchFilter):
+    """Search recording locators, optionally within a single dataset."""
+
+    dataset__eq: UUID | None = None
+
+    def filter(self, query: Select) -> Select:
+        """Filter by locator and dataset on the same binding."""
+        if self.search is None and self.dataset__eq is None:
+            return query
+
+        binding_conditions = []
+        if self.search is not None:
+            binding_conditions.append(
+                models.DatasetRecording.path.ilike(f"%{self.search}%")
+            )
+        if self.dataset__eq is not None:
+            binding_conditions.append(
+                models.DatasetRecording.dataset.has(
+                    models.Dataset.uuid == self.dataset__eq
+                )
+            )
+        return query.where(
+            models.Recording.recording_datasets.any(and_(*binding_conditions))
+        )
 
 
 class DatasetFilter(base.Filter):
@@ -142,7 +176,6 @@ class TagFilter(base.Filter):
 RecordingFilter = base.combine(
     SearchFilter,
     tag=TagFilter,
-    dataset=DatasetFilter,
     duration=DurationFilter,
     samplerate=SamplerateFilter,
     channels=ChannelsFilter,

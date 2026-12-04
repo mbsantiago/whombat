@@ -4,6 +4,10 @@ import * as schemas from "@/lib/schemas";
 
 export type Recording = z.infer<typeof schemas.RecordingSchema>;
 
+export type RecordingWithPath = z.infer<typeof schemas.RecordingWithPathSchema>;
+
+export type RecordingListItem = RecordingWithPath;
+
 export type RecordingFilter = z.input<typeof schemas.RecordingFilterSchema>;
 
 export type RecordingUpdate = z.input<typeof schemas.RecordingUpdateSchema>;

@@ -1,7 +1,5 @@
 """Python API for annotation projects."""
 
-import os
-from pathlib import Path
 from typing import Sequence
 from uuid import UUID
 
@@ -14,13 +12,14 @@ from whombat.api import common
 from whombat.api.annotation_tasks import annotation_tasks
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.common import BaseAPI
+from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.tags import tags
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.annotation_tasks import (
     AnnotationProjectFilter as AnnotationTaskAnnotationProjectFilter,
 )
 from whombat.filters.base import Filter
 from whombat.filters.clip_annotations import AnnotationProjectFilter
-from whombat.system.settings import get_settings
 
 __all__ = [
     "AnnotationProjectAPI",
@@ -39,43 +38,6 @@ class AnnotationProjectAPI(
 ):
     _model = models.AnnotationProject
     _schema = schemas.AnnotationProject
-
-    async def get_base_dir(
-        self,
-        session: AsyncSession,
-        obj: schemas.AnnotationProject,
-    ) -> Path:
-        """Get the base directory from which to export recordings."""
-        stmt = (
-            select(models.Dataset.audio_dir)
-            .join(
-                models.DatasetRecording,
-                models.DatasetRecording.dataset_id == models.Dataset.id,
-            )
-            .join(
-                models.Recording,
-                models.Recording.id == models.DatasetRecording.recording_id,
-            )
-            .join(models.Clip, models.Clip.recording_id == models.Recording.id)
-            .join(
-                models.AnnotationTask,
-                models.AnnotationTask.clip_id == models.Clip.id,
-            )
-            .join(
-                models.AnnotationProject,
-                models.AnnotationProject.id
-                == models.AnnotationTask.annotation_project_id,
-            )
-            .filter(models.AnnotationProject.uuid == obj.uuid)
-            .distinct()
-        )
-        result = await session.execute(stmt)
-        paths = result.fetchall()
-
-        if not paths:
-            return get_settings().audio_dir
-
-        return Path(os.path.commonpath([p[0] for p in paths]))
 
     async def create(
         self,
@@ -143,7 +105,7 @@ class AnnotationProjectAPI(
         """
         for t in obj.tags:
             if t.id == tag.id:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag.id} already exists in annotation "
                     f"project {obj.id}"
                 )
@@ -313,7 +275,8 @@ class AnnotationProjectAPI(
         self,
         session: AsyncSession,
         obj: schemas.AnnotationProject,
-        audio_dir: Path | None = None,
+        *,
+        dataset: schemas.Dataset | None = None,
     ) -> data.AnnotationProject:
         """Convert a Whombat annotation project to a soundevent annotation project.
 
@@ -323,6 +286,9 @@ class AnnotationProjectAPI(
             SQLAlchemy AsyncSession.
         obj
             Whombat annotation project.
+        dataset
+            Dataset supplying the recording locators. Defaults to the local
+            binding with the lowest dataset ID for each recording.
 
         Returns
         -------
@@ -348,21 +314,27 @@ class AnnotationProjectAPI(
         results = await session.execute(stmt)
         mapping = {r[1]: r[0] for r in results.unique().all()}
 
+        annotations, _ = await self.get_annotations(session, obj, limit=-1)
+        paths = await get_export_recording_paths(
+            session,
+            {clip.recording_id for clip in mapping.values()}
+            | {item.clip.recording.id for item in annotations},
+            dataset,
+        )
         se_tasks = [
             await annotation_tasks.to_soundevent(
                 session,
                 task,
-                audio_dir=audio_dir,
-                clip=mapping[task.id],
+                clip=schemas.Clip.model_validate(mapping[task.id]),
+                recording_path=paths[mapping[task.id].recording_id],
             )
             for task in tasks
             if task.id in mapping
         ]
 
-        annotations, _ = await self.get_annotations(session, obj, limit=-1)
         se_clip_annotations = [
             await clip_annotations.to_soundevent(
-                session, ca, audio_dir=audio_dir
+                session, ca, recording_path=paths[ca.clip.recording.id]
             )
             for ca in annotations
         ]

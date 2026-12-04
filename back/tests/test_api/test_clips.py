@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def test_create_clip(
@@ -61,7 +62,7 @@ async def test_create_clip_fails_for_duplicate_clip(
     )
 
     # Act & Assert
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.clips.create(
             session,
             recording=recording,
@@ -413,7 +414,7 @@ async def test_add_existing_feature_fails(
         feature,
     )
 
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.clips.add_feature(
             session,
             clip,

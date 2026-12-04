@@ -9,6 +9,7 @@ const DEFAULT_ENDPOINTS = {
   get: "/api/v1/recordings/detail/",
   update: "/api/v1/recordings/detail/",
   download: "/api/v1/audio/download/",
+  datasetDownloadBase: "/api/v1/audio/datasets/",
   delete: "/api/v1/recordings/detail/",
   addTag: "/api/v1/recordings/detail/tags/",
   removeTag: "/api/v1/recordings/detail/tags/",
@@ -25,7 +26,7 @@ export function registerRecordingAPI(
 ) {
   async function getMany(
     query: types.GetMany & types.RecordingFilter,
-  ): Promise<types.Page<types.Recording>> {
+  ): Promise<types.Page<types.RecordingListItem>> {
     const params = GetMany(schemas.RecordingFilterSchema).parse(query);
     const { data } = await instance.get(endpoints.getMany, {
       params: {
@@ -56,14 +57,17 @@ export function registerRecordingAPI(
         time__is_null: params.time?.is_null,
       },
     });
-    return Page(schemas.RecordingSchema).parse(data);
+    return Page(schemas.RecordingListItemSchema).parse(data);
   }
 
-  async function get(uuid: string): Promise<types.Recording> {
+  async function get(
+    uuid: string,
+    datasetUuid?: string,
+  ): Promise<types.RecordingWithPath> {
     const { data } = await instance.get(endpoints.get, {
-      params: { recording_uuid: uuid },
+      params: { recording_uuid: uuid, dataset_uuid: datasetUuid },
     });
-    return schemas.RecordingSchema.parse(data);
+    return schemas.RecordingWithPathSchema.parse(data);
   }
 
   async function update(
@@ -191,9 +195,13 @@ export function registerRecordingAPI(
     return schemas.RecordingSchema.parse(data);
   }
 
-  async function downloadRecording(uuid: string) {
-    const { data } = await instance.get(endpoints.download, {
-      params: { recording_uuid: uuid },
+  async function downloadRecording(uuid: string, datasetUuid?: string | null) {
+    const endpoint =
+      datasetUuid == null
+        ? endpoints.download
+        : `${endpoints.datasetDownloadBase}${encodeURIComponent(datasetUuid)}/recordings/${encodeURIComponent(uuid)}/download/`;
+    const { data } = await instance.get(endpoint, {
+      params: datasetUuid == null ? { recording_uuid: uuid } : undefined,
     });
     downloadContent(data, `${uuid}.wav`, "audio/wav");
   }

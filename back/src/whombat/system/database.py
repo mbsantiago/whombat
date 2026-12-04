@@ -1,6 +1,7 @@
 """Function to initialize the database."""
 
 import logging
+import sqlite3
 from contextlib import asynccontextmanager
 from enum import Enum
 from pathlib import Path
@@ -129,7 +130,9 @@ def get_database_url(
     return validate_database_url(url, is_async=is_async)
 
 
-def create_async_db_engine(database_url: str | URL) -> AsyncEngine:
+def create_async_db_engine(
+    database_url: str | URL, *, transactional_sqlite: bool = True
+) -> AsyncEngine:
     """Create the database engine.
 
     Parameters
@@ -153,7 +156,19 @@ def create_async_db_engine(database_url: str | URL) -> AsyncEngine:
         database_url = make_url(database_url)
 
     database_url = validate_database_url(database_url, is_async=True)
-    return create_async_engine(database_url)
+    engine = create_async_engine(database_url)
+    if database_url.get_backend_name() == "sqlite" and transactional_sqlite:
+        # SQLite's legacy transaction mode starts a SAVEPOINT without BEGIN
+        # when the first write occurs inside a nested transaction.
+        @event.listens_for(engine.sync_engine, "connect")
+        def disable_driver_begin(dbapi_connection, _):
+            dbapi_connection.isolation_level = None
+
+        @event.listens_for(engine.sync_engine, "begin")
+        def begin_sqlite_transaction(connection):
+            connection.exec_driver_sql("BEGIN")
+
+    return engine
 
 
 def create_sync_db_engine(database_url: str | URL) -> Engine:
@@ -241,18 +256,49 @@ def create_db(conn: Connection, cfg: Config) -> None:
 
 def create_or_update_db(conn: Connection, cfg: Config) -> None:
     """Create the database and tables."""
+    directory = script.ScriptDirectory.from_config(cfg)
+    current_revisions = get_current_revisions(conn)
+    head_revisions = set(directory.get_heads())
     state = get_db_state(conn, cfg)
 
+    logger.info(
+        "Database migration state: %s (current revisions: %s; target revisions: %s)",
+        state.name,
+        sorted(current_revisions) or "none",
+        sorted(head_revisions),
+    )
+
     if state == DatabaseState.OK:
+        logger.info("Database is up to date; no migrations required")
         return
 
     if state == DatabaseState.UNKNOWN:
         raise RuntimeError("Unknown database state.")
 
     if state == DatabaseState.NEEDS_CREATION:
+        logger.info(
+            "Creating database schema and stamping current migration heads"
+        )
         create_db(conn, cfg)
+        logger.info("New database initialized; no migration scripts required")
+        return
 
+    lower_revision = tuple(sorted(current_revisions)) or "base"
+    pending_revisions = list(
+        directory.iterate_revisions("head", lower_revision)
+    )
+    migration_names = [
+        f"{revision.revision} ({revision.doc or 'no description'})"
+        for revision in reversed(pending_revisions)
+    ]
+    logger.info(
+        "Running %d migration(s): %s", len(migration_names), migration_names
+    )
     run_migrations(cfg)
+    logger.info(
+        "Database migrations completed; current revisions: %s",
+        sorted(head_revisions),
+    )
 
 
 @asynccontextmanager
@@ -266,6 +312,8 @@ async def get_async_session(
 
 
 def is_sqlite(dbapi_connection: DBAPIConnection) -> bool:
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        return True
     dbapi = getattr(dbapi_connection, "dbapi", None)
     return dbapi is not None and hasattr(dbapi, "sqlite_version")
 
@@ -283,7 +331,8 @@ def enable_foreign_key_support_sqlite(dbapi_connection: DBAPIConnection, _):
 async def init_database(settings: Settings) -> None:
     """Create the database and tables on startup."""
     db_url = get_database_url(settings)
-    engine = create_async_db_engine(db_url)
+    # Alembic may open a second connection to stamp the new schema.
+    engine = create_async_db_engine(db_url, transactional_sqlite=False)
 
     async with engine.begin() as conn:
         cfg = create_alembic_config(db_url, is_async=False)

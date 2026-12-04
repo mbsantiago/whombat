@@ -3,7 +3,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import pool
-from sqlalchemy.engine import URL, Connection, engine_from_config
+from sqlalchemy.engine import URL, Connection, Engine, engine_from_config
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from whombat import models
@@ -18,7 +18,7 @@ config = context.config
 # This line sets up loggers basically.
 if config.config_file_name is not None:
     try:
-        fileConfig(config.config_file_name)
+        fileConfig(config.config_file_name, disable_existing_loggers=False)
     except KeyError:
         # Ignore KeyError as it is raised when the config file does not contain
         pass
@@ -74,7 +74,8 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def do_run_migrations(connection: Connection) -> None:
+def run_migrations_in_context(connection: Connection) -> None:
+    """Run Alembic using the supplied connection and transaction."""
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -85,8 +86,63 @@ def do_run_migrations(connection: Connection) -> None:
         context.run_migrations()
 
 
+def run_sqlite_migrations(connection: Connection) -> None:
+    """Run SQLite migrations atomically when this function owns the transaction."""
+    owns_transaction = not connection.in_transaction()
+    foreign_keys_enabled = False
+    if owns_transaction:
+        foreign_keys_enabled = connection.exec_driver_sql(
+            "PRAGMA foreign_keys"
+        ).scalar_one()
+        if foreign_keys_enabled:
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+
+    try:
+        if owns_transaction:
+            with connection.begin():
+                dbapi_connection = connection.connection.driver_connection
+                if not getattr(dbapi_connection, "in_transaction", False):
+                    # Standard SQLite connections defer BEGIN until the first write.
+                    connection.exec_driver_sql("BEGIN")
+                run_migrations_in_context(connection)
+                violation = connection.exec_driver_sql(
+                    "PRAGMA foreign_key_check"
+                ).first()
+                if violation is not None:
+                    raise ValueError(
+                        f"SQLite migration foreign key check failed: {violation}"
+                    )
+            return
+
+        run_migrations_in_context(connection)
+    finally:
+        if owns_transaction and foreign_keys_enabled:
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.commit()
+
+
+def do_run_migrations(connection: Connection) -> None:
+    """Apply migrations using the database's transaction rules."""
+    if connection.dialect.name == "sqlite":
+        run_sqlite_migrations(connection)
+        return
+
+    run_migrations_in_context(connection)
+
+
 def run_migrations() -> None:
     """Run migrations synchronously."""
+    connectable = config.attributes.get("connection", None)
+    if connectable is not None:
+        if not isinstance(connectable, Engine):
+            do_run_migrations(connectable)
+            return
+
+        with connectable.connect() as connection:
+            do_run_migrations(connection)
+            return
+
     configuration = get_configurations()
 
     connectable = engine_from_config(

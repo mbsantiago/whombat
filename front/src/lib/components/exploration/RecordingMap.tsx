@@ -147,7 +147,7 @@ function RecordingPopup({
   return (
     <Popup>
       <div className="flex flex-col gap-2">
-        <div>{recording.path}</div>
+        <div>{recording.uuid}</div>
         <RecordingAttribute
           field="duration"
           value={`${recording.duration} s`}

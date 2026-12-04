@@ -1,6 +1,8 @@
 """File handling functions."""
 
 import logging
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +20,11 @@ __all__ = [
     "get_file_info",
     "FileInfo",
 ]
+
+
+def _raise_scan_error(error: OSError) -> None:
+    """Propagate directory-scan failures to the caller."""
+    raise error
 
 
 def get_audio_files_in_folder(
@@ -39,11 +46,19 @@ def get_audio_files_in_folder(
     -------
     recordings: list[Path]
     """
-    return [
-        path.relative_to(audio_dir) if relative else path.absolute()
-        for path in audio_dir.rglob("*")
-        if path.is_file() and is_audio_file(path)
-    ]
+    recordings: list[Path] = []
+    for folder, _dirs, filenames in os.walk(
+        audio_dir, onerror=_raise_scan_error
+    ):
+        for filename in filenames:
+            path = Path(folder) / filename
+            if stat.S_ISREG(path.stat().st_mode) and is_audio_file(path):
+                recordings.append(
+                    path.relative_to(audio_dir)
+                    if relative
+                    else path.absolute()
+                )
+    return recordings
 
 
 @dataclass

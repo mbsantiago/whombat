@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Sequence
 from uuid import UUID
 
@@ -8,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import exceptions, models, schemas
 from whombat.api.clip_predictions import clip_predictions
 from whombat.api.common import BaseAPI, create_object
+from whombat.api.io.aoef.recordings import get_export_recording_paths
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.base import Filter
 from whombat.filters.clip_predictions import UserRunFilter
 
@@ -88,7 +89,7 @@ class UserRunAPI(
                 user_run_id=obj.id,
                 clip_prediction_id=clip_prediction.id,
             )
-        except exceptions.DuplicateObjectError as err:
+        except db_exceptions.DuplicateObjectError as err:
             if raise_if_exists:
                 raise err
         return obj
@@ -128,10 +129,14 @@ class UserRunAPI(
         self,
         session: AsyncSession,
         obj: schemas.UserRun,
-        audio_dir: Path | None = None,
     ) -> data.PredictionSet:
         predictions, _ = await self.get_clip_predictions(
             session, obj, limit=-1
+        )
+        recording_paths = await get_export_recording_paths(
+            session,
+            {prediction.clip.recording.id for prediction in predictions},
+            dataset=None,
         )
         return data.PredictionSet(
             uuid=obj.uuid,
@@ -140,7 +145,7 @@ class UserRunAPI(
                 await clip_predictions.to_soundevent(
                     session,
                     cp,
-                    audio_dir=audio_dir,
+                    recording_path=recording_paths[cp.clip.recording.id],
                 )
                 for cp in predictions
             ],

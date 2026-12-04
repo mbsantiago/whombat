@@ -2,11 +2,19 @@
 
 import datetime
 import uuid
-import warnings
-from pathlib import Path
-from typing import BinaryIO, Sequence
+from collections.abc import Mapping
+from io import BytesIO
+from math import isfinite
+from pathlib import Path, PureWindowsPath
+from typing import Any, BinaryIO, Sequence
 
 import pandas as pd
+from pydantic import (
+    BaseModel,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 from soundevent import data
 from soundevent.io.aoef import AOEFObject, to_aeof
 from sqlalchemy import select, tuple_
@@ -15,17 +23,62 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import exceptions, models, schemas
 from whombat.api import common
 from whombat.api.common import BaseAPI
-from whombat.api.io import aoef
+from whombat.api.io.aoef import datasets as aoef_datasets
 from whombat.api.recordings import recordings
-from whombat.core import files
+from whombat.core.audio.exceptions import InvalidAudioFileError
+from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import (
+    create_objects_without_duplicates,
+    get_or_create_object,
+)
+from whombat.core.db.delete import delete_object
+from whombat.core.metadata import (
+    scan_recording_metadata,
+    scan_recordings_metadata,
+)
+from whombat.core.storages import DatasetStorage as StorageBackend
+from whombat.core.storages import (
+    InvalidLocatorError,
+    LocalDatasetStorageConfig,
+    StorageConfigurationError,
+    StorageError,
+    build_storage,
+)
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
-from whombat.system import get_settings
+from whombat.schemas.dataset_import import DatasetImportReport
 
 __all__ = [
     "DatasetAPI",
     "datasets",
 ]
+
+
+class _DatasetAOEFObject(AOEFObject):
+    """Temporary workaround for portable dataset locator serialization.
+
+    Remove this class when the dataset import/export implementation is
+    redesigned to handle portable locators directly.
+    """
+
+    @model_serializer(mode="wrap")
+    def serialize_portable_locators(
+        self,
+        handler: SerializerFunctionWrapHandler,
+        info: SerializationInfo,
+    ) -> Any:
+        """Serialize dataset locators with portable POSIX separators."""
+        document = handler(self)
+        if info.mode != "json":
+            return document
+
+        dataset = document["data"]
+        if dataset.get("collection_type") != "dataset":
+            return document
+
+        for recording in dataset.get("recordings", []):
+            recording["path"] = recording["path"].replace("\\", "/")
+        return document
 
 
 class DatasetAPI(
@@ -40,12 +93,150 @@ class DatasetAPI(
     _model = models.Dataset
     _schema = schemas.Dataset
 
+    @staticmethod
+    def _build_storage_from_row(row: models.DatasetStorage) -> StorageBackend:
+        if row.config.get("storage_type") != row.storage_type:
+            raise StorageConfigurationError(
+                "Stored dataset storage type does not match its config"
+            )
+        return build_storage(row.config)
+
+    async def get_storage(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> StorageBackend:
+        """Load the dataset's configured backend from the database."""
+        row = await common.get_object(
+            session,
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id == dataset.id,
+        )
+        return self._build_storage_from_row(row)
+
+    async def get_recording(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        locator: str,
+    ) -> schemas.Recording:
+        """Get metadata bound to a dataset locator."""
+        storage = await self.get_storage(session, dataset)
+        relative = storage.normalize_locator(locator)
+        result = await session.execute(
+            select(models.Recording)
+            .join(
+                models.DatasetRecording,
+                models.DatasetRecording.recording_id == models.Recording.id,
+            )
+            .where(
+                models.DatasetRecording.dataset_id == dataset.id,
+                models.DatasetRecording.path == relative,
+            )
+        )
+        recording = result.unique().scalar_one_or_none()
+        if recording is None:
+            raise exceptions.NotFoundError(
+                "Dataset recording binding not found"
+            )
+        return schemas.Recording.model_validate(recording)
+
+    async def get_recording_locator(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        recording: schemas.Recording,
+    ) -> str:
+        """Return the locator of a recording bound to a dataset."""
+        locator = await session.scalar(
+            select(models.DatasetRecording.path).where(
+                models.DatasetRecording.dataset_id == dataset.id,
+                models.DatasetRecording.recording_id == recording.id,
+            )
+        )
+        if locator is None:
+            raise exceptions.NotFoundError(
+                "Dataset recording binding not found"
+            )
+        return locator
+
+    async def get_recording_locators(
+        self,
+        session: AsyncSession,
+        recording_ids: Sequence[int],
+        *,
+        dataset_uuid: uuid.UUID | None = None,
+    ) -> dict[int, str]:
+        """Get stored locators without checking storage availability.
+
+        Parameters
+        ----------
+        session
+            Database session.
+        recording_ids
+            IDs of the recordings to look up.
+        dataset_uuid
+            Dataset to search. By default, use the lowest dataset ID for
+            each recording.
+
+        Returns
+        -------
+        dict[int, str]
+            Locators by recording ID for recordings with matching bindings.
+        """
+        if not recording_ids:
+            return {}
+
+        stmt = (
+            select(
+                models.DatasetRecording.recording_id,
+                models.DatasetRecording.path,
+            )
+            .where(models.DatasetRecording.recording_id.in_(recording_ids))
+            .order_by(models.DatasetRecording.dataset_id)
+        )
+        if dataset_uuid is not None:
+            stmt = stmt.join(models.Dataset).where(
+                models.Dataset.uuid == dataset_uuid
+            )
+
+        locators: dict[int, str] = {}
+        for recording_id, locator in (await session.execute(stmt)).tuples():
+            locators.setdefault(recording_id, locator)
+        return locators
+
+    async def update_storage_config(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        config: BaseModel | Mapping[str, object],
+    ) -> StorageBackend:
+        """Validate and persist a replacement config in the caller's session.
+
+        A complete, valid replacement can also repair an inconsistent stored
+        config while regular storage reads report the inconsistency.
+        """
+        row = await common.get_object(
+            session,
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id == dataset.id,
+        )
+        try:
+            storage = self._build_storage_from_row(row)
+        except StorageConfigurationError:
+            storage = build_storage(config)
+        if storage.config.storage_type != row.storage_type:
+            raise StorageConfigurationError(
+                "Dataset storage type cannot be changed"
+            )
+        storage.update_config(config)
+        row.config = storage.config.model_dump(mode="json")
+        await session.flush()
+        return storage
+
     async def update(
         self,
         session: AsyncSession,
         obj: schemas.Dataset,
         data: schemas.DatasetUpdate,
-        audio_dir: Path | None = None,
     ) -> schemas.Dataset:
         """Update a dataset.
 
@@ -57,9 +248,6 @@ class DatasetAPI(
             The dataset to update.
         data
             The data to update the dataset with.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
 
         Returns
         -------
@@ -70,52 +258,7 @@ class DatasetAPI(
         whombat.exceptions.NotFoundError
             If no dataset with the given UUID exists.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        if data.audio_dir is not None:
-            if not data.audio_dir.is_relative_to(audio_dir):
-                raise ValueError(
-                    "The audio directory must be relative to the root audio "
-                    "directory."
-                    f"\n\tRoot audio directory: {audio_dir}"
-                    f"\n\tAudio directory: {data.audio_dir}"
-                )
-
-            # If the audio directory has changed, update the path.
-            data.audio_dir = data.audio_dir.relative_to(audio_dir)
-
         return await super().update(session, obj, data)
-
-    async def get_by_audio_dir(
-        self,
-        session: AsyncSession,
-        audio_dir: Path,
-    ) -> schemas.Dataset:
-        """Get a dataset by audio directory.
-
-        Parameters
-        ----------
-        session
-            The database session to use.
-        audio_dir
-            The audio directory of the dataset to get.
-
-        Returns
-        -------
-        dataset : schemas.Dataset
-
-        Raises
-        ------
-        whombat.exceptions.NotFoundError
-            If no dataset with the given audio directory exists.
-        """
-        dataset = await common.get_object(
-            session,
-            models.Dataset,
-            models.Dataset.audio_dir == audio_dir,
-        )
-        return schemas.Dataset.model_validate(dataset)
 
     async def get_by_name(
         self,
@@ -145,206 +288,297 @@ class DatasetAPI(
             models.Dataset,
             models.Dataset.name == name,
         )
-        return schemas.Dataset.model_validate(dataset)
+        return self._schema.model_validate(dataset)
 
-    async def add_file(
+    async def register_recording(
         self,
         session: AsyncSession,
-        obj: schemas.Dataset,
-        path: Path,
+        dataset: schemas.Dataset,
+        path: str,
+        *,
         date: datetime.date | None = None,
         time: datetime.time | None = None,
         latitude: float | None = None,
         longitude: float | None = None,
         time_expansion: float = 1.0,
         rights: str | None = None,
-        audio_dir: Path | None = None,
-    ) -> schemas.DatasetRecording:
-        """Add a file to a dataset.
+    ) -> schemas.Recording:
+        """Register one path and return its global recording identity."""
+        if not isfinite(time_expansion) or time_expansion <= 0:
+            raise ValueError("time_expansion must be positive and finite")
 
-        This function adds a file to a dataset. The file is registered as a
-        recording and is added to the dataset. If the file is already
-        registered in the database, it is only added to the dataset.
+        storage = await self.get_storage(session, dataset)
+        normalized = storage.normalize_locator(path)
 
-        Parameters
-        ----------
-        session
-            The database session to use.
-        obj
-            The dataset to add the file to.
-        path
-            The path to the audio file. This should be relative to the
-            current working directory, or an absolute path.
-        date
-            The date of the recording.
-        time
-            The time of the recording.
-        latitude
-            The latitude of the recording site.
-        longitude
-            The longitude of the recording site.
-        time_expansion
-            Some recordings may be time expanded or time compressed. This
-            value is the factor by which the recording is expanded or
-            compressed. The default value is 1.0.
-        rights
-            A string describing the usage rights of the recording.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
+        with storage.open_recording(normalized) as fp:
+            metadata = scan_recording_metadata(fp)
 
-        Returns
-        -------
-        recording : schemas.DatasetRecording
-            The recording that was added to the dataset.
-
-        Raises
-        ------
-        whombat.exceptions.NotFoundError
-            If the file does not exist.
-        ValueError
-            If the file is not part of the dataset audio directory.
-        """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        dataset_audio_dir = audio_dir / obj.audio_dir
-
-        # Make sure the file is part of the dataset audio dir
-        if not path.is_relative_to(dataset_audio_dir):
-            raise ValueError(
-                "The file is not part of the dataset audio directory."
-            )
-
-        try:
-            recording = await recordings.get_by_path(
-                session,
-                path.relative_to(audio_dir),
-            )
-        except exceptions.NotFoundError:
-            recording = await recordings.create(
-                session,
-                path=path,
-                date=date,
-                time=time,
-                latitude=latitude,
-                longitude=longitude,
-                time_expansion=time_expansion,
-                rights=rights,
-                audio_dir=audio_dir,
-            )
-
-        return await self.add_recording(
-            session,
-            obj,
-            recording,
+        data = schemas.RecordingCreate.from_metadata(
+            metadata,
+            date=date,
+            time=time,
+            latitude=latitude,
+            longitude=longitude,
+            time_expansion=time_expansion,
+            rights=rights,
         )
+        async with session.begin_nested():
+            recording = await recordings.get_or_create(session, data)
+            outcome = await get_or_create_object(
+                session,
+                models.DatasetRecording,
+                {
+                    "dataset_id": dataset.id,
+                    "recording_id": recording.id,
+                    "path": normalized,
+                },
+                (dataset.id, recording.id),
+                tuple_(
+                    models.DatasetRecording.dataset_id,
+                    models.DatasetRecording.recording_id,
+                ),
+            )
+            if outcome.obj is None:
+                raise db_exceptions.DataIntegrityError(
+                    "Could not create dataset recording binding"
+                ) from outcome.error
+            if outcome.obj.path != normalized:
+                raise db_exceptions.DuplicateObjectError(
+                    f"Recording is already bound at {outcome.obj.path}"
+                )
+        return recording
+
+    @staticmethod
+    def _verify_recording_path(
+        storage: StorageBackend, path: str, recording: schemas.Recording
+    ) -> None:
+        """Check that a storage path contains the recording's encoded bytes."""
+        with storage.open_recording(path) as reader:
+            actual_hash = scan_recording_metadata(reader).hash
+        if actual_hash != recording.hash:
+            raise db_exceptions.DataIntegrityError(
+                "File content does not match the recording hash"
+            )
 
     async def add_recording(
         self,
         session: AsyncSession,
-        obj: schemas.Dataset,
+        dataset: schemas.Dataset,
         recording: schemas.Recording,
-    ) -> schemas.DatasetRecording:
-        """Add a recording to a dataset.
+        path: str,
+        *,
+        verify: bool = True,
+    ) -> schemas.Recording:
+        """Bind existing metadata to a matching file.
 
-        Parameters
-        ----------
-        session
-            The database session to use.
-        obj
-            The dataset to add the recording to.
-        recording
-            The recording to add to the dataset.
-
-        Returns
-        -------
-        dataset_recording : schemas.DatasetRecording
-            The dataset recording that was created.
-
-        Raises
-        ------
-        ValueError
-            If the recording is not part of the dataset audio directory.
+        Set ``verify=False`` for a trusted locator to skip file I/O.
         """
-        if not recording.path.is_relative_to(obj.audio_dir):
-            raise ValueError(
-                "The recording is not part of the dataset audio directory."
-            )
-
-        dataset_recording = await common.create_object(
+        storage = await self.get_storage(session, dataset)
+        normalized = storage.normalize_locator(path)
+        if verify:
+            self._verify_recording_path(storage, normalized, recording)
+        outcome = await get_or_create_object(
             session,
             models.DatasetRecording,
-            data=schemas.DatasetRecordingCreate(
-                path=recording.path.relative_to(obj.audio_dir),
+            {
+                "dataset_id": dataset.id,
+                "recording_id": recording.id,
+                "path": normalized,
+            },
+            (dataset.id, recording.id),
+            tuple_(
+                models.DatasetRecording.dataset_id,
+                models.DatasetRecording.recording_id,
             ),
-            dataset_id=obj.id,
-            recording_id=recording.id,
         )
-
-        obj = obj.model_copy(
-            update=dict(recording_count=obj.recording_count + 1)
-        )
-        self._update_cache(obj)
-        return schemas.DatasetRecording.model_validate(dataset_recording)
+        if outcome.obj is None:
+            raise db_exceptions.DataIntegrityError(
+                "Could not create dataset recording binding"
+            ) from outcome.error
+        if outcome.obj.path != normalized:
+            raise db_exceptions.DuplicateObjectError(
+                f"Recording is already bound at {outcome.obj.path}"
+            )
+        return recording
 
     async def add_recordings(
         self,
         session: AsyncSession,
-        obj: schemas.Dataset,
-        recordings: Sequence[schemas.Recording],
-    ) -> list[schemas.DatasetRecording]:
-        """Add recordings to a dataset.
+        dataset: schemas.Dataset,
+        entries: Sequence[tuple[schemas.Recording, str]],
+    ) -> schemas.RegistrationReport:
+        """Bind existing recordings to trusted locators in one bulk operation.
 
-        Use this function to efficiently add multiple recordings to a dataset.
-
-        Parameters
-        ----------
-        session
-            The database session to use.
-        obj
-            The dataset to add the recordings to.
-        recordings
-            The recordings to add to the dataset.
+        The caller supplies recordings whose bytes match their locators. Each
+        valid locator is normalized; the files are not opened or rescanned.
         """
-        data = []
-        for recording in recordings:
-            if not recording.path.is_relative_to(obj.audio_dir):
-                warnings.warn(
-                    "The recording is not part of the dataset audio "
-                    f"directory. \ndataset = {obj}\nrecording = {recording}",
-                    stacklevel=2,
-                )
-                continue
+        storage = await self.get_storage(session, dataset)
+        report = schemas.RegistrationReport()
+        ready: list[tuple[schemas.Recording, str, str]] = []
+        for recording, locator in entries:
+            try:
+                normalized = storage.normalize_locator(locator)
+            except StorageError as error:
+                report.add_failure(locator, error, stage="locator")
+            else:
+                ready.append((recording, locator, normalized))
 
-            data.append(
-                dict(
-                    dataset_id=obj.id,
-                    recording_id=recording.id,
-                    path=recording.path.relative_to(obj.audio_dir),
-                )
-            )
-
-        db_recordings = await common.create_objects_without_duplicates(
+        bindings = await create_objects_without_duplicates(
             session,
             models.DatasetRecording,
-            data,
-            key=lambda x: (x.get("dataset_id"), x.get("recording_id")),
+            [
+                {
+                    "dataset_id": dataset.id,
+                    "recording_id": recording.id,
+                    "path": normalized,
+                }
+                for recording, _, normalized in ready
+            ],
+            key=lambda value: (value["dataset_id"], value["recording_id"]),
             key_column=tuple_(
                 models.DatasetRecording.dataset_id,
                 models.DatasetRecording.recording_id,
             ),
         )
-
-        obj = obj.model_copy(
-            update=dict(
-                recording_count=obj.recording_count + len(db_recordings)
+        by_key = {}
+        for outcome in bindings:
+            by_key.setdefault(outcome.key, outcome)
+        seen: set[tuple[int, int]] = set()
+        for recording, locator, normalized in ready:
+            key = (dataset.id, recording.id)
+            outcome = by_key[key]
+            if outcome.obj is None:
+                report.add_failure(
+                    locator,
+                    outcome.error
+                    or db_exceptions.DataIntegrityError(
+                        "Could not create dataset binding"
+                    ),
+                    stage="binding",
+                )
+                continue
+            retained = (
+                None
+                if outcome.status == "created" and key not in seen
+                else outcome.obj.path
             )
+            report.record_binding(normalized, recording, retained)
+            seen.add(key)
+        return report
+
+    async def update_recording_path(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        recording: schemas.Recording,
+        new_path: str,
+        *,
+        verify: bool = True,
+    ) -> schemas.Recording:
+        """Change a binding to a matching file.
+
+        Set ``verify=False`` for a trusted locator to skip file I/O.
+        """
+        storage = await self.get_storage(session, dataset)
+        normalized = storage.normalize_locator(new_path)
+        binding = await session.get(
+            models.DatasetRecording, (dataset.id, recording.id)
         )
-        self._update_cache(obj)
-        return [
-            schemas.DatasetRecording.model_validate(x) for x in db_recordings
-        ]
+        if binding is None:
+            raise exceptions.NotFoundError(
+                "Dataset recording binding not found"
+            )
+        if verify:
+            self._verify_recording_path(storage, normalized, recording)
+        binding.path = normalized
+        await session.flush()
+        return recording
+
+    async def register_recordings(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        locators: Sequence[str],
+    ) -> schemas.RegistrationReport:
+        """Scan files, create global metadata, then bind successful entries."""
+        storage = await self.get_storage(session, dataset)
+        report = schemas.RegistrationReport()
+        ready: list[tuple[str, schemas.RecordingCreate]] = []
+        for result in scan_recordings_metadata(storage, locators):
+            if result.metadata is None:
+                error = result.error or InvalidAudioFileError(
+                    f"Failed to read audio file: {result.locator}"
+                )
+                report.add_failure(
+                    result.locator,
+                    error,
+                    stage=(
+                        "locator"
+                        if isinstance(error, InvalidLocatorError)
+                        else "scan"
+                    ),
+                )
+                continue
+            try:
+                data = schemas.RecordingCreate.from_metadata(result.metadata)
+            except ValueError as error:
+                report.add_failure(result.locator, error, stage="metadata")
+            else:
+                ready.append((result.locator, data))
+
+        # A pending caller change failing here remains the caller's error.
+        await session.flush()
+        metadata = await recordings.create_many(
+            session,
+            [data.model_dump(mode="python") for _, data in ready],
+        )
+        by_hash = {outcome.key: outcome for outcome in metadata.outcomes}
+        bindings: list[tuple[schemas.Recording, str]] = []
+        for locator, data in ready:
+            outcome = by_hash[data.hash]
+            if outcome.obj is None:
+                report.add_failure(
+                    locator,
+                    outcome.error
+                    or db_exceptions.DataIntegrityError(
+                        "Could not create recording metadata"
+                    ),
+                    stage="metadata",
+                )
+            else:
+                bindings.append((outcome.obj, locator))
+
+        bound = await self.add_recordings(session, dataset, bindings)
+        report.registered.extend(bound.registered)
+        report.already_bound.extend(bound.already_bound)
+        report.duplicates.extend(bound.duplicates)
+        report.failures.extend(bound.failures)
+        return report
+
+    async def scan_and_register_recordings(
+        self, session: AsyncSession, dataset: schemas.Dataset
+    ) -> schemas.RegistrationReport:
+        """Discover local audio in lexical order and register each locator."""
+        storage = await self.get_storage(session, dataset)
+        return await self.register_recordings(
+            session, dataset, sorted(storage.list_locators())
+        )
+
+    async def remove_recording(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        path: str,
+    ) -> bool:
+        """Delete a dataset binding and report whether it existed."""
+        storage = await self.get_storage(session, dataset)
+        relative = storage.normalize_locator(path)
+        return await delete_object(
+            session,
+            models.DatasetRecording,
+            (models.DatasetRecording.dataset_id == dataset.id)
+            & (models.DatasetRecording.path == relative),
+        )
 
     async def get_recordings(
         self,
@@ -399,7 +633,6 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         obj: schemas.Dataset,
-        audio_dir: Path | None = None,
     ) -> list[schemas.DatasetFile]:
         """Compute the state of the dataset recordings.
 
@@ -420,31 +653,20 @@ class DatasetAPI(
             The database session to use.
         obj
             The dataset to get the state of.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
 
         Returns
         -------
         files : list[schemas.DatasetFile]
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
+        storage = await self.get_storage(session, obj)
+        file_list = storage.list_locators()
 
-        # Get the files in the dataset directory.
-        file_list = files.get_audio_files_in_folder(
-            audio_dir / obj.audio_dir,
-            relative=True,
-        )
-
-        # NOTE: Better to use this query than reusing the get_recordings
-        # function because we don't need to retrieve all information about the
-        # recordings.
+        # Compare stored locators directly without loading recording metadata.
         query = select(models.DatasetRecording.path).where(
             models.DatasetRecording.dataset_id == obj.id
         )
         result = await session.execute(query)
-        db_files = [Path(path) for path in result.scalars().all()]
+        db_files = list(result.scalars().all())
 
         existing_files = set(file_list) & set(db_files)
         missing_files = set(db_files) - set(file_list)
@@ -481,58 +703,26 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         data: data.Dataset,
-        dataset_audio_dir: Path | None = None,
-        audio_dir: Path | None = None,
+        dataset_audio_dir: Path,
     ) -> schemas.Dataset:
-        """Create a dataset from a soundevent dataset.
-
-        Parameters
-        ----------
-        session
-            The database session to use.
-        data
-            The soundevent dataset.
-        dataset_audio_dir
-            The audio directory of the dataset, by default None. If None, the
-            audio directory from the settings will be used.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
-
-        Returns
-        -------
-        dataset : schemas.Dataset
-            The dataset.
-        """
-        if dataset_audio_dir is None:
-            dataset_audio_dir = get_settings().audio_dir
-
-        obj = await self.create_from_data(
+        """Import a soundevent dataset from a local audio directory."""
+        storage_config = LocalDatasetStorageConfig(base_dir=dataset_audio_dir)
+        document = to_aeof(data, audio_dir=dataset_audio_dir)
+        report = await self.import_dataset(
             session,
-            audio_dir=dataset_audio_dir,
-            name=data.name,
-            description=data.description,
-            uuid=data.uuid,
-            created_on=data.created_on,
+            BytesIO(document.model_dump_json().encode()),
+            storage_config=storage_config,
         )
-
-        for rec in data.recordings:
-            recording = await recordings.from_soundevent(
-                session,
-                rec.model_copy(update=dict(path=dataset_audio_dir / rec.path)),
-                audio_dir=audio_dir,
+        if report.dataset is None:
+            raise db_exceptions.DataIntegrityError(
+                "Dataset import did not produce a dataset"
             )
-            await self.add_recording(session, obj, recording)
-
-        obj = obj.model_copy(update=dict(recording_count=len(data.recordings)))
-        self._update_cache(obj)
-        return obj
+        return report.dataset
 
     async def to_soundevent(
         self,
         session: AsyncSession,
         obj: schemas.Dataset,
-        audio_dir: Path | None = None,
     ) -> data.Dataset:
         """Create a soundevent dataset from a dataset.
 
@@ -542,23 +732,44 @@ class DatasetAPI(
             The database session to use.
         obj
             The dataset.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
 
         Returns
         -------
         dataset : soundevent.Dataset
             The soundevent dataset.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
+        storage = obj.storage
+        if storage is None or storage.storage_type != "local":
+            raise StorageConfigurationError(
+                "AOEF export requires local storage"
+            )
         recs, _ = await self.get_recordings(session, obj, limit=-1)
-
-        soundevent_recordings = [
-            recordings.to_soundevent(r, audio_dir=audio_dir) for r in recs
-        ]
+        bindings = await session.execute(
+            select(
+                models.DatasetRecording.recording_id,
+                models.DatasetRecording.path,
+            ).where(models.DatasetRecording.dataset_id == obj.id)
+        )
+        paths = dict(bindings.tuples().all())
+        soundevent_recordings = []
+        for recording in recs:
+            locator = paths[recording.id]
+            path = Path(locator)
+            if (
+                path.is_absolute()
+                or not path.parts
+                or ".." in path.parts
+                or path.as_posix() != locator
+                or "\\" in locator
+                or PureWindowsPath(locator).drive
+            ):
+                raise exceptions.DataFormatError(
+                    "Recording locator is not a portable AOEF path",
+                    format="aoef-dataset",
+                )
+            soundevent_recordings.append(
+                recordings.to_soundevent(recording, path=path)
+            )
 
         return data.Dataset(
             uuid=obj.uuid,
@@ -572,16 +783,14 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         name: str,
-        dataset_dir: Path,
+        storage: schemas.DatasetStorageCreate,
         description: str | None = None,
-        audio_dir: Path | None = None,
         **kwargs,
     ) -> schemas.Dataset:
         """Create a dataset.
 
-        This function will create a dataset and populate it with the audio
-        files found in the given directory. It will look recursively for audio
-        files within the directory.
+        Persist the dataset and its storage configuration in the caller's
+        session. Recordings are registered separately.
 
         Parameters
         ----------
@@ -589,13 +798,10 @@ class DatasetAPI(
             The database session to use.
         name
             The name of the dataset.
-        dataset_dir
-            The directory of the dataset.
+        storage
+            The storage configuration of the dataset.
         description
             The description of the dataset, by default None.
-        audio_dir
-            The root audio directory, by default None. If None, the root audio
-            directory from the settings will be used.
         **kwargs
             Additional keyword arguments to pass to the creation function.
 
@@ -606,60 +812,98 @@ class DatasetAPI(
         Raises
         ------
         ValueError
-            If a dataset with the given name or audio directory already exists.
+            If a dataset with the given name already exists.
         pydantic.ValidationError
-            If the given audio directory does not exist.
+            If the storage configuration is invalid.
         """
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        # Make sure the path is relative to the root audio directory.
-        if not dataset_dir.is_relative_to(audio_dir):
-            raise ValueError(
-                "The audio directory must be relative to the root audio "
-                "directory."
-                f"\n\tRoot audio directory: {audio_dir}"
-                f"\n\tAudio directory: {dataset_dir}"
-            )
-
         # Validate the creation data.
         data = schemas.DatasetCreate(
             name=name,
             description=description,
-            audio_dir=dataset_dir,
+            storage=storage,
         )
 
-        obj = await self.create_from_data(
-            session,
-            data.model_copy(
-                update=dict(audio_dir=data.audio_dir.relative_to(audio_dir))
-            ),
-            **kwargs,
-        )
+        storage_config = data.storage.to_config()
 
-        file_list = files.get_audio_files_in_folder(
-            dataset_dir,
-            relative=False,
-        )
-
-        recording_list = await recordings.create_many(
-            session,
-            [dict(path=file) for file in file_list],
-            audio_dir=audio_dir,
-        )
-
-        if recording_list is None:
-            raise RuntimeError("No recordings were created.")
-
-        dataset_recordigns = await self.add_recordings(
-            session, obj, recording_list
-        )
-
-        obj = obj.model_copy(
-            update=dict(recording_count=len(dataset_recordigns))
-        )
+        async with session.begin_nested():
+            outcome = await get_or_create_object(
+                session,
+                models.Dataset,
+                {
+                    "name": data.name,
+                    "description": data.description,
+                    **kwargs,
+                },
+                data.name,
+                models.Dataset.name,
+            )
+            if outcome.status == "existing":
+                raise db_exceptions.DuplicateObjectError(
+                    f"Dataset named {data.name} already exists"
+                )
+            if outcome.obj is None:
+                raise db_exceptions.DataIntegrityError(
+                    "Could not create dataset"
+                ) from outcome.error
+            db_obj = outcome.obj
+            storage_outcome = await get_or_create_object(
+                session,
+                models.DatasetStorage,
+                {
+                    "dataset_id": db_obj.id,
+                    "storage_type": data.storage.storage_type,
+                    "config": storage_config.model_dump(mode="json"),
+                },
+                db_obj.id,
+                models.DatasetStorage.dataset_id,
+            )
+            if storage_outcome.obj is None:
+                raise db_exceptions.DataIntegrityError(
+                    "Could not create dataset storage"
+                ) from storage_outcome.error
+        await session.refresh(db_obj, ["storage"])
+        obj = self._schema.model_validate(db_obj)
         self._update_cache(obj)
         return obj
+
+    async def create_and_register_recordings(
+        self,
+        session: AsyncSession,
+        name: str,
+        storage: schemas.DatasetStorageCreate,
+        description: str | None = None,
+    ) -> tuple[schemas.Dataset, schemas.RegistrationReport]:
+        """Create a dataset and register audio discovered in its storage.
+
+        Parameters
+        ----------
+        session
+            Caller-owned transaction.
+        name
+            Name of the new dataset.
+        storage
+            Storage configuration to persist and scan.
+        description
+            Optional description of the dataset.
+
+        Returns
+        -------
+        tuple[schemas.Dataset, schemas.RegistrationReport]
+            The dataset and per-file outcomes. Successful registrations remain
+            pending in the caller's transaction.
+
+        Raises
+        ------
+        StorageError
+            If discovery fails. The new dataset is rolled back.
+        """
+        async with session.begin_nested():
+            dataset = await self.create(
+                session, name=name, storage=storage, description=description
+            )
+            report = await self.scan_and_register_recordings(session, dataset)
+
+        return dataset, report
 
     async def to_dataframe(
         self,
@@ -700,12 +944,19 @@ class DatasetAPI(
         recovering all information.
         """
         recordings, _ = await self.get_recordings(session, dataset, limit=-1)
+        bindings = await session.execute(
+            select(
+                models.DatasetRecording.recording_id,
+                models.DatasetRecording.path,
+            ).where(models.DatasetRecording.dataset_id == dataset.id)
+        )
+        paths = {recording_id: path for recording_id, path in bindings.all()}
         return pd.DataFrame(
             [
                 dict(
                     uuid=rec.uuid,
                     hash=rec.hash,
-                    path=rec.path.relative_to(dataset.audio_dir),
+                    path=paths[rec.id],
                     samplerate=rec.samplerate,
                     duration=rec.duration,
                     channels=rec.channels,
@@ -735,36 +986,47 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         dataset: Path | BinaryIO | str,
-        dataset_audio_dir: Path,
-        audio_dir: Path | None = None,
-    ) -> schemas.Dataset:
-        db_dataset = await aoef.import_dataset(
-            session,
-            dataset,
-            dataset_dir=dataset_audio_dir,
-            audio_dir=audio_dir or Path.cwd(),
+        *,
+        storage_config: LocalDatasetStorageConfig,
+    ) -> DatasetImportReport:
+        """Create a dataset from AOEF and report every recording outcome.
+
+        Parameters
+        ----------
+        session : AsyncSession
+            Session whose caller owns the transaction.
+        dataset : Path or BinaryIO or str
+            AOEF document source.
+        storage_config : LocalDatasetStorageConfig
+            Local storage containing the referenced audio files.
+
+        Returns
+        -------
+        DatasetImportReport
+            New dataset and per-entry outcomes. An import with entries that
+            all fail returns a report without a dataset.
+
+        Raises
+        ------
+        DuplicateObjectError
+            A dataset with the source UUID or name already exists.
+        StorageConfigurationError
+            The supplied configuration is not for local storage.
+        """
+        return await aoef_datasets.import_dataset(
+            self, session, dataset, storage_config
         )
-        await session.commit()
-        await session.refresh(db_dataset)
-        return schemas.Dataset.model_validate(db_dataset)
 
     async def export_dataset(
         self,
         session: AsyncSession,
         dataset: schemas.Dataset,
-        audio_dir: Path | None = None,
     ) -> AOEFObject:
-        if audio_dir is None:
-            audio_dir = get_settings().audio_dir
-
-        dataset_audio_dir = audio_dir / dataset.audio_dir
-
-        soundevent_dataset = await self.to_soundevent(
-            session,
-            dataset,
-            audio_dir=audio_dir,
+        """Export recording metadata and local dataset-relative locators."""
+        exported = to_aeof(await self.to_soundevent(session, dataset))
+        return _DatasetAOEFObject.model_validate(
+            exported.model_dump(mode="python")
         )
-        return to_aeof(soundevent_dataset, audio_dir=dataset_audio_dir)
 
 
 datasets = DatasetAPI()

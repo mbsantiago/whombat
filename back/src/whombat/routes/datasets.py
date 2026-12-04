@@ -2,20 +2,36 @@
 
 import datetime
 import logging
+from collections.abc import Sequence
 from io import StringIO
+from pathlib import Path, PureWindowsPath
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, UploadFile
+from fastapi import APIRouter, Body, Depends, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from pydantic import DirectoryPath
+from pydantic import (
+    BaseModel,
+    DirectoryPath,
+    Field,
+    ValidationError,
+    computed_field,
+)
 from soundevent.io.aoef import DatasetObject
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from whombat import api, exceptions, schemas
+from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
+from whombat.core.storages import (
+    LocalDatasetStorageConfig,
+    StoragePermissionError,
+    StorageUnavailableError,
+)
 from whombat.filters.datasets import DatasetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
 from whombat.routes.types import Limit, Offset
+from whombat.schemas.dataset_import import DatasetImportReport
 
 __all__ = [
     "dataset_router",
@@ -26,21 +42,123 @@ dataset_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+class DatasetCreateFromDirectory(BaseModel):
+    """Dataset creation request from the local-directory form."""
+
+    name: str = Field(min_length=1)
+    description: str | None = None
+    audio_dir: Path
+
+
+class DatasetResponse(schemas.Dataset):
+    """REST dataset with the local audio directory used by the web app."""
+
+    @computed_field
+    @property
+    def audio_dir(self) -> Path | None:
+        """Return the configured local storage root."""
+        if self.storage is None:
+            return None
+
+        return self.storage.config.base_dir
+
+
+class DatasetInfo(DatasetResponse):
+    """REST dataset details with the current number of registered recordings."""
+
+    recording_count: int
+
+
+def _log_dataset_report(
+    report: schemas.RegistrationReport | DatasetImportReport,
+    *,
+    dataset_uuid: UUID | None = None,
+) -> None:
+    """Log the failure summary followed by the affected recordings."""
+    failures = report.failures
+    if not failures:
+        return
+
+    if isinstance(report, DatasetImportReport):
+        counts = report.counts
+        logger.warning(
+            "Dataset AOEF import: %d of %d recordings failed",
+            counts.failures,
+            counts.total,
+        )
+    else:
+        counts = report.counts
+        logger.warning(
+            "Dataset %s registration: %s registered, %s duplicates, %s failed",
+            dataset_uuid,
+            counts.registered,
+            counts.duplicates,
+            counts.failures,
+        )
+
+    for failure in failures:
+        filename = PureWindowsPath(failure.locator).name
+        if isinstance(failure, schemas.RegistrationFailure):
+            logger.info(
+                "Dataset %s registration failed for %r at %s: %s. Error: %s",
+                dataset_uuid,
+                filename,
+                failure.stage,
+                failure.code,
+                failure.error,
+            )
+        else:
+            logger.info(
+                "Dataset AOEF import failed for recording %s (%r): %s",
+                failure.source_uuid,
+                filename,
+                type(failure.error).__name__,
+            )
+
+
+async def _with_recording_counts(
+    session: Session, datasets: Sequence[schemas.Dataset]
+) -> list[DatasetInfo]:
+    if not datasets:
+        return []
+
+    result = await session.execute(
+        select(
+            models.DatasetRecording.dataset_id,
+            func.count(models.DatasetRecording.recording_id),
+        )
+        .where(
+            models.DatasetRecording.dataset_id.in_(
+                [dataset.id for dataset in datasets]
+            )
+        )
+        .group_by(models.DatasetRecording.dataset_id)
+    )
+    counts = {dataset_id: count for dataset_id, count in result.tuples()}
+    return [
+        DatasetInfo.model_validate(
+            {**vars(dataset), "recording_count": counts.get(dataset.id, 0)}
+        )
+        for dataset in datasets
+    ]
+
+
 @dataset_router.get(
     "/detail/",
-    response_model=schemas.Dataset,
+    response_model=DatasetInfo,
 )
 async def get_dataset(
     session: Session,
     dataset_uuid: UUID,
 ):
     """Get a dataset by UUID."""
-    return await api.datasets.get(session, dataset_uuid)
+    dataset = await api.datasets.get(session, dataset_uuid)
+    return (await _with_recording_counts(session, [dataset]))[0]
 
 
 @dataset_router.get(
     "/",
-    response_model=schemas.Page[schemas.Dataset],
+    response_model=schemas.Page[DatasetInfo],
 )
 async def get_datasets(
     session: Session,
@@ -60,7 +178,7 @@ async def get_datasets(
     )
 
     return schemas.Page(
-        items=datasets,
+        items=await _with_recording_counts(session, datasets),
         total=total,
         offset=offset,
         limit=limit,
@@ -69,26 +187,47 @@ async def get_datasets(
 
 @dataset_router.post(
     "/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def create_dataset(
     session: Session,
-    dataset: schemas.DatasetCreate,
+    dataset: schemas.DatasetCreate | DatasetCreateFromDirectory,
 ):
-    """Create a new dataset."""
-    created = await api.datasets.create(
-        session,
-        name=dataset.name,
-        description=dataset.description,
-        dataset_dir=dataset.audio_dir,
-    )
+    """Create a dataset and register discovered audio files."""
+    if isinstance(dataset, DatasetCreateFromDirectory):
+        try:
+            storage = schemas.DatasetStorageCreate(
+                config=schemas.LocalDatasetStorageConfigCreate(
+                    base_dir=dataset.audio_dir
+                )
+            )
+        except ValidationError as error:
+            raise HTTPException(
+                422, "Dataset audio directory must be absolute"
+            ) from error
+    else:
+        storage = dataset.storage
+
+    try:
+        created, report = await api.datasets.create_and_register_recordings(
+            session,
+            name=dataset.name,
+            description=dataset.description,
+            storage=storage,
+        )
+    except StoragePermissionError as error:
+        raise HTTPException(403, "Dataset storage access denied") from error
+    except StorageUnavailableError as error:
+        raise HTTPException(503, "Dataset storage unavailable") from error
+
     await session.commit()
-    return created
+    _log_dataset_report(report, dataset_uuid=created.uuid)
+    return DatasetResponse.model_validate(created)
 
 
 @dataset_router.patch(
     "/detail/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def update_dataset(
     session: Session,
@@ -99,7 +238,7 @@ async def update_dataset(
     dataset = await api.datasets.get(session, dataset_uuid)
     updated = await api.datasets.update(session, dataset, data)
     await session.commit()
-    return updated
+    return DatasetResponse.model_validate(updated)
 
 
 @dataset_router.get(
@@ -117,7 +256,7 @@ async def get_file_state(
 
 @dataset_router.delete(
     "/detail/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def delete_dataset(
     session: Session,
@@ -129,7 +268,7 @@ async def delete_dataset(
     try:
         deleted = await api.datasets.delete(session, dataset)
     except IntegrityError as error:
-        raise exceptions.DataIntegrityError(
+        raise db_exceptions.DataIntegrityError(
             "Cannot delete this dataset because it is currently in use. "
             "This dataset may be associated with active annotation projects "
             "or other processes. Please ensure that the dataset is not being "
@@ -137,7 +276,7 @@ async def delete_dataset(
         ) from error
 
     await session.commit()
-    return deleted
+    return DatasetResponse.model_validate(deleted)
 
 
 @dataset_router.get(
@@ -147,15 +286,10 @@ async def delete_dataset(
 async def download_dataset_json(
     session: Session,
     dataset_uuid: UUID,
-    settings: WhombatSettings,
 ):
     """Export a dataset."""
     whombat_dataset = await api.datasets.get(session, dataset_uuid)
-    obj = await api.datasets.export_dataset(
-        session,
-        whombat_dataset,
-        audio_dir=settings.audio_dir,
-    )
+    obj = await api.datasets.export_dataset(session, whombat_dataset)
     filename = f"{whombat_dataset.name}_{obj.created_on.isoformat()}.json"
     return Response(
         obj.model_dump_json(),
@@ -165,9 +299,7 @@ async def download_dataset_json(
     )
 
 
-@dataset_router.get(
-    "/detail/download/csv/",
-)
+@dataset_router.get("/detail/download/csv/")
 async def download_dataset_csv(
     session: Session,
     dataset_uuid: UUID,
@@ -189,21 +321,29 @@ async def download_dataset_csv(
 
 @dataset_router.post(
     "/import/",
-    response_model=schemas.Dataset,
+    response_model=DatasetResponse,
 )
 async def import_dataset(
-    settings: WhombatSettings,
     session: Session,
+    settings: WhombatSettings,
     dataset: UploadFile,
     audio_dir: Annotated[DirectoryPath, Body()],
 ):
-    """Import a dataset."""
-    if not audio_dir.exists():
-        raise FileNotFoundError(f"Audio directory {audio_dir} does not exist.")
-
-    return await api.datasets.import_dataset(
+    """Import a dataset from the selected local audio directory."""
+    root = audio_dir.resolve()
+    if not root.is_relative_to(settings.audio_dir.resolve()):
+        raise HTTPException(
+            422, "Dataset directory must be inside the configured audio root"
+        )
+    report = await api.datasets.import_dataset(
         session,
         dataset.file,
-        dataset_audio_dir=audio_dir,
-        audio_dir=settings.audio_dir,
+        storage_config=LocalDatasetStorageConfig(base_dir=root),
     )
+    _log_dataset_report(report)
+    if report.dataset is None:
+        raise exceptions.DataFormatError(
+            "No recordings could be imported", format="aoef-dataset"
+        )
+    await session.commit()
+    return DatasetResponse.model_validate(report.dataset)

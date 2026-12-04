@@ -1,15 +1,13 @@
 """Test suite for annotation project API."""
 
-from pathlib import Path
-from typing import Callable
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def test_created_annotation_is_stored_in_the_database(
@@ -51,7 +49,7 @@ async def test_cannot_create_an_annotation_project_with_a_duplicate_name(
     annotation_project: schemas.AnnotationProject,
 ):
     """Test that an annotation project fails with a duplicate name."""
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.annotation_projects.create(
             session,
             name=annotation_project.name,
@@ -64,7 +62,7 @@ async def test_cannot_create_an_annotation_project_with_duplicate_uuid(
     annotation_project: schemas.AnnotationProject,
 ):
     """Test that an annotation project fails with a duplicate uuid."""
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.annotation_projects.create(
             session,
             name="foo",
@@ -254,7 +252,7 @@ async def test_add_tag_to_project_does_not_add_duplicate(
         annotation_project,
         tag,
     )
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.annotation_projects.add_tag(session, annotation_project, tag)
 
 
@@ -313,89 +311,3 @@ async def test_remove_tag_from_project_fails_if_tag_not_present(
         await api.annotation_projects.remove_tag(
             session, annotation_project, tag
         )
-
-
-async def test_dataset_cant_be_deleted_if_used_in_an_annotation_project(
-    session: AsyncSession,
-    annotation_project: schemas.AnnotationProject,
-    dataset: schemas.Dataset,
-    dataset_recording: schemas.Recording,
-):
-    clip = await api.clips.create(
-        session,
-        dataset_recording,
-        start_time=0,
-        end_time=0.5,
-    )
-
-    await api.annotation_projects.add_task(session, annotation_project, clip)
-
-    await session.commit()
-
-    with pytest.raises(IntegrityError):
-        await api.datasets.delete(session, dataset)
-
-
-async def test_can_get_base_dir_from_project_with_single_dataset(
-    session: AsyncSession,
-    annotation_project: schemas.AnnotationProject,
-    dataset: schemas.Dataset,
-    dataset_recording: schemas.Recording,
-):
-    clip = await api.clips.create(
-        session,
-        dataset_recording,
-        start_time=0,
-        end_time=0.5,
-    )
-    await api.annotation_projects.add_task(session, annotation_project, clip)
-
-    path = await api.annotation_projects.get_base_dir(
-        session, annotation_project
-    )
-    assert path == dataset.audio_dir
-
-
-async def test_can_get_base_dir_from_project_with_multiple_datasets(
-    session: AsyncSession,
-    annotation_project: schemas.AnnotationProject,
-    random_wav_factory: Callable[..., Path],
-    audio_dir: Path,
-):
-    common_dir = audio_dir / "common"
-
-    for i in range(2):
-        dataset_name = f"dataset{i}"
-        dataset_dir = common_dir / dataset_name
-        dataset_dir.mkdir(parents=True, exist_ok=True)
-        dataset = await api.datasets.create(
-            session,
-            name=dataset_name,
-            description=dataset_name,
-            dataset_dir=dataset_dir,
-            audio_dir=audio_dir,
-        )
-        path = random_wav_factory(dataset_dir / f"recording{i}.wav")
-        dataset_recording = await api.datasets.add_file(
-            session,
-            dataset,
-            path=path,
-            audio_dir=audio_dir,
-        )
-        clip = await api.clips.create(
-            session,
-            dataset_recording.recording,
-            start_time=0,
-            end_time=0.5,
-        )
-        await api.annotation_projects.add_task(
-            session,
-            annotation_project,
-            clip,
-        )
-
-    path = await api.annotation_projects.get_base_dir(
-        session,
-        annotation_project,
-    )
-    assert path == common_dir.relative_to(audio_dir)

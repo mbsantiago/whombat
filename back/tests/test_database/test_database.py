@@ -2,7 +2,9 @@
 
 import inspect
 
+import pytest
 import sqlalchemy
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -22,3 +24,45 @@ def check_all_tables_exist(session: Session):
 async def test_can_create_all_models(session: AsyncSession):
     """Test that all models can be created."""
     await session.run_sync(check_all_tables_exist)
+
+
+async def test_dataset_recording_is_unique_per_dataset_and_recording(
+    session: AsyncSession,
+):
+    dataset = models.Dataset(name="dataset-a", description="desc")
+    recording = models.Recording(
+        hash="sha256:recording-a",
+        duration=1.0,
+        samplerate=44100,
+        channels=1,
+    )
+
+    session.add_all([dataset, recording])
+    await session.flush()
+
+    session.add_all(
+        [
+            models.DatasetStorage(
+                dataset_id=dataset.id,
+                storage_type="local",
+                config={"base_dir": "dataset-a"},
+            ),
+            models.DatasetRecording(
+                dataset_id=dataset.id,
+                recording_id=recording.id,
+                path="recording-a.wav",
+            ),
+        ]
+    )
+    await session.commit()
+
+    session.add(
+        models.DatasetRecording(
+            dataset_id=dataset.id,
+            recording_id=recording.id,
+            path="duplicate.wav",
+        )
+    )
+
+    with pytest.raises(IntegrityError):
+        await session.commit()

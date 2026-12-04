@@ -1,13 +1,8 @@
 # Database Models
 
-Welcome to the comprehensive database models reference for **Whombat**! Here, you'll
-discover an organized collection of all the database models defined within the
-Whombat framework. Our categorization mirrors the structure outlined in
-[`soundevent`](https://mbsantiago.github.io/soundevent/data_schemas/).
+Whombat's database models describe how the application stores recordings, datasets, annotations, and other data. Use this reference when you need to understand a model's fields or how two kinds of data are related.
 
-The models within **Whombat** share an analogical relationship with those in
-`soundevent` and are essentially a **SQLAlchemy** port. While the core concepts remain
-consistent, it's essential to note that some minor differences do exist.
+Many model concepts also appear in [`soundevent`](https://mbsantiago.github.io/soundevent/data_schemas/). Whombat stores those concepts in its own database models and adds the relationships needed by the application.
 
 ## Data Descriptors
 
@@ -71,6 +66,11 @@ consistent, it's essential to note that some minor differences do exist.
 ### Datasets
 
 ::: whombat.models.Dataset
+    options:
+        heading_level: 4
+        members: []
+
+::: whombat.models.DatasetStorage
     options:
         heading_level: 4
         members: []

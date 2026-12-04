@@ -14,7 +14,6 @@ export const FileStateSchema = z.enum([
 
 export const RecordingSchema = z.object({
   uuid: z.string().uuid(),
-  path: z.string(),
   hash: z.string(),
   duration: z.number(),
   channels: z.number().int(),
@@ -31,6 +30,12 @@ export const RecordingSchema = z.object({
   owners: z.array(UserSchema).optional(),
   created_on: z.coerce.date(),
 });
+
+export const RecordingWithPathSchema = RecordingSchema.extend({
+  path: z.string().optional(),
+});
+
+export const RecordingListItemSchema = RecordingWithPathSchema;
 
 export const RecordingUpdateSchema = z.object({
   date: z.coerce.date().nullish(),

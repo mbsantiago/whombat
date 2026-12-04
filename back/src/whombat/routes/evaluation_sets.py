@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body, Depends, UploadFile
 from fastapi.responses import Response
 from soundevent.io.aoef import to_aeof
 
-from whombat import api, schemas
+from whombat import api, exceptions, schemas
 from whombat.api.io import aoef
 from whombat.filters.evaluation_sets import EvaluationSetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
@@ -243,21 +243,25 @@ def get_evaluation_sets_router(settings: WhombatSettings) -> APIRouter:
         "/detail/download/",
     )
     async def download_evaluation_set(
-        settings: WhombatSettings,
         session: Session,
         evaluation_set_uuid: UUID,
         exclude: list[str] | None = None,
+        dataset_uuid: UUID | None = None,
     ):
         """Download an evaluation set."""
         evaluation_set = await api.evaluation_sets.get(
             session,
             evaluation_set_uuid,
         )
-        soundevent_object = await api.evaluation_sets.to_soundevent(
-            session,
-            evaluation_set,
+        dataset = (
+            await api.datasets.get(session, dataset_uuid)
+            if dataset_uuid is not None
+            else None
         )
-        obj = to_aeof(soundevent_object, audio_dir=settings.audio_dir)
+        soundevent_object = await api.evaluation_sets.to_soundevent(
+            session, evaluation_set, dataset=dataset
+        )
+        obj = to_aeof(soundevent_object)
         filename = f"{evaluation_set.name}_{obj.created_on.isoformat()}.json"
         return Response(
             obj.model_dump_json(
@@ -276,22 +280,34 @@ def get_evaluation_sets_router(settings: WhombatSettings) -> APIRouter:
         response_model=schemas.EvaluationSet,
     )
     async def import_evaluation_set(
-        settings: WhombatSettings,
         session: Session,
         evaluation_set: UploadFile,
         task: Annotated[str, Body()],
         user: Annotated[schemas.SimpleUser, Depends(active_user)],
+        dataset_uuid: UUID | None = None,
     ):
-        """Import an annotation project."""
-        obj = json.loads(evaluation_set.file.read())
+        """Import an evaluation set."""
+        try:
+            obj = json.loads(evaluation_set.file.read())
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise exceptions.DataFormatError(
+                "Expected a JSON file in AOEF format.",
+                format="json",
+                details=str(exc),
+            ) from exc
+
+        dataset = (
+            await api.datasets.get(session, dataset_uuid)
+            if dataset_uuid is not None
+            else None
+        )
 
         db_dataset = await aoef.import_evaluation_set(
             session,
             obj,
-            audio_dir=settings.audio_dir,
-            base_audio_dir=settings.audio_dir,
             task=task,
             imported_by=user,
+            dataset=dataset,
         )
         await session.commit()
         await session.refresh(db_dataset)

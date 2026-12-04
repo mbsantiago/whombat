@@ -33,7 +33,49 @@ def get_logging_config(settings: Settings) -> dict[str, Any]:
         config = generate_logging_config(settings)
         log_config_file.write_text(json.dumps(config, indent=4))
 
-    return json.loads(log_config_file.read_text())
+    try:
+        config = json.loads(log_config_file.read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"Invalid logging configuration: {log_config_file}"
+        ) from error
+    _upgrade_legacy_console_handlers(config)
+    return config
+
+
+def _upgrade_legacy_console_handlers(config: dict[str, Any]) -> None:
+    """Separate application logging in older generated configurations."""
+    if "whombat" not in config.get("formatters", {}):
+        return
+
+    handlers = config.get("handlers", {})
+    if handlers.get("console") != {
+        "class": "logging.StreamHandler",
+        "formatter": "access",
+        "stream": "ext://sys.stdout",
+    }:
+        return
+
+    for name in ("whombat", "uvicorn"):
+        logger = config.get("loggers", {}).get(name, {})
+        if "console" not in logger.get("handlers", []):
+            continue
+
+        handlers.setdefault(
+            "console.application", _application_console_handler()
+        )
+        logger["handlers"] = [
+            "console.application" if handler == "console" else handler
+            for handler in logger["handlers"]
+        ]
+
+
+def _application_console_handler() -> dict[str, str]:
+    return {
+        "class": "logging.StreamHandler",
+        "formatter": "whombat",
+        "stream": "ext://sys.stdout",
+    }
 
 
 def generate_dev_logging_config():
@@ -72,7 +114,7 @@ def generate_dev_logging_config():
         },
         "loggers": {
             "uvicorn": {
-                "handlers": ["default", "console"],
+                "handlers": ["default"],
                 "level": "INFO",
                 "propagate": False,
             },
@@ -87,7 +129,7 @@ def generate_dev_logging_config():
                 "propagate": False,
             },
             "whombat": {
-                "handlers": ["default", "console"],
+                "handlers": ["default"],
                 "level": "DEBUG",
                 "propagate": False,
             },
@@ -145,6 +187,7 @@ def generate_logging_config(settings: Settings) -> dict[str, Any]:
     }
 
     console_handlers = {
+        "console.application": _application_console_handler(),
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "access",
@@ -176,7 +219,9 @@ def generate_logging_config(settings: Settings) -> dict[str, Any]:
         "handlers": handlers,
         "loggers": {
             "uvicorn": {
-                "handlers": _get_handlers("default", "console", settings),
+                "handlers": _get_handlers(
+                    "default", "console.application", settings
+                ),
                 "level": "INFO",
                 "propagate": False,
             },
@@ -191,7 +236,9 @@ def generate_logging_config(settings: Settings) -> dict[str, Any]:
                 "propagate": False,
             },
             "whombat": {
-                "handlers": _get_handlers("default", "console", settings),
+                "handlers": _get_handlers(
+                    "default", "console.application", settings
+                ),
                 "level": settings.log_level.upper(),
                 "propagate": False,
             },

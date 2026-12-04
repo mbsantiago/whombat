@@ -12,11 +12,13 @@ import type {
   NoteUpdate,
   Recording,
   RecordingUpdate,
+  RecordingWithPath,
   Tag,
 } from "@/lib/types";
 
 export default function useRecording({
   uuid,
+  datasetUuid,
   recording,
   enabled = true,
   onUpdateRecording,
@@ -32,6 +34,7 @@ export default function useRecording({
   onError,
 }: {
   uuid: string;
+  datasetUuid?: string | null;
   recording?: Recording;
   enabled?: boolean;
   onUpdateRecording?: (recording: Recording) => void;
@@ -50,18 +53,45 @@ export default function useRecording({
     throw new Error("Recording uuid does not match");
   }
 
-  const { query, useMutation, useDestruction } = useObject<Recording>({
-    id: uuid,
-    initialData: recording,
-    name: "recording",
-    enabled,
-    queryFn: api.recordings.get,
-    onError,
-  });
+  const recordingName =
+    datasetUuid === undefined
+      ? "recording"
+      : `recording-detail:${datasetUuid ?? ""}`;
+  const { query, client, setData, useMutation, useDestruction } =
+    useObject<RecordingWithPath>({
+      id: uuid,
+      initialData: recording,
+      name: recordingName,
+      enabled,
+      queryFn: (id) => api.recordings.get(id, datasetUuid ?? undefined),
+      onError,
+    });
+
+  const invalidateOtherRecordingCaches = useCallback(() => {
+    void client.invalidateQueries({
+      predicate: ({ queryKey }) => {
+        const [name, id] = queryKey;
+        const isRecordingQuery =
+          name === "recording" ||
+          (typeof name === "string" && name.startsWith("recording-detail:"));
+        return id === uuid && isRecordingQuery && name !== recordingName;
+      },
+    });
+  }, [client, recordingName, uuid]);
+
+  const updateRecordingCache = useCallback(
+    (updated: Recording) => {
+      setData((current) => ({ ...current, ...updated, path: current.path }));
+      invalidateOtherRecordingCaches();
+    },
+    [invalidateOtherRecordingCaches, setData],
+  );
 
   const update = useMutation<RecordingUpdate>({
     mutationFn: api.recordings.update,
+    withUpdate: false,
     onSuccess: (data) => {
+      updateRecordingCache(data);
       toast.success("Recording updated");
       onUpdateRecording?.(data);
     },
@@ -69,7 +99,9 @@ export default function useRecording({
 
   const addTag = useMutation({
     mutationFn: api.recordings.addTag,
+    withUpdate: false,
     onSuccess: (data, tag) => {
+      updateRecordingCache(data);
       toast.success("Tag added");
       onAddRecordingTag?.(data, tag);
     },
@@ -77,7 +109,9 @@ export default function useRecording({
 
   const removeTag = useMutation({
     mutationFn: api.recordings.removeTag,
+    withUpdate: false,
     onSuccess: (data, tag) => {
+      updateRecordingCache(data);
       toast.success("Tag removed");
       onDeleteRecordingTag?.(data, tag);
     },
@@ -85,7 +119,9 @@ export default function useRecording({
 
   const addNote = useMutation({
     mutationFn: api.recordings.addNote,
+    withUpdate: false,
     onSuccess: (data, note) => {
+      updateRecordingCache(data);
       toast.success("Note added");
       onAddRecordingNote?.(data, note);
     },
@@ -94,16 +130,21 @@ export default function useRecording({
   const updateNote = useReactQueryMutation({
     mutationFn: ({ note, data }: { note: Note; data: NoteUpdate }) =>
       api.notes.update(note, data),
-    onSuccess: (note) => {
+    onSuccess: async (note) => {
       toast.success("Note updated");
-      query.refetch();
-      onUpdateRecordingNote?.(query.data!, note);
+      const { data } = await query.refetch();
+      invalidateOtherRecordingCaches();
+      if (data != null) {
+        onUpdateRecordingNote?.(data, note);
+      }
     },
   });
 
   const removeNote = useMutation({
     mutationFn: api.recordings.removeNote,
+    withUpdate: false,
     onSuccess: (data, note) => {
+      updateRecordingCache(data);
       toast.success("Note removed");
       onDeleteRecordingNote?.(data, note);
     },
@@ -111,7 +152,9 @@ export default function useRecording({
 
   const addFeature = useMutation({
     mutationFn: api.recordings.addFeature,
+    withUpdate: false,
     onSuccess: (data, feature) => {
+      updateRecordingCache(data);
       toast.success("Feature added");
       onAddRecordingFeature?.(data, feature);
     },
@@ -119,7 +162,9 @@ export default function useRecording({
 
   const updateFeature = useMutation({
     mutationFn: api.recordings.updateFeature,
+    withUpdate: false,
     onSuccess: (data, feature) => {
+      updateRecordingCache(data);
       toast.success("Feature updated");
       onUpdateRecordingFeature?.(data, feature);
     },
@@ -127,19 +172,21 @@ export default function useRecording({
 
   const removeFeature = useMutation({
     mutationFn: api.recordings.removeFeature,
+    withUpdate: false,
     onSuccess: (data, feature) => {
+      updateRecordingCache(data);
       toast.success("Feature removed");
       onDeleteRecordingFeature?.(data, feature);
     },
   });
 
   const download = useCallback(async () => {
-    toast.promise(api.recordings.download(uuid), {
+    toast.promise(api.recordings.download(uuid, datasetUuid), {
       loading: "Preparing download, please wait...",
       success: "Download complete",
       error: "Failed to download recording",
     });
-  }, [uuid]);
+  }, [datasetUuid, uuid]);
 
   const delete_ = useDestruction({
     mutationFn: api.recordings.delete,

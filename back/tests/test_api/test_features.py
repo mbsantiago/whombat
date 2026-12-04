@@ -6,8 +6,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import exceptions, models, schemas
+from whombat import models, schemas
 from whombat.api import features
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def test_create_feature_name(
@@ -50,7 +51,7 @@ async def test_create_feature_name_fails_if_duplicate(
     )
 
     # Act.
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await features.create(
             session,
             name=name,
@@ -138,7 +139,7 @@ async def test_change_feature_name_fails_if_duplicate(
     )
 
     # Act.
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await features.update(
             session,
             feature_name,

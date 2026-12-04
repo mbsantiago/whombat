@@ -16,7 +16,6 @@ export const Primary: Story = {
     recording: {
       uuid: "uuid",
       hash: "hash",
-      path: "path.wav",
       duration: 10,
       samplerate: 44100,
       channels: 1,

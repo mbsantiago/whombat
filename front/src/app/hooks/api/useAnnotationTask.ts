@@ -3,7 +3,7 @@ import { type AxiosError } from "axios";
 
 import api from "@/app/api";
 import useObject from "@/lib/hooks/utils/useObject";
-import type { AnnotationTask, ClipAnnotation } from "@/lib/types";
+import type { AnnotationTask, TaskClipAnnotation } from "@/lib/types";
 
 export default function useAnnotationTask({
   uuid,
@@ -38,7 +38,7 @@ export default function useAnnotationTask({
     secondaryName: "annotations",
     queryFn: api.annotationTasks.getAnnotations,
     enabled: withAnnotations,
-  }) as ReturnType<typeof useReactQuery<ClipAnnotation>>;
+  }) as ReturnType<typeof useReactQuery<TaskClipAnnotation>>;
 
   const deleteAnnotationTask = useDestruction({
     mutationFn: api.annotationTasks.delete,

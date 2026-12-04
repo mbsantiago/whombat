@@ -55,7 +55,7 @@ export default function LoginForm() {
   return (
     <div className="flex flex-col gap-4 items-center justify-center min-h-screen">
       <div className="mb-4 flex flex-col items-center gap-4 text-center text-7xl">
-        <WhombatIcon width={128} height={128} />
+        <WhombatIcon width={128} />
         <span className="font-sans font-bold text-emerald-500 underline decoration-8">
           Whombat
         </span>

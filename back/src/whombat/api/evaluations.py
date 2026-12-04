@@ -1,6 +1,5 @@
 """API functions to interact with evaluations."""
 
-from pathlib import Path
 from typing import Callable, Mapping, Sequence
 from uuid import UUID
 
@@ -276,7 +275,6 @@ class EvaluationAPI(
         self,
         session: AsyncSession,
         obj: schemas.Evaluation,
-        audio_dir: Path | None = None,
     ) -> data.Evaluation:
         """Create a sound event evaluation from an evaluation."""
         evals, _ = await self.get_clip_evaluations(
@@ -296,7 +294,6 @@ class EvaluationAPI(
                 await clip_evaluations.to_soundevent(
                     session,
                     ce,
-                    audio_dir=audio_dir,
                 )
                 for ce in evals
             ],
@@ -307,7 +304,6 @@ class EvaluationAPI(
         session: AsyncSession,
         model_run: schemas.ModelRun,
         evaluation_set: schemas.EvaluationSet,
-        audio_dir: Path,
         user: schemas.SimpleUser,
     ) -> schemas.Evaluation:
         model_run_se = await model_runs.to_soundevent(
@@ -328,8 +324,6 @@ class EvaluationAPI(
         db_eval = await import_evaluation(
             session,
             obj.model_dump(),
-            audio_dir=audio_dir,
-            base_audio_dir=audio_dir,
             imported_by=user,
         )
 

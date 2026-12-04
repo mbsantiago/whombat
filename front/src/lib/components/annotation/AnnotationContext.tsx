@@ -1,9 +1,5 @@
 import { RecordingIcon } from "@/lib/components/icons";
 import RecordingDate from "@/lib/components/recordings/RecordingDate";
-import {
-  getBaseName,
-  removeExtension,
-} from "@/lib/components/recordings/RecordingHeader";
 import RecordingLocation from "@/lib/components/recordings/RecordingLocation";
 import RecordingTagBar from "@/lib/components/recordings/RecordingTagBar";
 import RecordingTime from "@/lib/components/recordings/RecordingTime";
@@ -20,23 +16,22 @@ import type { Color } from "@/lib/utils/tags";
  */
 export default function AnnotationContext({
   recording,
+  recordingPath,
   onTagClick,
   onClickRecording,
   tagColorFn,
 }: {
-  /** The recording object containing details such as path, uuid, latitude,
+  /** The recording object containing details such as uuid, latitude,
    * longitude, time, date, samplerate, channels, time_expansion, and tags.
    */
   recording: Recording;
+  recordingPath?: string | null;
   /** Optional callback function to handle tag click events. */
   onTagClick?: (tag: Tag) => void;
   /** Optional callback function to handle recording click events. */
   onClickRecording?: () => void;
   tagColorFn?: (tag: Tag) => Color;
 }) {
-  const { path } = recording;
-  const baseName = removeExtension(getBaseName(path) ?? "");
-
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-row gap-8 justify-start items-center">
@@ -49,8 +44,7 @@ export default function AnnotationContext({
             onClick={onClickRecording}
             className="max-w-xl whitespace-nowrap"
           >
-            {baseName}
-            <span className="text-sm text-stone-600">.WAV</span>
+            {recordingPath ?? recording.uuid}
           </Button>
         </div>
         <RecordingLocation

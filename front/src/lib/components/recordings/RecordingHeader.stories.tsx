@@ -12,7 +12,6 @@ export default meta;
 type Story = StoryObj<typeof RecordingHeader>;
 
 const recording = {
-  path: "path/to/recording.wav",
   uuid: "uuid",
   hash: "hash",
   duration: 10,
@@ -52,15 +51,6 @@ export const WithLocation: Story = {
       latitude: 0,
       longitude: 0,
       ...recording,
-    },
-  },
-};
-
-export const FlacFile: Story = {
-  args: {
-    recording: {
-      ...recording,
-      path: "path/to/recording.flac",
     },
   },
 };

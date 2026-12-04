@@ -14,6 +14,7 @@ from whombat.api.clip_annotations import clip_annotations
 from whombat.api.clips import clips
 from whombat.api.common import BaseAPI
 from whombat.api.users import users
+from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -181,7 +182,7 @@ class AnnotationTaskAPI(
         """
         for b in obj.status_badges:
             if b.user == user and b.state == state:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Status badge {b} already exists in task {obj.id}"
                 )
 
@@ -314,7 +315,8 @@ class AnnotationTaskAPI(
         session: AsyncSession,
         task: schemas.AnnotationTask,
         clip: schemas.Clip | None = None,
-        audio_dir: Path | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.AnnotationTask:
         """Convert a task to a `soundevent` task.
 
@@ -332,7 +334,7 @@ class AnnotationTaskAPI(
             clip = await self.get_clip(session, task)
         return data.AnnotationTask(
             uuid=task.uuid,
-            clip=clips.to_soundevent(clip, audio_dir=audio_dir),
+            clip=clips.to_soundevent(clip, recording_path=recording_path),
             status_badges=[
                 data.StatusBadge(
                     owner=users.to_soundevent(sb.user) if sb.user else None,

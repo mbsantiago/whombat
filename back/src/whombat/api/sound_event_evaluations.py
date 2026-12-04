@@ -238,8 +238,9 @@ class SoundEventEvaluationAPI(
         self,
         session: AsyncSession,
         obj: schemas.SoundEventEvaluation,
-        audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.Match:
         """Convert a sound event evaluation to soundevent format."""
         source = None
@@ -247,8 +248,8 @@ class SoundEventEvaluationAPI(
             source = await sound_event_predictions.to_soundevent(
                 session,
                 obj.source,
-                audio_dir=audio_dir,
                 recording=recording,
+                recording_path=recording_path,
             )
 
         target = None
@@ -256,8 +257,8 @@ class SoundEventEvaluationAPI(
             target = await sound_event_annotations.to_soundevent(
                 session,
                 obj.target,
-                audio_dir=audio_dir,
                 recording=recording,
+                recording_path=recording_path,
             )
 
         return data.Match(

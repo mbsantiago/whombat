@@ -1,0 +1,119 @@
+"""Registry and factory helpers for dataset storage implementations."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Generic, Type
+
+from pydantic import BaseModel
+
+from whombat.core.storages.exceptions import StorageConfigurationError
+from whombat.core.storages.types import DatasetStorage, StorageConfig
+from whombat.core.validation import validate_schema_input
+
+__all__ = [
+    "build_storage",
+    "get_dataset_storage_config_model",
+    "get_dataset_storage_type",
+    "register_dataset_storage_type",
+]
+
+
+@dataclass
+class StorageRegistration(Generic[StorageConfig]):
+    """Pair a config schema with the backend that implements it."""
+
+    config_model: type[StorageConfig]
+    storage_type: type[DatasetStorage[StorageConfig]]
+
+
+_DATASET_STORAGE_TYPE_REGISTRY: dict[str, StorageRegistration] = {}
+
+
+def register_dataset_storage_type(
+    config_model: Type[StorageConfig],
+    storage_model: Type[DatasetStorage[StorageConfig]],
+) -> None:
+    """Register a backend under its config model's storage type.
+
+    Parameters
+    ----------
+    config_model
+        Pydantic schema containing a default ``storage_type`` field.
+    storage_model
+        Backend class accepting that schema.
+
+    Raises
+    ------
+    StorageConfigurationError
+        If the config schema has no storage type key.
+    """
+    field = config_model.model_fields.get("storage_type")
+    storage_type = field.default if field is not None else None
+    if not isinstance(storage_type, str) or not storage_type:
+        raise StorageConfigurationError(
+            "Storage config model must define a storage_type field"
+        )
+    _DATASET_STORAGE_TYPE_REGISTRY[storage_type] = StorageRegistration(
+        config_model=config_model,
+        storage_type=storage_model,
+    )
+
+
+def get_dataset_storage_config_model(
+    storage_type: str,
+) -> type[BaseModel] | None:
+    """Look up the Pydantic config schema registered for a storage type."""
+    registration = _DATASET_STORAGE_TYPE_REGISTRY.get(storage_type)
+    if registration is None:
+        return None
+    return registration.config_model
+
+
+def get_dataset_storage_type(storage_type: str) -> type[DatasetStorage] | None:
+    """Look up the backend class registered for a storage type."""
+    registration = _DATASET_STORAGE_TYPE_REGISTRY.get(storage_type)
+    if registration is None:
+        return None
+    return registration.storage_type
+
+
+def build_storage(
+    config: BaseModel | Mapping[str, object],
+) -> DatasetStorage:
+    """Construct a backend from a complete versioned configuration.
+
+    Parameters
+    ----------
+    config
+        Pydantic config model or mapping containing ``storage_type`` and
+        ``schema_version``. The registry validates it with the backend schema.
+
+    Returns
+    -------
+    DatasetStorage
+        Backend instance configured for the requested storage type.
+
+    Raises
+    ------
+    StorageConfigurationError
+        If the type is unknown, fields are missing, or validation fails.
+    """
+    if isinstance(config, BaseModel):
+        data = config.model_dump()
+    elif isinstance(config, Mapping):
+        data = dict(config)
+    else:
+        raise StorageConfigurationError("Expected a config object or mapping")
+
+    declared_type = data.get("storage_type")
+    if not isinstance(declared_type, str) or not declared_type:
+        raise StorageConfigurationError("Storage config needs storage_type")
+    registration = _DATASET_STORAGE_TYPE_REGISTRY.get(declared_type)
+    if registration is None:
+        raise StorageConfigurationError(
+            f"Unknown storage_type: {declared_type}"
+        )
+    if "schema_version" not in data:
+        raise StorageConfigurationError("Storage config needs schema_version")
+    validated = validate_schema_input(data, registration.config_model)
+    return registration.storage_type.from_config(validated)

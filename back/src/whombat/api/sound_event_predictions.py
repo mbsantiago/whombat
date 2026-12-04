@@ -12,6 +12,7 @@ from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.sound_events import sound_events
 from whombat.api.tags import tags
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "SoundEventPredictionAPI",
@@ -95,7 +96,7 @@ class SoundEventPredictionAPI(
         """
         for t in obj.tags:
             if (t.tag.key, t.tag.value) == (tag.key, tag.value):
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Tag {tag} already exists in sound event "
                     f"prediction {obj.id}"
                 )
@@ -223,8 +224,9 @@ class SoundEventPredictionAPI(
         self,
         session: AsyncSession,
         sound_event_prediction: schemas.SoundEventPrediction,
-        audio_dir: Path | None = None,
         recording: schemas.Recording | None = None,
+        *,
+        recording_path: Path | None = None,
     ) -> data.SoundEventPrediction:
         """Get the the sound event prediction in `soundevent` format.
 
@@ -241,8 +243,8 @@ class SoundEventPredictionAPI(
         sound_event = await sound_events.to_soundevent(
             session,
             sound_event_prediction.sound_event,
-            audio_dir=audio_dir,
             recording=recording,
+            recording_path=recording_path,
         )
 
         return data.SoundEventPrediction(

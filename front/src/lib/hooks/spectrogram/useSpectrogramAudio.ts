@@ -9,6 +9,7 @@ import type { AudioSettings, Recording, ViewportController } from "@/lib/types";
  */
 export default function useSpectrogramAudio({
   recording,
+  datasetUuid,
   viewport,
   audioSettings,
   onSeek,
@@ -19,6 +20,8 @@ export default function useSpectrogramAudio({
   viewport: ViewportController;
   /** The recording object. */
   recording: Recording;
+  /** Dataset binding used to resolve this recording's audio. */
+  datasetUuid?: string | null;
   /** The audio settings. */
   audioSettings: AudioSettings;
   onPlay?: () => void;
@@ -73,6 +76,7 @@ export default function useSpectrogramAudio({
 
   return useRecordingAudio({
     recording,
+    datasetUuid,
     startTime: bounds.time.min,
     endTime: bounds.time.max,
     audioSettings: adjustedAudioSettings,

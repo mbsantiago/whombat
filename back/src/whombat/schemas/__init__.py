@@ -52,8 +52,13 @@ from whombat.schemas.datasets import (
     DatasetFile,
     DatasetRecording,
     DatasetRecordingCreate,
+    DatasetStorage,
+    DatasetStorageConfig,
+    DatasetStorageConfigCreate,
+    DatasetStorageCreate,
     DatasetUpdate,
     FileState,
+    LocalDatasetStorageConfigCreate,
 )
 from whombat.schemas.evaluation_sets import (
     EvaluationSet,
@@ -80,6 +85,13 @@ from whombat.schemas.recordings import (
     RecordingNote,
     RecordingTag,
     RecordingUpdate,
+)
+from whombat.schemas.registration import (
+    DuplicateEntry,
+    RegistrationCounts,
+    RegistrationEntry,
+    RegistrationFailure,
+    RegistrationReport,
 )
 from whombat.schemas.sound_event_annotations import (
     SoundEventAnnotation,
@@ -154,7 +166,13 @@ __all__ = [
     "DatasetFile",
     "DatasetRecording",
     "DatasetRecordingCreate",
+    "LocalDatasetStorageConfigCreate",
+    "DatasetStorage",
+    "DatasetStorageConfig",
+    "DatasetStorageConfigCreate",
+    "DatasetStorageCreate",
     "DatasetUpdate",
+    "DuplicateEntry",
     "Evaluation",
     "EvaluationCreate",
     "EvaluationSet",
@@ -181,6 +199,10 @@ __all__ = [
     "RecordingNote",
     "RecordingTag",
     "RecordingUpdate",
+    "RegistrationCounts",
+    "RegistrationEntry",
+    "RegistrationFailure",
+    "RegistrationReport",
     "STFTParameters",
     "Scale",
     "SimpleUser",

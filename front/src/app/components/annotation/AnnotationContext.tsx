@@ -3,7 +3,7 @@ import useAnnotationTask from "@/app/hooks/api/useAnnotationTask";
 import useStore from "@/app/store";
 import AnnotationContextBase from "@/lib/components/annotation/AnnotationContext";
 import Loading from "@/lib/components/ui/Loading";
-import type { AnnotationTask, Recording, Tag } from "@/lib/types";
+import type { AnnotationTask, Tag } from "@/lib/types";
 
 export default function AnnotationContext({
   task,
@@ -32,7 +32,8 @@ export default function AnnotationContext({
 
   return (
     <AnnotationContextBase
-      recording={clipAnnotation.clip?.recording as Recording}
+      recording={clipAnnotation.clip.recording}
+      recordingPath={clipAnnotation.recording_path}
       onTagClick={onTagClick}
       tagColorFn={tagColorFn}
     />

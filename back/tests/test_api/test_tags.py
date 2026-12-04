@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def test_create_tag(
@@ -45,7 +46,7 @@ async def test_create_tag_duplicate_should_fail(
         value="test_value",
     )
 
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.tags.create(
             session=session,
             key="test_key",

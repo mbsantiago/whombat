@@ -36,6 +36,7 @@ export type RecordingSpectrogramInterface = {
  */
 export default function useSpectrogramImages({
   recording,
+  datasetUuid,
   audioSettings,
   spectrogramSettings,
   onLoad,
@@ -46,6 +47,8 @@ export default function useSpectrogramImages({
 }: {
   /** The recording object to display the spectrogram for. */
   recording: Recording;
+  /** Dataset binding used to resolve this recording's media. */
+  datasetUuid?: string | null;
   /** Audio settings for the spectrogram. */
   audioSettings: AudioSettings;
   /** Spectrogram settings (window size, hop size, etc.). */
@@ -54,6 +57,7 @@ export default function useSpectrogramImages({
   getImageUrl?: (
     props: {
       uuid: string;
+      datasetUuid?: string | null;
       interval: Interval;
     } & SpectrogramParameters,
   ) => string;
@@ -111,6 +115,7 @@ export default function useSpectrogramImages({
       image.loading = "lazy";
       image.src = getImageUrl({
         uuid,
+        datasetUuid,
         interval: buffer,
         ...params,
       });
@@ -131,6 +136,7 @@ export default function useSpectrogramImages({
     });
   }, [
     uuid,
+    datasetUuid,
     duration,
     samplerate,
     params,

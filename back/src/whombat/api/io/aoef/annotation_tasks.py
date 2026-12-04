@@ -7,9 +7,10 @@ from sqlalchemy import insert, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import exceptions, models
+from whombat import models
 from whombat.api.common import create_objects_without_duplicates
 from whombat.api.io.aoef.common import get_mapping
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def get_annotation_tasks(
@@ -137,7 +138,7 @@ async def _create_annotation_tasks(
         stmt = insert(models.AnnotationTask).values(values)
         await session.execute(stmt)
     except IntegrityError as e:
-        raise exceptions.DataIntegrityError(
+        raise db_exceptions.DataIntegrityError(
             "Duplicated tasks: Failed to create annotation tasks because "
             "multiple tasks share the same clip and/or UUID, likely due "
             "to duplicates in the imported file."

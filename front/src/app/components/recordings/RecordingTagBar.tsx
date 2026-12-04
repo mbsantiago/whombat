@@ -14,6 +14,7 @@ import type { Recording, Tag, TagFilter } from "@/lib/types";
  */
 export default function RecordingTagBar({
   recording,
+  datasetUuid,
   onAddRecordingTag,
   onDeleteRecordingTag,
   tagFilter,
@@ -21,6 +22,7 @@ export default function RecordingTagBar({
 }: {
   /** The recording object. */
   recording: Recording;
+  datasetUuid?: string | null;
   /** Optional callback function to handle adding a tag to the recording. */
   onAddRecordingTag?: (recording: Recording, tag: Tag) => void;
   /** Optional callback function to handle deleting a tag from the recording. */
@@ -33,6 +35,7 @@ export default function RecordingTagBar({
 >) {
   const { data, isLoading, error, addTag, removeTag } = useRecording({
     uuid: recording.uuid,
+    datasetUuid,
     recording,
     onAddRecordingTag,
     onDeleteRecordingTag,

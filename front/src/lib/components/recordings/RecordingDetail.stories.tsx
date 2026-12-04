@@ -37,7 +37,6 @@ type Story = StoryObj<typeof RecordingDetail>;
 
 const recording: Recording = {
   uuid: "uuid",
-  path: "path/to/recording.wav",
   hash: "hash",
   duration: 10,
   samplerate: 44100,

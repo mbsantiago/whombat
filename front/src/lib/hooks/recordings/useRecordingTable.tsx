@@ -23,15 +23,17 @@ import TagSearchBarBase, {
   type TagSearchBarProps,
 } from "@/lib/components/tags/TagSearchBar";
 import Button from "@/lib/components/ui/Button";
-import type { Note, Recording, RecordingUpdate, Tag } from "@/lib/types";
+import type {
+  Note,
+  RecordingListItem as Recording,
+  RecordingUpdate,
+  Tag,
+} from "@/lib/types";
 import { type Color } from "@/lib/utils/tags";
-
-const defaultPathFormatter = (path: string) => path;
 
 export default function useRecordingTable({
   data,
   canCreateTag = true,
-  pathFormatter = defaultPathFormatter,
   TagSearchBar = TagSearchBarBase,
   onClickRecording,
   onCreateTag,
@@ -42,7 +44,6 @@ export default function useRecordingTable({
   tagColorFn,
 }: {
   data: Recording[];
-  pathFormatter?: (path: string) => string;
   canCreateTag?: boolean;
   TagSearchBar?: FC<TagSearchBarProps>;
   onUpdateRecording?: ({
@@ -160,14 +161,14 @@ export default function useRecordingTable({
 
   const pathRow: ColumnDef<Recording> = useMemo(
     () => ({
-      accessorFn: (row) => row.path,
+      accessorFn: (row) => row.path ?? row.uuid,
       id: "path",
       header: () => <TableHeader>Path</TableHeader>,
       size: 200,
       enableResizing: true,
       footer: (props) => props.column.id,
       cell: ({ row }) => {
-        const path = row.getValue("path") as string;
+        const label = row.getValue<string>("path");
         return (
           <TableCell>
             <Button
@@ -175,13 +176,13 @@ export default function useRecordingTable({
               align="text-left"
               onClick={() => onClickRecording?.(row.original)}
             >
-              {pathFormatter(path)}
+              {label}
             </Button>
           </TableCell>
         );
       },
     }),
-    [onClickRecording, pathFormatter],
+    [onClickRecording],
   );
 
   const durationRow: ColumnDef<Recording> = useMemo(

@@ -42,6 +42,12 @@ def test_can_identiy_invalid_audio_files(filename: str, tmp_path: Path):
     assert not files.is_audio_file(file_path)
 
 
+def test_get_audio_files_propagates_missing_root(tmp_path: Path) -> None:
+    """Report an unavailable folder instead of treating it as empty."""
+    with pytest.raises(FileNotFoundError):
+        files.get_audio_files_in_folder(tmp_path / "missing")
+
+
 def test_get_audio_files_in_folder(
     tmp_path: Path,
     random_wav_factory: Callable[..., Path],

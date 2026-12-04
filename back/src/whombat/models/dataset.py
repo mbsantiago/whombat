@@ -14,31 +14,32 @@ to the app and import recordings into them, or remove datasets and their
 associated recordings from the app.
 """
 
-from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy.orm as orm
-from sqlalchemy import ForeignKey, UniqueConstraint, func, inspect, select
+from sqlalchemy import (
+    JSON,
+    ForeignKey,
+    UniqueConstraint,
+    func,
+    inspect,
+    select,
+)
 
+from whombat.core.storages import get_dataset_storage_config_model
 from whombat.models.base import Base
 from whombat.models.recording import Recording
 
 __all__ = [
     "Dataset",
+    "DatasetStorage",
     "DatasetRecording",
 ]
 
 
 class Dataset(Base):
-    """Dataset model for dataset table.
-
-    Notes
-    -----
-    The `audio_dir` attribute is the path to the audio directory of the dataset.
-    This is the directory that contains all the recordings of the dataset. Only
-    the relative path to the base audio directory is stored in the database.
-    Note that we should NEVER store absolute paths in the database.
-    """
+    """Dataset identity and its recording bindings."""
 
     __tablename__ = "dataset"
 
@@ -57,9 +58,6 @@ class Dataset(Base):
 
     description: orm.Mapped[str] = orm.mapped_column(nullable=True)
     """A textual description of the dataset."""
-
-    audio_dir: orm.Mapped[Path] = orm.mapped_column()
-    """The path to the audio directory of the dataset."""
 
     # Relations
     recordings: orm.Mapped[list[Recording]] = orm.relationship(
@@ -83,12 +81,57 @@ class Dataset(Base):
         )
     )
 
+    storage: orm.Mapped["DatasetStorage | None"] = orm.relationship(
+        "DatasetStorage",
+        init=False,
+        repr=False,
+        lazy="joined",
+        back_populates="dataset",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class DatasetStorage(Base):
+    """Dataset storage configuration."""
+
+    __tablename__ = "dataset_storage"
+
+    dataset_id: orm.Mapped[int] = orm.mapped_column(
+        ForeignKey("dataset.id", ondelete="CASCADE"),
+        nullable=False,
+        primary_key=True,
+    )
+    """The id of the dataset."""
+
+    storage_type: orm.Mapped[str] = orm.mapped_column(default="local")
+    """The storage backend type."""
+
+    config: orm.Mapped[dict[str, Any]] = orm.mapped_column(
+        JSON, default_factory=dict
+    )
+    """Storage-specific configuration values."""
+
+    dataset: orm.Mapped[Dataset] = orm.relationship(
+        init=False,
+        repr=False,
+        back_populates="storage",
+    )
+
+    @property
+    def parsed_config(self) -> Any:
+        """Return the storage config using the registered loader when available."""
+        config_model = get_dataset_storage_config_model(self.storage_type)
+        if config_model is None:
+            return self.config
+        return config_model.model_validate(self.config)
+
 
 class DatasetRecording(Base):
     """Dataset Recording Model.
 
     A dataset recording is a link between a dataset and a recording. It
-    contains the path to the recording within the dataset.
+    contains the locator to the recording within the dataset.
 
     Notes
     -----
@@ -101,7 +144,7 @@ class DatasetRecording(Base):
     """
 
     __tablename__ = "dataset_recording"
-    __table_args__ = (UniqueConstraint("dataset_id", "recording_id", "path"),)
+    __table_args__ = (UniqueConstraint("dataset_id", "recording_id"),)
 
     dataset_id: orm.Mapped[int] = orm.mapped_column(
         ForeignKey("dataset.id"),
@@ -117,8 +160,8 @@ class DatasetRecording(Base):
     )
     """The id of the recording."""
 
-    path: orm.Mapped[Path]
-    """The path to the recording within the dataset."""
+    path: orm.Mapped[str]
+    """The locator of recording within the dataset."""
 
     # Relations
     dataset: orm.Mapped[Dataset] = orm.relationship(
@@ -133,7 +176,6 @@ class DatasetRecording(Base):
         repr=False,
         lazy="joined",
         back_populates="recording_datasets",
-        cascade="all",
     )
 
 

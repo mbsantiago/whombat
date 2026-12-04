@@ -13,6 +13,7 @@ from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.recordings import recordings
+from whombat.core.db import exceptions as db_exceptions
 
 __all__ = [
     "ClipAPI",
@@ -144,7 +145,7 @@ class ClipAPI(
         """
         for f in obj.features:
             if f.name == feature.name:
-                raise exceptions.DuplicateObjectError(
+                raise db_exceptions.DuplicateObjectError(
                     f"Clip {obj.id} already has a feature with feature name "
                     f"{feature.name}."
                 )
@@ -377,7 +378,10 @@ class ClipAPI(
         )
 
     def to_soundevent(
-        self, obj: schemas.Clip, audio_dir: Path | None = None
+        self,
+        obj: schemas.Clip,
+        *,
+        recording_path: Path | None = None,
     ) -> data.Clip:
         """Create a soundevent Clip object from a clip.
 
@@ -395,7 +399,7 @@ class ClipAPI(
             uuid=obj.uuid,
             recording=recordings.to_soundevent(
                 obj.recording,
-                audio_dir=audio_dir,
+                path=recording_path,
             ),
             start_time=obj.start_time,
             end_time=obj.end_time,

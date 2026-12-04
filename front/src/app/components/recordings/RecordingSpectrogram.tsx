@@ -15,9 +15,11 @@ import type { Recording, SpectrogramProps } from "@/lib/types";
 
 export default function RecordingSpectrogram({
   recording,
+  datasetUuid,
   ...props
 }: {
   recording: Recording;
+  datasetUuid?: string | null;
 } & SpectrogramProps) {
   const state = useSpectrogramState();
 
@@ -36,6 +38,7 @@ export default function RecordingSpectrogram({
   const audio = useSpectrogramAudio({
     viewport,
     recording,
+    datasetUuid,
     audioSettings: audioSettings.settings,
   });
 
@@ -89,6 +92,7 @@ export default function RecordingSpectrogram({
           spectrogramSettings={spectrogramSettings.settings}
           state={state}
           recording={recording}
+          datasetUuid={datasetUuid}
           audio={audio}
           viewport={viewport}
           height={props.height}

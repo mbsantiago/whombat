@@ -7,6 +7,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
+from whombat.core.db import exceptions as db_exceptions
 
 
 async def test_created_clip_annotation_is_stored_in_the_database(
@@ -119,7 +120,7 @@ async def test_cannot_add_duplicate_tag_to_clip_annotation(
     """Test that a duplicate tag cannot be added to a clip_annotation."""
     await api.clip_annotations.add_tag(session, clip_annotation, tag, user)
 
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.clip_annotations.add_tag(
             session,
             clip_annotation,
@@ -172,7 +173,7 @@ async def test_cannot_add_duplicate_note_to_clip_annotation(
 ):
     """Test that a duplicate note cannot be added to a clip_annotation."""
     await api.clip_annotations.add_note(session, clip_annotation, note)
-    with pytest.raises(exceptions.DuplicateObjectError):
+    with pytest.raises(db_exceptions.DuplicateObjectError):
         await api.clip_annotations.add_note(session, clip_annotation, note)
 
 

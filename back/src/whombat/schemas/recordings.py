@@ -1,12 +1,12 @@
 """Schemas for handling Recordings."""
 
 import datetime
-from pathlib import Path
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, FilePath, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from whombat.core import files
+from whombat.core.metadata import RecordingMetadata, recording_uuid_from_hash
 from whombat.schemas.base import BaseSchema
 from whombat.schemas.features import Feature
 from whombat.schemas.notes import Note
@@ -23,37 +23,90 @@ __all__ = [
 
 
 class RecordingCreate(BaseModel):
-    """Data for Recording creation."""
+    """Precomputed metadata for a recording shared across datasets.
 
-    date: datetime.date | None = None
-    """The date of the recording."""
+    The hash and UUID identify the encoded audio bytes.
+    """
 
-    time: datetime.time | None = None
-    """The time of the recording."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
-    latitude: float | None = Field(default=None, ge=-90, le=90)
-    """The latitude of the recording."""
+    hash: str = Field(
+        description="SHA-256 hash of the encoded audio bytes, prefixed with 'sha256:'."
+    )
+    uuid: UUID = Field(description="UUID derived from the content hash.")
+    duration: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="Duration of the original recording in seconds.",
+    )
+    samplerate: int = Field(
+        gt=0, description="Sample rate of the original recording in hertz."
+    )
+    channels: int = Field(gt=0, description="Number of audio channels.")
+    date: datetime.date | None = Field(
+        default=None, description="Date the recording was made."
+    )
+    time: datetime.time | None = Field(
+        default=None, description="Time the recording was made."
+    )
+    latitude: float | None = Field(
+        default=None,
+        ge=-90,
+        le=90,
+        description="Latitude of the recording site in degrees.",
+    )
+    longitude: float | None = Field(
+        default=None,
+        ge=-180,
+        le=180,
+        description="Longitude of the recording site in degrees.",
+    )
+    time_expansion: float = Field(
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Ratio of stored audio time to original recording time.",
+    )
+    rights: str | None = Field(
+        default=None, description="Usage rights for the recording."
+    )
 
-    longitude: float | None = Field(default=None, ge=-180, le=180)
-    """The longitude of the recording."""
+    @model_validator(mode="after")
+    def validate_identity(self) -> Self:
+        """Check that the supplied UUID identifies the canonical hash."""
+        if self.uuid != recording_uuid_from_hash(self.hash):
+            raise ValueError("Recording UUID does not match its SHA-256 hash")
+        return self
 
-    time_expansion: float = Field(default=1.0, gt=0)
-    """The time expansion factor of the recording."""
-
-    rights: str | None = None
-    """A text describing the usage rights of the recording."""
-
-    # NOTE: We use a FilePath object as this will make sure that the path is a
-    # valid path and that the file exists.
-    path: FilePath
-    """The path to the audio file."""
-
-    @field_validator("path")
-    def is_an_audio_file(cls, v):
-        """Validate that the given path is an audio file."""
-        if not files.is_audio_file(v):
-            raise ValueError("Not an audio file.")
-        return v
+    @classmethod
+    def from_metadata(
+        cls,
+        metadata: RecordingMetadata,
+        *,
+        time_expansion: float = 1,
+        date: datetime.date | str | None = None,
+        time: datetime.time | str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        rights: str | None = None,
+    ) -> Self:
+        """Create a RecordingCreate from precomputed metadata."""
+        mediainfo = metadata.media_info
+        return cls.model_validate(
+            {
+                "uuid": metadata.uuid,
+                "hash": metadata.hash,
+                "duration": mediainfo.duration_s / time_expansion,
+                "samplerate": mediainfo.samplerate_hz * time_expansion,
+                "channels": mediainfo.channels,
+                "time_expansion": time_expansion,
+                "date": date,
+                "time": time,
+                "latitude": latitude,
+                "longitude": longitude,
+                "rights": rights,
+            }
+        )
 
 
 class Recording(BaseSchema):
@@ -64,9 +117,6 @@ class Recording(BaseSchema):
 
     id: int = Field(..., exclude=True)
     """The database id of the recording."""
-
-    path: Path
-    """The path to the audio file, relative to the audio directory."""
 
     date: datetime.date | None
     """The date of the recording."""
@@ -84,7 +134,7 @@ class Recording(BaseSchema):
     """The time expansion factor of the recording."""
 
     hash: str
-    """The md5 hash of the audio file."""
+    """The content hash of the encoded audio file."""
 
     duration: float
     """The duration of the audio file in seconds.
@@ -141,9 +191,6 @@ class RecordingUpdate(BaseModel):
 
     longitude: float | None = Field(default=None, ge=-180, le=180)
     """The longitude of the recording."""
-
-    path: FilePath | None = None
-    """New path to the audio file."""
 
     time_expansion: float | None = Field(default=None, gt=0)
     """New time expansion factor of the recording."""

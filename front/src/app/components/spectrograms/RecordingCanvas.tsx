@@ -20,6 +20,7 @@ import { scaleTimeToViewport } from "@/lib/utils/geometry";
 export default function RecordingCanvas({
   viewport,
   recording,
+  datasetUuid,
   audioSettings,
   spectrogramSettings,
   audio,
@@ -28,6 +29,7 @@ export default function RecordingCanvas({
 }: {
   audio: AudioController;
   recording: Recording;
+  datasetUuid?: string | null;
   state: SpectrogramState;
   viewport: ViewportController;
   audioSettings: AudioSettings;
@@ -41,6 +43,7 @@ export default function RecordingCanvas({
 
   const { drawFn: drawSpectrogram } = useSpectrogramImages({
     recording,
+    datasetUuid,
     audioSettings,
     spectrogramSettings,
   });
