@@ -1,0 +1,74 @@
+# Use S3 dataset storage with encrypted credentials
+
+Whombat datasets can reference recordings that are already in an S3-compatible bucket.
+A built-in S3 backend will let the Python API discover and read those recordings using the same storage interface as local audio.
+Whombat will encrypt any credentials it saves so that a database-only disclosure does not reveal access keys.
+
+## Bucket configuration and locators
+
+The backend in `whombat.core.storages.s3` implements `DatasetStorage` and is registered as `s3`.
+It uses `s3fs`, the S3 filesystem implementation for `fsspec`, for discovery and seekable binary reads.
+This fits Whombat’s audio readers directly; using Boto3 alone would require Whombat to implement seekable reads over S3 byte-range requests or download objects before reading them.
+
+The versioned config contains the bucket and optional prefix, endpoint URL, region, and AWS profile.
+The Python config accepts `auto`, `path`, and `virtual` addressing styles, defaulting to `auto`, to accommodate providers with different endpoint requirements.
+AWS S3 uses the SDK’s standard endpoint resolution.
+Custom endpoints are supplied by trusted operators; use HTTPS for remote services.
+
+Locators are object keys relative to the storage root: the bucket and, when configured, its prefix.
+With prefix `surveys/2026`, the locator `marsh/dawn.wav` identifies `surveys/2026/marsh/dawn.wav`.
+Prefix configuration accepts leading and trailing slash aliases.
+The backend uses a slash-delimited prefix boundary, validates locators as relative keys, and rejects absolute paths, URIs, and traversal components.
+A recording’s saved locator stays the same if the bucket or prefix changes and the relative key still identifies the same recording.
+
+Discovery recursively returns supported audio objects under the root, using the local backend’s audio extension rules.
+An accessible root with no matching audio yields an empty list.
+The status check probes access to the configured root.
+An absent object in accessible storage makes `has_locator` return `False` and `open_recording` raise `RecordingNotFoundError`.
+Permission errors and storage unavailability retain their distinct Whombat errors; a status check reports those failures through `StorageStatus`.
+
+## Authentication and persistence
+
+Whombat supports three credential sources: the SDK’s default credential chain, a named AWS profile, or an explicit access-key ID and secret access key.
+Ambient workload roles are preferred for hosted AWS deployments; named profiles can select providers that refresh credentials.
+The profile name is ordinary config.
+An explicit key pair is a separate, validated Pydantic secrets model.
+Supplying both a profile and an explicit pair is a configuration error.
+The saved credentials schema represents long-lived key pairs; refreshable credentials come from the SDK’s providers.
+`s3fs` handles authentication in all three modes.
+
+A nullable `dataset_storage.secrets` column holds the encrypted JSON payload as an opaque token.
+Existing local storage rows and S3 rows using the SDK credential chain or a named profile have a null value.
+The Python dataset API validates inputs and encrypts explicit secrets before writing them.
+Paths that construct backends from stored datasets decrypt and validate the payload and pass the secrets separately through `build_storage(config, secrets=...)`.
+The S3 backend receives credentials in memory; the persistence layer owns encryption.
+Normal serialization and representations exclude secrets, and validation errors and logs omit credential values.
+This change is delivered through the Python backend and a database migration.
+
+## Encryption and key management
+
+Use `cryptography` as a direct dependency and keep the Fernet operations in a provider-independent core module.
+Fernet supplies authenticated encryption for small credential payloads and keeps S3 configuration independent of any external encryption service.
+Use a dedicated encryption key distinct from application token-signing keys.
+
+Deployments can set `WHOMBAT_ENCRYPTION_KEYS` at runtime to a JSON array of Fernet key strings, with the active key first, or supply the key ring through a read-only mounted secret file.
+The local fallback is a dedicated key file in Whombat’s app data directory, honoring `WHOMBAT_DATA_DIR`, with access restricted to the Whombat account (for example, `0600` on POSIX when Whombat creates the file).
+Create the local key on first use when encrypting new secrets.
+If the key is missing or incorrect when reading an existing token, report a configuration error and preserve the stored value.
+Protect key backups separately from database backups: a copy of the entire app data directory can contain both the local key and the database.
+
+[`MultiFernet`](https://cryptography.io/en/stable/fernet/#multifernet) encrypts with the first key and can decrypt with any configured key.
+To rotate, put the new key first, retain the old key while a maintenance command re-encrypts stored values, and retire the old key once the data has been migrated.
+For a rolling deployment, first deploy both keys with the old one active so every instance can read both before any instance writes with the new key.
+Keep recovery keys for backups that still need them.
+See [OWASP’s key management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Key_Management_Cheat_Sheet.html) for key separation and lifecycle guidance.
+
+## Verification and developer guidance
+
+The backend test suite exercises prefix isolation, discovery, seekable reads, and observable storage failures with a self-contained S3 test double.
+Python API tests cover saving and reopening a dataset with explicit credentials, ciphertext at rest, and failures when decryption is unavailable.
+An opt-in MinIO suite checks compatibility against an S3 service.
+A developer can also run an untracked, read-only smoke test against a real bucket using environment-provided settings and a known locator.
+
+The Developer Guide will explain how to configure AWS S3 and a compatible service, scope bucket listing and object reads to the dataset prefix, select an authentication method, and manage the encryption key ring.
+Upload and other write operations are a separate storage-interface decision.
