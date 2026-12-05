@@ -37,7 +37,7 @@
 
 ### Issue tracker
 
-Tasks for this repo live in Aven. Use the `aven` CLI to find, inspect, and update them. See `docs/agents/issue-tracker.md`.
+Tasks for this repo live in GitHub Issues. Use the `gh` CLI to find, inspect, and update them. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

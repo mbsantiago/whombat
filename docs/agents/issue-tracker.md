@@ -1,13 +1,15 @@
-# Issue tracker: Aven
+# Issue tracker: GitHub
 
-Tasks for this repo live in Aven. Run commands from this repository so Aven can infer the workspace and project. Use the `aven` CLI to find, inspect, and update tasks.
+Issues and tasks for this repo live in GitHub Issues. Use the `gh` CLI for issue operations.
 
 ## Conventions
 
-- **Find ready work**: `aven list --ready`
-- **Search tasks**: `aven search "query"`
-- **Inspect a task**: `aven context <ref>` for full context; `aven show <ref>` for a status check.
-- **Update status or details**: `aven edit <ref> --status <status>` and `aven edit <ref> --title "..."`
-- **Leave durable handoff context**: `aven note <ref> --stdin` with a concise summary.
-- Use refs printed by Aven, preferably qualified refs such as `APP-7KQ9`.
-- Follow the Aven skill instructions for dependencies, relationships, projects, and other task operations.
+- **Find ready work**: `gh issue list --state open` with the relevant label filters.
+- **Search tasks**: `gh issue list --search "query"` or `gh search issues "query"`.
+- **Inspect a task**: `gh issue view <number>` for its description, status, labels, and comments.
+- **Create a task**: `gh issue create --title "..." --body "..."`.
+- **Update status or details**: use `gh issue edit <number>` to change labels, assignees, title, or body; use `gh issue close <number>` to close an issue.
+- **Leave durable handoff context**: `gh issue comment <number> --body "..."`.
+- Use GitHub's issue dependencies and sub-issues when available to represent blockers and parent-child relationships.
+
+Infer the repository from its Git remote. Before creating issues, confirm that `gh` is targeting this repository with `gh repo view`.
