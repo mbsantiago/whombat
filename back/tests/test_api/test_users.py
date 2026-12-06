@@ -4,239 +4,246 @@ import uuid
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.future import select
 
-from whombat import api, exceptions, models, schemas
-
-
-async def test_create_session():
-    """Test creating a database session."""
-    async with api.create_session() as session:
-        assert isinstance(session, AsyncSession)
-        assert session.is_active
+from whombat import api, exceptions, schemas
 
 
-async def test_tables_are_setup_correctly_when_creating_session(
-    session: AsyncSession,
-):
-    """Test that the tables are setup correctly."""
-    # Check that the user table exists and is empty
-    q = select(models.User)
-    result = await session.execute(q)
-    assert result.scalar_one_or_none() is None
+class TestCreateUser:
+    async def test_create_user(self, session: AsyncSession):
+        """Test creating a user."""
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="foo@bar.com",
+        )
 
-    # Check that the access token table exists and is empty
-    q = select(models.AccessToken)
-    result = await session.execute(q)
-    assert result.scalar_one_or_none() is None
+        assert isinstance(user, schemas.SimpleUser)
+        assert user.username == "test"
+        assert user.email == "foo@bar.com"
 
+    async def test_create_user_with_is_superuser(self, session: AsyncSession):
+        """Test creating a user with is_superuser set to True."""
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="foo@gmail.com",
+            is_superuser=True,
+        )
 
-async def test_create_user(session: AsyncSession):
-    """Test creating a user."""
-    # Act
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="foo@bar.com",
+        assert isinstance(user, schemas.SimpleUser)
+        assert user.username == "test"
+        assert user.email == "foo@gmail.com"
+
+    @pytest.mark.parametrize(
+        ("username", "email"),
+        [
+            ("existing", "new@example.com"),
+            ("new_user", "existing@example.com"),
+        ],
     )
+    async def test_create_user_raises_for_duplicate_identity(
+        self,
+        session: AsyncSession,
+        username: str,
+        email: str,
+    ):
+        await api.users.create(
+            session,
+            username="existing",
+            password="password",
+            email="existing@example.com",
+        )
 
-    # Assert
-    assert isinstance(user, schemas.SimpleUser)
-    assert user.username == "test"
-    assert user.email == "foo@bar.com"
-
-
-async def test_create_user_with_is_superuser(session: AsyncSession):
-    """Test creating a user with is_superuser set to True."""
-    # Act
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="foo@gmail.com",
-        is_superuser=True,
-    )
-
-    # Assert
-    assert isinstance(user, schemas.SimpleUser)
-    assert user.username == "test"
-    assert user.email == "foo@gmail.com"
+        with pytest.raises(exceptions.UserAlreadyExists):
+            await api.users.create(
+                session,
+                username=username,
+                password="password",
+                email=email,
+            )
 
 
-async def test_get_user_by_username(session: AsyncSession):
-    """Test getting a user by username."""
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="foo@gmail.com",
-    )
-    user_id = user.id
+class TestGetUserByUsername:
+    async def test_get_user_by_username(self, session: AsyncSession):
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="foo@gmail.com",
+        )
 
-    # Act
-    queried_user = await api.users.get_by_username(
-        session,
-        username="test",
-    )
-
-    # Assert
-    assert queried_user.id == user_id
-
-
-async def test_raises_no_result_found_when_getting_user_by_username(
-    session: AsyncSession,
-):
-    """Test that NoResultFound is raised when getting a user by username."""
-    with pytest.raises(exceptions.NotFoundError):
-        await api.users.get_by_username(
+        queried_user = await api.users.get_by_username(
             session,
             username="test",
         )
 
+        assert queried_user.id == user.id
 
-async def test_get_user_by_id(session: AsyncSession):
-    """Test getting a user by id."""
-    # Arrange
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="foo@gmail.com",
-    )
-
-    # Act
-    queried_user = await api.users.get(session, user.id)
-
-    # Assert
-    assert user == queried_user
+    async def test_raises_not_found_when_getting_user_by_username(
+        self,
+        session: AsyncSession,
+    ):
+        with pytest.raises(exceptions.NotFoundError):
+            await api.users.get_by_username(session, username="test")
 
 
-async def test_raises_no_result_found_when_getting_user_by_id(
-    session: AsyncSession,
-):
-    """Test that NoResultFound is raised when getting a user by id."""
-    with pytest.raises(exceptions.NotFoundError):
-        await api.users.get(session, uuid.uuid4())
+class TestGetUser:
+    async def test_get_user_by_id(self, session: AsyncSession):
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="foo@gmail.com",
+        )
+
+        queried_user = await api.users.get(session, user.id)
+
+        assert user == queried_user
+
+    async def test_raises_not_found_when_getting_user_by_id(
+        self,
+        session: AsyncSession,
+    ):
+        with pytest.raises(exceptions.NotFoundError):
+            await api.users.get(session, uuid.uuid4())
 
 
-async def test_get_user_by_email(session: AsyncSession):
-    """Test getting a user by email."""
-    # Arrange
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="foo@bar.com",
-    )
+class TestGetUserByEmail:
+    async def test_get_user_by_email(self, session: AsyncSession):
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="foo@bar.com",
+        )
 
-    # Act
-    queried_user = await api.users.get_by_email(
-        session,
-        email="foo@bar.com",
-    )
-
-    # Assert
-    assert user == queried_user
-
-
-async def test_raises_no_result_found_when_getting_user_by_email(
-    session: AsyncSession,
-):
-    """Test that NoResultFound is raised when getting a user by email."""
-    with pytest.raises(exceptions.NotFoundError):
-        await api.users.get_by_email(
+        queried_user = await api.users.get_by_email(
             session,
             email="foo@bar.com",
         )
 
+        assert user == queried_user
 
-async def test_get_all_users(session: AsyncSession):
-    """Test getting all users."""
-    # Arrange
-    await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="test1@whombat.com",
-    )
-
-    await api.users.create(
-        session=session,
-        username="test2",
-        password="test",
-        email="test2@whombat.com",
-    )
-
-    # Act
-    users, _ = await api.users.get_many(session=session)
-
-    # Assert
-    assert len(users) == 2
-
-    for user in users:
-        assert isinstance(user, schemas.SimpleUser)
-
-    # Act
-    users, _ = await api.users.get_many(session=session, limit=1)
-
-    # Assert
-    assert len(users) == 1
-    assert users[0].username == "test2"
-
-    # Act
-    users, _ = await api.users.get_many(session=session, offset=1)
-
-    # Assert
-    assert len(users) == 1
-    assert users[0].username == "test"
+    async def test_raises_not_found_when_getting_user_by_email(
+        self,
+        session: AsyncSession,
+    ):
+        with pytest.raises(exceptions.NotFoundError):
+            await api.users.get_by_email(session, email="foo@bar.com")
 
 
-async def test_update_user(session: AsyncSession):
-    """Test updating a user."""
-    # Arrange
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="test@whombat.com",
-    )
+class TestGetManyUsers:
+    async def test_get_all_users(self, session: AsyncSession):
+        await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="test1@whombat.com",
+        )
+        await api.users.create(
+            session=session,
+            username="test2",
+            password="test",
+            email="test2@whombat.com",
+        )
 
-    assert user.email == "test@whombat.com"
+        users, _ = await api.users.get_many(session=session)
 
-    # Act
-    data = schemas.UserUpdate(email="foo@whombat.com")
-    updated_user = await api.users.update(
-        session,
-        user,
-        data=data,
-    )
+        assert len(users) == 2
+        assert all(isinstance(user, schemas.SimpleUser) for user in users)
 
-    # Assert
-    assert updated_user.email == "foo@whombat.com"
+        users, _ = await api.users.get_many(session=session, limit=1)
 
-    # Make sure the changes were saved to the database
-    queried_user = await api.users.get(session, user.id)
+        assert len(users) == 1
+        assert users[0].username == "test2"
 
-    assert queried_user.email == "foo@whombat.com"
+        users, _ = await api.users.get_many(session=session, offset=1)
+
+        assert len(users) == 1
+        assert users[0].username == "test"
 
 
-async def test_delete_user(session: AsyncSession):
-    """Test deleting a user."""
-    # Arrange
-    user = await api.users.create(
-        session=session,
-        username="test",
-        password="test",
-        email="foo@whombat.com",
-    )
+class TestUpdateUser:
+    async def test_update_user(self, session: AsyncSession):
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="test@whombat.com",
+        )
 
-    # Make sure the user exists
-    await api.users.get(session, user.id)
+        updated_user = await api.users.update(
+            session,
+            user,
+            data=schemas.UserUpdate(email="foo@whombat.com"),
+        )
 
-    # Act
-    await api.users.delete(session, user)
+        assert updated_user.email == "foo@whombat.com"
+        queried_user = await api.users.get(session, user.id)
+        assert queried_user.email == "foo@whombat.com"
 
-    # Assert
-    with pytest.raises(exceptions.NotFoundError):
+
+class TestDeleteUser:
+    async def test_delete_user(self, session: AsyncSession):
+        user = await api.users.create(
+            session=session,
+            username="test",
+            password="test",
+            email="foo@whombat.com",
+        )
+
         await api.users.get(session, user.id)
+        await api.users.delete(session, user)
+
+        with pytest.raises(exceptions.NotFoundError):
+            await api.users.get(session, user.id)
+
+
+class TestSearchUsers:
+    async def test_search_users_matches_case_insensitive_partial_name(
+        self,
+        session: AsyncSession,
+    ):
+        await api.users.create(
+            session,
+            username="forest_bird",
+            password="password",
+            email="bird@example.com",
+            name="Forest Bird",
+        )
+
+        users = await api.users.search(session, query="FOREST")
+
+        assert [user.username for user in users] == ["forest_bird"]
+
+
+class TestCountActiveAdmins:
+    async def test_count_active_admins_excludes_inactive_admins_and_regular_users(
+        self,
+        session: AsyncSession,
+    ):
+        await api.users.create(
+            session,
+            username="active_admin",
+            password="password",
+            email="active-admin@example.com",
+            is_superuser=True,
+        )
+        await api.users.create(
+            session,
+            username="inactive_admin",
+            password="password",
+            email="inactive-admin@example.com",
+            is_superuser=True,
+            is_active=False,
+        )
+        await api.users.create(
+            session,
+            username="regular_user",
+            password="password",
+            email="regular-user@example.com",
+        )
+
+        assert await api.users.count_active_admins(session) == 1

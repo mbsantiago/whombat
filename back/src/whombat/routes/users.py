@@ -19,9 +19,14 @@ def get_users_router(settings: WhombatSettings) -> APIRouter:
 
     fastapi_users = get_users_api(settings)
 
-    users_router.include_router(
-        fastapi_users.get_users_router(User, UserUpdate)
-    )
+    user_profile_router = fastapi_users.get_users_router(User, UserUpdate)
+    user_profile_router.routes = [
+        route
+        for route in user_profile_router.routes
+        if getattr(route, "name", None)
+        in {"users:current_user", "users:patch_current_user"}
+    ]
+    users_router.include_router(user_profile_router)
 
     @users_router.post("/first/", response_model=User)
     async def create_first_user(

@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from whombat.routes.admin import get_admin_router
 from whombat.routes.annotation_projects import get_annotation_projects_router
 from whombat.routes.annotation_tasks import get_annotation_tasks_router
 from whombat.routes.audio import audio_router
@@ -58,6 +59,11 @@ def get_main_router(settings: Settings):
         users_router,
         prefix="/users",
         tags=["Users"],
+    )
+    main_router.include_router(
+        get_admin_router(settings),
+        prefix="/admin",
+        tags=["Admin"],
     )
     main_router.include_router(
         tags_router,

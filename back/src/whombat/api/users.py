@@ -3,7 +3,9 @@
 import secrets
 from uuid import UUID
 
+from fastapi_users import exceptions as fastapi_users_exceptions
 from soundevent import data
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
@@ -139,21 +141,98 @@ class UserAPI(
                 )
         ```
         """
-        user_manager = _get_user_manager(session)
-        db_user = await user_manager.create(
-            schemas.UserCreate(
-                username=username,
-                password=password,
-                email=email,
-                name=name,
-                is_active=is_active,
-                is_superuser=is_superuser,
-                is_verified=True,
+        existing_user_id = await session.scalar(
+            select(models.User.id)
+            .where(
+                or_(
+                    models.User.username == username,
+                    models.User.email == email,
+                )
             )
+            .limit(1)
         )
+        if existing_user_id is not None:
+            raise exceptions.UserAlreadyExists()
+
+        user_manager = _get_user_manager(session)
+        try:
+            db_user = await user_manager.create(
+                schemas.UserCreate(
+                    username=username,
+                    password=password,
+                    email=email,
+                    name=name,
+                    is_active=is_active,
+                    is_superuser=is_superuser,
+                    is_verified=True,
+                )
+            )
+        except fastapi_users_exceptions.UserAlreadyExists as error:
+            raise exceptions.UserAlreadyExists() from error
+
         session.add(db_user)
         await session.flush()
         return schemas.SimpleUser.model_validate(db_user)
+
+    async def search(
+        self,
+        session: AsyncSession,
+        query: str | None = None,
+    ) -> list[schemas.SimpleUser]:
+        """Find users whose usernames, names, or emails match a query.
+
+        Parameters
+        ----------
+        session
+            The database session to use.
+        query
+            An optional case-insensitive partial-match query.
+
+        Returns
+        -------
+        list[schemas.SimpleUser]
+            Matching users, ordered by username.
+        """
+        filters = None
+        query = query.strip() if query else ""
+        if query:
+            pattern = f"%{query}%"
+            filters = [
+                or_(
+                    models.User.username.ilike(pattern),
+                    models.User.name.ilike(pattern),
+                    models.User.email.ilike(pattern),
+                )
+            ]
+
+        users, _ = await self.get_many(
+            session,
+            limit=None,
+            filters=filters,
+            sort_by=models.User.username,
+        )
+        return list(users)
+
+    async def count_active_admins(self, session: AsyncSession) -> int:
+        """Count accounts that are both active and administrators.
+
+        Parameters
+        ----------
+        session
+            The database session to use.
+
+        Returns
+        -------
+        int
+            The number of active administrator accounts.
+        """
+        count = await session.scalar(
+            select(func.count(models.User.id)).where(
+                models.User.is_active.is_(True),
+                models.User.is_superuser.is_(True),
+            )
+        )
+        return count or 0
 
     async def update(
         self,
@@ -284,9 +363,7 @@ def _get_user_manager(session: AsyncSession) -> UserManager:
     UserManager
         The user manager.
     """
-    return UserManager(
-        UserDatabase(session, models.User),
-    )
+    return UserManager(UserDatabase(session, models.User))
 
 
 def generate_random_password_hash(session: AsyncSession, length=32):
