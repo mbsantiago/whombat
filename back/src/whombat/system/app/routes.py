@@ -38,17 +38,24 @@ def add_routes(app: FastAPI, settings: Settings):
     app.mount(
         "/guide/",
         StaticFiles(
-            packages=[("whombat", "user_guide")],
+            directory=user_guide_dir,
             html=True,
-            check_dir=False,
         ),
         name="guide",
     )
 
     # NOTE: It is important that the static files are mounted after the
     # plugin routes, otherwise the plugin routes will not be found.
+    if (statics_dir / "index.html").exists():
+        app.frontend(
+            "/",
+            directory=statics_dir,
+            fallback="index.html",
+        )
+        return
+
     app.mount(
         "/",
-        StaticFiles(packages=["whombat"], html=True),
+        StaticFiles(directory=statics_dir, html=True),
         name="static",
     )
