@@ -20,6 +20,11 @@ from whombat.core.storages.registry import (
     register_dataset_storage_type,
 )
 from whombat.core.storages.resolver import resolve_storage
+from whombat.core.storages.s3 import (
+    S3DatasetStorage,
+    S3DatasetStorageConfig,
+    S3DatasetStorageSecrets,
+)
 from whombat.core.storages.types import DatasetStorage, StorageStatus
 
 
@@ -30,6 +35,8 @@ def register_built_in_dataset_storage_types() -> None:
             LocalDatasetStorageConfig,
             LocalFilesystemStorage,
         )
+    if not get_dataset_storage_config_model("s3"):
+        register_dataset_storage_type(S3DatasetStorageConfig, S3DatasetStorage)
 
 
 register_built_in_dataset_storage_types()
@@ -41,6 +48,9 @@ __all__ = [
     "LocalDatasetStorageConfig",
     "LocalFilesystemStorage",
     "RecordingNotFoundError",
+    "S3DatasetStorage",
+    "S3DatasetStorageConfig",
+    "S3DatasetStorageSecrets",
     "StorageConfigurationError",
     "StorageError",
     "StoragePermissionError",

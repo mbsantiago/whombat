@@ -324,6 +324,23 @@ class TestLocalStorageConfiguration:
         assert storage.base_dir == second
         assert storage.has_locator("new.wav")
 
+    def test_factory_rejects_secrets_for_local_storage(
+        self, tmp_path: Path
+    ) -> None:
+        config = LocalDatasetStorageConfig(base_dir=tmp_path)
+
+        with pytest.raises(
+            StorageConfigurationError,
+            match="Local storage does not support secrets",
+        ):
+            build_storage(
+                config,
+                secrets={
+                    "access_key_id": "key",
+                    "secret_access_key": "secret",
+                },
+            )
+
     def test_factory_accepts_mapping(self, tmp_path: Path) -> None:
         config = LocalDatasetStorageConfig(base_dir=tmp_path)
         storage = build_storage(config.model_dump())

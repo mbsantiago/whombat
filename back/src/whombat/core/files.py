@@ -10,16 +10,50 @@ from soundevent.audio import (
     MediaInfo,
     compute_md5_checksum,
     get_media_info,
-    is_audio_file,
 )
 
 logger = logging.getLogger(__name__)
 
+SUPPORTED_AUDIO_EXTENSIONS = frozenset(
+    {
+        ".aiff",
+        ".au",
+        ".avr",
+        ".caf",
+        ".flac",
+        ".htk",
+        ".ircam",
+        ".mat4",
+        ".mat5",
+        ".mp3",
+        ".mpc2k",
+        ".nist",
+        ".ogg",
+        ".paf",
+        ".pvf",
+        ".rf64",
+        ".sds",
+        ".svx",
+        ".voc",
+        ".w64",
+        ".wav",
+        ".wavex",
+        ".wve",
+    }
+)
+
 __all__ = [
+    "SUPPORTED_AUDIO_EXTENSIONS",
+    "is_supported_audio_extension",
     "get_audio_files_in_folder",
     "get_file_info",
     "FileInfo",
 ]
+
+
+def is_supported_audio_extension(path: str | Path) -> bool:
+    """Return whether a path uses a supported recording extension."""
+    return Path(path).suffix.lower() in SUPPORTED_AUDIO_EXTENSIONS
 
 
 def _raise_scan_error(error: OSError) -> None:
@@ -32,7 +66,7 @@ def get_audio_files_in_folder(
 ) -> list[Path]:
     """Get all path to audio files in a directory recursively.
 
-    Only files with a .wav extension are considered recordings.
+    Files with a supported audio extension are considered recordings.
 
     Parameters
     ----------
@@ -52,7 +86,9 @@ def get_audio_files_in_folder(
     ):
         for filename in filenames:
             path = Path(folder) / filename
-            if stat.S_ISREG(path.stat().st_mode) and is_audio_file(path):
+            if stat.S_ISREG(
+                path.stat().st_mode
+            ) and is_supported_audio_extension(path):
                 recordings.append(
                     path.relative_to(audio_dir)
                     if relative
@@ -99,7 +135,7 @@ def get_file_info(path: Path) -> FileInfo:
         logger.warning(f"File does not exist: {path}")
         return FileInfo(path=path, exists=False)
 
-    if not is_audio_file(path):
+    if not is_supported_audio_extension(path):
         logger.warning(f"File is not an audio file: {path}")
         return FileInfo(path=path, exists=True, is_audio=False)
 

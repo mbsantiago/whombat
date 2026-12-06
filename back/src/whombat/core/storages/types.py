@@ -74,6 +74,10 @@ class DatasetStorage(Generic[StorageConfig], Protocol):
         ...
 
     @classmethod
-    def from_config(cls, config: StorageConfig | Mapping[str, object]) -> Self:
+    def from_config(
+        cls,
+        config: StorageConfig | Mapping[str, object],
+        secrets: BaseModel | Mapping[str, object] | None = None,
+    ) -> Self:
         """Construct a backend from its complete configuration."""
         ...

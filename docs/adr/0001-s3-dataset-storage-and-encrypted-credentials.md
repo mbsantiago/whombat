@@ -10,7 +10,7 @@ The backend in `whombat.core.storages.s3` implements `DatasetStorage` and is reg
 It uses `s3fs`, the S3 filesystem implementation for `fsspec`, for discovery and seekable binary reads.
 This fits Whombat’s audio readers directly; using Boto3 alone would require Whombat to implement seekable reads over S3 byte-range requests or download objects before reading them.
 
-The versioned config contains the bucket and optional prefix, endpoint URL, region, and AWS profile.
+The versioned config contains the bucket and optional prefix, endpoint URL, region, and addressing style.
 The Python config accepts `auto`, `path`, and `virtual` addressing styles, defaulting to `auto`, to accommodate providers with different endpoint requirements.
 AWS S3 uses the SDK’s standard endpoint resolution.
 Custom endpoints are supplied by trusted operators; use HTTPS for remote services.
@@ -31,14 +31,12 @@ Permission errors and storage unavailability retain their distinct Whombat error
 
 Whombat supports three credential sources: the SDK’s default credential chain, a named AWS profile, or an explicit access-key ID and secret access key.
 Ambient workload roles are preferred for hosted AWS deployments; named profiles can select providers that refresh credentials.
-The profile name is ordinary config.
-An explicit key pair is a separate, validated Pydantic secrets model.
-Supplying both a profile and an explicit pair is a configuration error.
+The named profile selector is part of a separate, validated Pydantic secrets model, alongside an optional explicit key pair. Supplying both a profile and an explicit pair is a configuration error.
 The saved credentials schema represents long-lived key pairs; refreshable credentials come from the SDK’s providers.
 `s3fs` handles authentication in all three modes.
 
 A nullable `dataset_storage.secrets` column holds the encrypted JSON payload as an opaque token.
-Existing local storage rows and S3 rows using the SDK credential chain or a named profile have a null value.
+Existing local storage rows and S3 rows using the SDK credential chain have a null value. A selected profile is encrypted with the secrets payload and cannot be retrieved for display after it is set.
 The Python dataset API validates inputs and encrypts explicit secrets before writing them.
 Paths that construct backends from stored datasets decrypt and validate the payload and pass the secrets separately through `build_storage(config, secrets=...)`.
 The S3 backend receives credentials in memory; the persistence layer owns encryption.

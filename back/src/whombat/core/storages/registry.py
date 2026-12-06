@@ -79,6 +79,7 @@ def get_dataset_storage_type(storage_type: str) -> type[DatasetStorage] | None:
 
 def build_storage(
     config: BaseModel | Mapping[str, object],
+    secrets: BaseModel | Mapping[str, object] | None = None,
 ) -> DatasetStorage:
     """Construct a backend from a complete versioned configuration.
 
@@ -87,6 +88,8 @@ def build_storage(
     config
         Pydantic config model or mapping containing ``storage_type`` and
         ``schema_version``. The registry validates it with the backend schema.
+    secrets
+        Optional separately validated credentials passed to the backend.
 
     Returns
     -------
@@ -116,4 +119,4 @@ def build_storage(
     if "schema_version" not in data:
         raise StorageConfigurationError("Storage config needs schema_version")
     validated = validate_schema_input(data, registration.config_model)
-    return registration.storage_type.from_config(validated)
+    return registration.storage_type.from_config(validated, secrets=secrets)

@@ -21,6 +21,7 @@ dependencies = [
   "setuptools>=75.1.0,<82.0.0",
   "rich>=13.0",
   "cryptography>=50.0.2",
+  "s3fs>=2024.6.0",
 ]
 requires-python = ">=3.12"
 readme = "README.md"
@@ -108,6 +109,8 @@ asyncio_mode = "auto"
 log_level = "INFO"
 addopts = "--durations=5 --disable-warnings --color=auto --code-highlight=yes"
 asyncio_default_fixture_loop_scope = "session"
+markers = ["s3_integration: requires a running Moto S3 server"]
 
 [dependency-groups]
 dev = ["pytest-alembic>=0.12.1", "ruff>=0.14.3"]
+s3-integration = ["moto[server]>=5.2.6,<6"]
