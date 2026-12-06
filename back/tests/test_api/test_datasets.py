@@ -1292,6 +1292,87 @@ class TestCreateStorageSecrets:
         assert count == 0
 
 
+class TestRotateStorageSecrets:
+    async def test_key_retirement_and_rerun_use_only_the_primary_key(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        old_key = Fernet.generate_key().decode()
+        monkeypatch.setenv(
+            "WHOMBAT_ENCRYPTION_KEYS", json.dumps([old_key, encryption_key])
+        )
+        dataset = await api.datasets.create(
+            session, name="rotation", storage=local_storage(tmp_path)
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        row.secrets = (
+            Fernet(old_key.encode()).encrypt(b'{"token":"secret"}').decode()
+        )
+        monkeypatch.setenv(
+            "WHOMBAT_ENCRYPTION_KEYS", json.dumps([encryption_key, old_key])
+        )
+
+        report = await api.datasets.rotate_storage_secrets(session)
+
+        assert report.rotated == 1
+        assert report.failures == []
+        assert (
+            row.secrets
+            != Fernet(old_key.encode()).encrypt(b'{"token":"secret"}').decode()
+        )
+        assert decrypt(row.secrets) == b'{"token":"secret"}'
+
+        monkeypatch.setenv(
+            "WHOMBAT_ENCRYPTION_KEYS", json.dumps([encryption_key])
+        )
+        rerun_report = await api.datasets.rotate_storage_secrets(session)
+
+        assert rerun_report.rotated == 1
+        assert rerun_report.failures == []
+        assert decrypt(row.secrets) == b'{"token":"secret"}'
+
+    async def test_rotation_preserves_null_rows(
+        self,
+        session: AsyncSession,
+        tmp_path: Path,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session, name="rotation null", storage=local_storage(tmp_path)
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        row.secrets = None
+
+        report = await api.datasets.rotate_storage_secrets(session)
+
+        assert report.rotated == 0
+        assert report.skipped_null == 1
+        assert report.failures == []
+        assert row.secrets is None
+
+    async def test_reports_invalid_ciphertext_without_exposing_it(
+        self, session: AsyncSession, encryption_key: str, tmp_path: Path
+    ) -> None:
+        dataset = await api.datasets.create(
+            session, name="rotation invalid", storage=local_storage(tmp_path)
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        row.secrets = "sensitive-ciphertext"
+
+        report = await api.datasets.rotate_storage_secrets(session)
+
+        assert report.rotated == 0
+        assert report.failures[0].dataset_id == dataset.id
+        assert report.failures[0].code == "rotation_failed"
+        assert row.secrets == "sensitive-ciphertext"
+        assert "sensitive-ciphertext" not in repr(report)
+
+
 class TestUpdateStorageSecrets:
     async def test_update_s3_storage_replaces_secrets(
         self,

@@ -4,6 +4,7 @@ import datetime
 import json
 import uuid
 from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from io import BytesIO
 from math import isfinite
 from pathlib import Path, PureWindowsPath
@@ -34,7 +35,11 @@ from whombat.core.db.create import (
     get_or_create_object,
 )
 from whombat.core.db.delete import delete_object
-from whombat.core.encryption import decrypt, encrypt
+from whombat.core.encryption import (
+    EncryptionConfigurationError,
+    decrypt,
+    encrypt,
+)
 from whombat.core.metadata import (
     scan_recording_metadata,
     scan_recordings_metadata,
@@ -53,6 +58,8 @@ from whombat.schemas.dataset_import import DatasetImportReport
 
 __all__ = [
     "DatasetAPI",
+    "StorageSecretRotationFailure",
+    "StorageSecretRotationReport",
     "datasets",
 ]
 
@@ -113,6 +120,37 @@ class _DatasetAOEFObject(AOEFObject):
         return document
 
 
+@dataclass(frozen=True)
+class StorageSecretRotationFailure:
+    """Safe identifier and status for one failed credential rotation."""
+
+    dataset_id: int
+    code: str = "rotation_failed"
+
+
+@dataclass(frozen=True)
+class StorageSecretRotationReport:
+    """Summary of encrypted dataset credential rotation."""
+
+    rotated: int
+    skipped_null: int
+    failures: list[StorageSecretRotationFailure]
+
+    @property
+    def failed(self) -> int:
+        """Number of rows that could not be rotated."""
+        return len(self.failures)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-compatible, credential-free representation."""
+        return {
+            "rotated": self.rotated,
+            "skipped_null": self.skipped_null,
+            "failed": self.failed,
+            "failures": [asdict(failure) for failure in self.failures],
+        }
+
+
 class DatasetAPI(
     BaseAPI[
         uuid.UUID,
@@ -137,6 +175,45 @@ class DatasetAPI(
             else None
         )
         return build_storage(row.config, secrets=secrets)
+
+    async def rotate_storage_secrets(
+        self, session: AsyncSession
+    ) -> StorageSecretRotationReport:
+        """Re-encrypt stored credentials with the primary configured key.
+
+        The caller owns the transaction and decides whether to commit. Failed
+        rows remain unchanged and are reported using only their dataset IDs.
+        """
+        rows = (
+            await session.scalars(
+                select(models.DatasetStorage).order_by(
+                    models.DatasetStorage.dataset_id
+                )
+            )
+        ).all()
+        rotated = 0
+        skipped_null = 0
+        failures: list[StorageSecretRotationFailure] = []
+
+        for row in rows:
+            if row.secrets is None:
+                skipped_null += 1
+                continue
+            try:
+                plaintext = decrypt(row.secrets)
+                replacement = encrypt(plaintext)
+            except EncryptionConfigurationError:
+                failures.append(
+                    StorageSecretRotationFailure(dataset_id=row.dataset_id)
+                )
+                continue
+            row.secrets = replacement
+            rotated += 1
+
+        await session.flush()
+        return StorageSecretRotationReport(
+            rotated=rotated, skipped_null=skipped_null, failures=failures
+        )
 
     async def get_storage(
         self, session: AsyncSession, dataset: schemas.Dataset
