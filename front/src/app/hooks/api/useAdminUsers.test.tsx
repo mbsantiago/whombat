@@ -3,18 +3,26 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { create, replacePassword } = vi.hoisted(() => ({
-  create: vi.fn(),
-  replacePassword: vi.fn(),
-}));
+const { create, replacePassword, setStatus, setAdministrator } = vi.hoisted(
+  () => ({
+    create: vi.fn(),
+    replacePassword: vi.fn(),
+    setStatus: vi.fn(),
+    setAdministrator: vi.fn(),
+  }),
+);
 
 vi.mock("@/app/api", () => ({
-  default: { adminUsers: { create, replacePassword } },
+  default: {
+    adminUsers: { create, replacePassword, setStatus, setAdministrator },
+  },
 }));
 
 import {
   useCreateAdminUser,
   useReplaceAdminUserPassword,
+  useSetAdminUserAdministrator,
+  useSetAdminUserStatus,
 } from "./useAdminUsers";
 
 const createdUser = {
@@ -101,6 +109,74 @@ describe("admin user mutation hooks", () => {
     });
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["admin-users"],
+    });
+  });
+
+  it("updates account status and invalidates account lists", async () => {
+    const client = new QueryClient();
+    const invalidateQueries = vi.spyOn(client, "invalidateQueries");
+    setStatus.mockResolvedValue({ ...createdUser, is_active: false });
+    const { result } = renderHook(() => useSetAdminUserStatus(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await result.current.submit(createdUser.id, false);
+
+    expect(setStatus).toHaveBeenCalledWith(createdUser.id, {
+      is_active: false,
+    });
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["admin-users"],
+    });
+  });
+
+  it("refreshes the current user after changing administrator status", async () => {
+    const client = new QueryClient();
+    const invalidateQueries = vi.spyOn(client, "invalidateQueries");
+    setAdministrator.mockResolvedValue({
+      ...createdUser,
+      is_superuser: false,
+    });
+    const { result } = renderHook(() => useSetAdminUserAdministrator(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await result.current.submit(createdUser.id, false);
+
+    expect(setAdministrator).toHaveBeenCalledWith(createdUser.id, {
+      is_superuser: false,
+    });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["me"] });
+  });
+
+  it("explains when self-demotion is blocked to protect the last admin", async () => {
+    const client = new QueryClient();
+    setAdministrator.mockRejectedValue(
+      Object.assign(new Error("Conflict"), {
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: {
+            detail:
+              "The installation must have at least one active administrator.",
+          },
+        },
+      }),
+    );
+    const { result } = renderHook(() => useSetAdminUserAdministrator(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await act(async () => {
+      await expect(
+        result.current.submit(createdUser.id, false),
+      ).rejects.toThrow("Conflict");
+    });
+
+    await waitFor(() => {
+      expect(result.current.errorMessage).toBe(
+        "The installation must have at least one active administrator.",
+      );
     });
   });
 });

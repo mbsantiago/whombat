@@ -9,7 +9,10 @@ const meta: Meta<typeof AdminUserList> = {
   args: {
     search: "",
     onSearchChange: fn(),
+    currentAdminId: "00000000-0000-4000-8000-000000000010",
     onReplacePassword: async () => {},
+    onSetActive: async () => {},
+    onSetAdministrator: async () => {},
   },
 };
 

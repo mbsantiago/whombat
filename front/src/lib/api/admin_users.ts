@@ -7,6 +7,9 @@ import type * as types from "@/lib/types";
 const DEFAULT_ENDPOINTS = {
   list: "/api/v1/admin/users/",
   password: (userId: string) => `/api/v1/admin/users/${userId}/password`,
+  status: (userId: string) => `/api/v1/admin/users/${userId}/status`,
+  administrator: (userId: string) =>
+    `/api/v1/admin/users/${userId}/administrator`,
 };
 
 export function registerAdminUsersAPI(
@@ -37,5 +40,32 @@ export function registerAdminUsersAPI(
     return schemas.AdminUserSchema.parse(data);
   }
 
-  return { list, create, replacePassword } as const;
+  async function setStatus(
+    userId: string,
+    status: types.AdminUserStatusUpdate,
+  ): Promise<types.AdminUser> {
+    const body = schemas.AdminUserStatusUpdateSchema.parse(status);
+    const { data } = await instance.patch(endpoints.status(userId), body);
+    return schemas.AdminUserSchema.parse(data);
+  }
+
+  async function setAdministrator(
+    userId: string,
+    administrator: types.AdminUserAdminUpdate,
+  ): Promise<types.AdminUser> {
+    const body = schemas.AdminUserAdminUpdateSchema.parse(administrator);
+    const { data } = await instance.patch(
+      endpoints.administrator(userId),
+      body,
+    );
+    return schemas.AdminUserSchema.parse(data);
+  }
+
+  return {
+    list,
+    create,
+    replacePassword,
+    setStatus,
+    setAdministrator,
+  } as const;
 }

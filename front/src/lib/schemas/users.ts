@@ -66,6 +66,14 @@ export const AdminUserPasswordUpdateSchema = z.object({
   password: AdminPasswordSchema,
 });
 
+export const AdminUserStatusUpdateSchema = z.object({
+  is_active: z.boolean(),
+});
+
+export const AdminUserAdminUpdateSchema = z.object({
+  is_superuser: z.boolean(),
+});
+
 export const UserUpdateSchema = z.object({
   username: z.string().optional(),
   email: z.string().optional(),

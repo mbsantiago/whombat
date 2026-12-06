@@ -59,4 +59,32 @@ describe("admin users API", () => {
       { password: "Password123" },
     );
   });
+
+  it("updates account activity through the protected admin endpoint", async () => {
+    const updatedUser = { ...user, is_active: false };
+    const patch = vi.fn().mockResolvedValue({ data: updatedUser });
+    const api = registerAdminUsersAPI({ patch } as unknown as AxiosInstance);
+
+    await expect(api.setStatus(user.id, { is_active: false })).resolves.toEqual(
+      updatedUser,
+    );
+    expect(patch).toHaveBeenCalledWith(
+      `/api/v1/admin/users/${user.id}/status`,
+      { is_active: false },
+    );
+  });
+
+  it("updates administrator status through the protected admin endpoint", async () => {
+    const updatedUser = { ...user, is_superuser: true };
+    const patch = vi.fn().mockResolvedValue({ data: updatedUser });
+    const api = registerAdminUsersAPI({ patch } as unknown as AxiosInstance);
+
+    await expect(
+      api.setAdministrator(user.id, { is_superuser: true }),
+    ).resolves.toEqual(updatedUser);
+    expect(patch).toHaveBeenCalledWith(
+      `/api/v1/admin/users/${user.id}/administrator`,
+      { is_superuser: true },
+    );
+  });
 });

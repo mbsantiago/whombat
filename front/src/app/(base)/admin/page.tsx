@@ -6,6 +6,8 @@ import UserContext from "@/app/contexts/user";
 import useAdminUsers, {
   useCreateAdminUser,
   useReplaceAdminUserPassword,
+  useSetAdminUserAdministrator,
+  useSetAdminUserStatus,
 } from "@/app/hooks/api/useAdminUsers";
 import AccessDenied from "@/lib/components/ui/AccessDenied";
 import Button from "@/lib/components/ui/Button";
@@ -20,6 +22,8 @@ export default function Page() {
   const usersQuery = useAdminUsers(search, isAdmin);
   const createUser = useCreateAdminUser();
   const replacePassword = useReplaceAdminUserPassword();
+  const setUserStatus = useSetAdminUserStatus();
+  const setUserAdministrator = useSetAdminUserAdministrator();
 
   if (!isAdmin) {
     return (
@@ -60,10 +64,23 @@ export default function Page() {
             onSearchChange={setSearch}
             isLoading={usersQuery.isLoading}
             isFetching={usersQuery.isFetching}
+            currentAdminId={user.id}
             onReplacePassword={replacePassword.submit}
             onPasswordDialogOpen={replacePassword.reset}
             isReplacingPassword={replacePassword.isPending}
             passwordReplacementError={replacePassword.errorMessage}
+            onSetActive={setUserStatus.submit}
+            onSetAdministrator={setUserAdministrator.submit}
+            onAccessActionOpen={() => {
+              setUserStatus.reset();
+              setUserAdministrator.reset();
+            }}
+            isUpdatingAccess={
+              setUserStatus.isPending || setUserAdministrator.isPending
+            }
+            accessError={
+              setUserStatus.errorMessage ?? setUserAdministrator.errorMessage
+            }
           />
         )}
       </section>

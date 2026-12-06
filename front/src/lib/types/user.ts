@@ -16,6 +16,14 @@ export type AdminUserPasswordUpdate = z.input<
   typeof schemas.AdminUserPasswordUpdateSchema
 >;
 
+export type AdminUserStatusUpdate = z.input<
+  typeof schemas.AdminUserStatusUpdateSchema
+>;
+
+export type AdminUserAdminUpdate = z.input<
+  typeof schemas.AdminUserAdminUpdateSchema
+>;
+
 export type Login = z.input<typeof schemas.LoginSchema>;
 
 export type UserCreate = z.input<typeof schemas.UserCreateSchema>;

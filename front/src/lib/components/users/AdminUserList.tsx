@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import Search from "@/lib/components/inputs/Search";
 import Empty from "@/lib/components/ui/Empty";
 import Loading from "@/lib/components/ui/Loading";
+import AdminUserActivationActions from "@/lib/components/users/AdminUserActivationActions";
+import AdminUserAdministratorActions from "@/lib/components/users/AdminUserAdministratorActions";
 import AdminUserPasswordDialog from "@/lib/components/users/AdminUserPasswordDialog";
 import type { AdminUser } from "@/lib/types";
 
@@ -12,20 +14,35 @@ export default function AdminUserList({
   onSearchChange,
   isLoading = false,
   isFetching = false,
+  currentAdminId,
   onReplacePassword,
   onPasswordDialogOpen,
   isReplacingPassword = false,
   passwordReplacementError,
+  onSetActive,
+  onSetAdministrator,
+  onAccessActionOpen,
+  isUpdatingAccess = false,
+  accessError,
 }: {
   users: AdminUser[];
   search: string;
   onSearchChange: (value: string) => void;
+  currentAdminId: string;
   onReplacePassword: (userId: string, password: string) => Promise<void>;
+  onSetActive: (userId: string, isActive: boolean) => Promise<void>;
+  onSetAdministrator: (
+    userId: string,
+    isAdministrator: boolean,
+  ) => Promise<void>;
   onPasswordDialogOpen?: () => void;
+  onAccessActionOpen?: () => void;
   isLoading?: boolean;
   isFetching?: boolean;
   isReplacingPassword?: boolean;
   passwordReplacementError?: string;
+  isUpdatingAccess?: boolean;
+  accessError?: string;
 }) {
   return (
     <section className="flex flex-col gap-4" aria-label="User accounts">
@@ -54,8 +71,16 @@ export default function AdminUserList({
         </Empty>
       ) : (
         <div className="w-full overflow-x-auto rounded-md border border-stone-300 dark:border-stone-700">
-          <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
+          <table className="w-full min-w-[56rem] table-fixed border-collapse text-left text-sm">
             <caption className="sr-only">Whombat user accounts</caption>
+            <colgroup>
+              <col className="w-[15%]" />
+              <col className="w-[16%]" />
+              <col className="w-[27%]" />
+              <col className="w-[17%]" />
+              <col className="w-[14%]" />
+              <col className="w-[11%]" />
+            </colgroup>
             <thead className="bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300">
               <tr>
                 <ColumnHeading>Username</ColumnHeading>
@@ -77,15 +102,24 @@ export default function AdminUserList({
                   </Cell>
                   <Cell>{user.name || "—"}</Cell>
                   <Cell>{user.email || "—"}</Cell>
-                  <Cell>
-                    <StatusLabel isPositive={user.is_superuser}>
-                      {user.is_superuser ? "Administrator" : "User"}
-                    </StatusLabel>
+                  <Cell className="whitespace-nowrap">
+                    <AdminUserAdministratorActions
+                      user={user}
+                      currentAdminId={currentAdminId}
+                      onSetAdministrator={onSetAdministrator}
+                      onOpen={onAccessActionOpen}
+                      isSubmitting={isUpdatingAccess}
+                      errorMessage={accessError}
+                    />
                   </Cell>
-                  <Cell>
-                    <StatusLabel isPositive={user.is_active}>
-                      {user.is_active ? "Active" : "Inactive"}
-                    </StatusLabel>
+                  <Cell className="whitespace-nowrap">
+                    <AdminUserActivationActions
+                      user={user}
+                      onSetActive={onSetActive}
+                      onOpen={onAccessActionOpen}
+                      isSubmitting={isUpdatingAccess}
+                      errorMessage={accessError}
+                    />
                   </Cell>
                   <Cell>
                     <AdminUserPasswordDialog
@@ -130,25 +164,5 @@ function Cell({
     >
       {children}
     </td>
-  );
-}
-
-function StatusLabel({
-  children,
-  isPositive,
-}: {
-  children: string;
-  isPositive: boolean;
-}) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-        isPositive
-          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-          : "bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300"
-      }`}
-    >
-      {children}
-    </span>
   );
 }

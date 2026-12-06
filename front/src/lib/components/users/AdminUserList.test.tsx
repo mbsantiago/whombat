@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import AdminUserList from "./AdminUserList";
@@ -29,7 +29,10 @@ describe("AdminUserList", () => {
         users={users}
         search=""
         onSearchChange={vi.fn()}
+        currentAdminId="00000000-0000-4000-8000-000000000010"
         onReplacePassword={async () => {}}
+        onSetActive={async () => {}}
+        onSetAdministrator={async () => {}}
       />,
     );
 
@@ -40,6 +43,22 @@ describe("AdminUserList", () => {
     expect(screen.getByText("Administrator")).toBeTruthy();
     expect(screen.getByText("Active")).toBeTruthy();
     expect(screen.getByText("Inactive")).toBeTruthy();
+
+    const activeUserRow = screen.getByRole("row", { name: /field_researcher/ });
+    const roleCell = within(activeUserRow).getByRole("cell", { name: /User/ });
+    const statusCell = within(activeUserRow).getByRole("cell", {
+      name: /Active/,
+    });
+    expect(
+      within(roleCell).getByRole("button", {
+        name: "Administrator status: User",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(statusCell).getByRole("button", {
+        name: "Account status: Active",
+      }),
+    ).toBeTruthy();
   });
 
   it("reports typed search text to the page", () => {
@@ -49,7 +68,10 @@ describe("AdminUserList", () => {
         users={users}
         search=""
         onSearchChange={onSearchChange}
+        currentAdminId="00000000-0000-4000-8000-000000000010"
         onReplacePassword={async () => {}}
+        onSetActive={async () => {}}
+        onSetAdministrator={async () => {}}
       />,
     );
 

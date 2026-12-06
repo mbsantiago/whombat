@@ -7,18 +7,24 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import UserContext from "@/app/contexts/user";
 import type { AdminUser, User } from "@/lib/types";
 
-const { listUsers, createAdminUser, replaceAdminUserPassword } = vi.hoisted(
-  () => ({
-    listUsers: vi.fn(),
-    createAdminUser: vi.fn(),
-    replaceAdminUserPassword: vi.fn(),
-  }),
-);
+const {
+  listUsers,
+  createAdminUser,
+  replaceAdminUserPassword,
+  setAdminUserStatus,
+  setAdminUserAdministrator,
+} = vi.hoisted(() => ({
+  listUsers: vi.fn(),
+  createAdminUser: vi.fn(),
+  replaceAdminUserPassword: vi.fn(),
+  setAdminUserStatus: vi.fn(),
+  setAdminUserAdministrator: vi.fn(),
+}));
 
 vi.mock("@/app/api", () => ({
   default: {
@@ -26,6 +32,8 @@ vi.mock("@/app/api", () => ({
       list: listUsers,
       create: createAdminUser,
       replacePassword: replaceAdminUserPassword,
+      setStatus: setAdminUserStatus,
+      setAdministrator: setAdminUserAdministrator,
     },
   },
 }));
@@ -73,6 +81,15 @@ function fillCreateForm(dialog: HTMLElement) {
   }
 }
 
+function selectMenuAction(
+  row: HTMLElement,
+  triggerName: string,
+  actionName: string,
+) {
+  fireEvent.click(within(row).getByRole("button", { name: triggerName }));
+  fireEvent.click(screen.getByRole("menuitem", { name: actionName }));
+}
+
 function renderPage(user: User) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -84,6 +101,17 @@ function renderPage(user: User) {
   );
   render(<Page />, { wrapper });
 }
+
+beforeAll(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
 
 afterEach(() => vi.clearAllMocks());
 
@@ -327,5 +355,244 @@ describe("admin page", () => {
     ]);
 
     expect(await screen.findByText("forest_researcher")).toBeTruthy();
+  });
+
+  it("confirms deactivation and updates the listed account", async () => {
+    const activeUser = listedUsers[0];
+    const inactiveUser = { ...activeUser, is_active: false };
+    listUsers
+      .mockResolvedValueOnce([activeUser])
+      .mockResolvedValue([inactiveUser]);
+    setAdminUserStatus.mockResolvedValue(inactiveUser);
+    renderPage(adminUser);
+
+    const row = await screen.findByRole("row", { name: /field_researcher/ });
+    selectMenuAction(row, "Account status: Active", "Deactivate account");
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByText(
+        /will no longer be able to sign in, but their work will remain registered/,
+      ),
+    ).toBeTruthy();
+    expect(setAdminUserStatus).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm deactivation" }),
+    );
+
+    await waitFor(() => {
+      expect(setAdminUserStatus).toHaveBeenCalledWith(activeUser.id, {
+        is_active: false,
+      });
+    });
+    expect(await screen.findByText("Inactive")).toBeTruthy();
+  });
+
+  it("confirms reactivation of an inactive non-admin", async () => {
+    const inactiveUser = { ...listedUsers[0], is_active: false };
+    const activeUser = { ...inactiveUser, is_active: true };
+    listUsers
+      .mockResolvedValueOnce([inactiveUser])
+      .mockResolvedValue([activeUser]);
+    setAdminUserStatus.mockResolvedValue(activeUser);
+    renderPage(adminUser);
+
+    const row = await screen.findByRole("row", { name: /field_researcher/ });
+    selectMenuAction(row, "Account status: Inactive", "Reactivate account");
+    const dialog = await screen.findByRole("dialog");
+    expect(setAdminUserStatus).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm reactivation" }),
+    );
+
+    await waitFor(() => {
+      expect(setAdminUserStatus).toHaveBeenCalledWith(inactiveUser.id, {
+        is_active: true,
+      });
+    });
+    expect(await screen.findByText("Active")).toBeTruthy();
+  });
+
+  it("confirms reactivation of an inactive administrator", async () => {
+    const inactiveAdmin = {
+      ...listedUsers[0],
+      is_active: false,
+      is_superuser: true,
+    };
+    const activeAdmin = { ...inactiveAdmin, is_active: true };
+    listUsers
+      .mockResolvedValueOnce([inactiveAdmin])
+      .mockResolvedValue([activeAdmin]);
+    setAdminUserStatus.mockResolvedValue(activeAdmin);
+    renderPage(adminUser);
+
+    const row = await screen.findByRole("row", { name: /field_researcher/ });
+    selectMenuAction(row, "Account status: Inactive", "Reactivate account");
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        /restores the account and its administrator access/,
+      ),
+    ).toBeTruthy();
+    expect(setAdminUserStatus).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm reactivation" }),
+    );
+
+    await waitFor(() => {
+      expect(setAdminUserStatus).toHaveBeenCalledWith(inactiveAdmin.id, {
+        is_active: true,
+      });
+    });
+  });
+
+  it("confirms promotion of an active non-admin", async () => {
+    const promotedUser = { ...listedUsers[0], is_superuser: true };
+    listUsers
+      .mockResolvedValueOnce(listedUsers)
+      .mockResolvedValue([promotedUser]);
+    setAdminUserAdministrator.mockResolvedValue(promotedUser);
+    renderPage(adminUser);
+
+    const row = await screen.findByRole("row", { name: /field_researcher/ });
+    selectMenuAction(row, "Administrator status: User", "Make admin");
+    const dialog = await screen.findByRole("dialog");
+    expect(setAdminUserAdministrator).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm promotion" }),
+    );
+
+    await waitFor(() => {
+      expect(setAdminUserAdministrator).toHaveBeenCalledWith(promotedUser.id, {
+        is_superuser: true,
+      });
+    });
+    expect(await screen.findByText("Administrator")).toBeTruthy();
+  });
+
+  it("explains when the last active admin cannot demote themselves", async () => {
+    const currentAdmin: AdminUser = {
+      ...listedUsers[0],
+      id: adminUser.id,
+      username: adminUser.username,
+      email: adminUser.email,
+      name: "Admin",
+      is_active: true,
+      is_superuser: true,
+    };
+    setAdminUserAdministrator.mockRejectedValue(
+      Object.assign(new Error("Conflict"), {
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: {
+            detail:
+              "The installation must have at least one active administrator.",
+          },
+        },
+      }),
+    );
+    listUsers.mockResolvedValue([currentAdmin]);
+    renderPage(adminUser);
+
+    const row = await screen.findByRole("row", { name: /admin/ });
+    selectMenuAction(
+      row,
+      "Administrator status: Administrator",
+      "Remove admin status",
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm self-demotion" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "The installation must have at least one active administrator.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("confirms self-demotion when another active administrator remains", async () => {
+    const currentAdmin: AdminUser = {
+      ...listedUsers[0],
+      id: adminUser.id,
+      username: adminUser.username,
+      email: adminUser.email,
+      name: "Admin",
+      is_active: true,
+      is_superuser: true,
+    };
+    const backupAdmin: AdminUser = {
+      ...listedUsers[0],
+      id: "00000000-0000-4000-8000-000000000011",
+      username: "backup_admin",
+      is_superuser: true,
+    };
+    const demotedAdmin = { ...currentAdmin, is_superuser: false };
+    listUsers
+      .mockResolvedValueOnce([currentAdmin, backupAdmin])
+      .mockResolvedValue([demotedAdmin, backupAdmin]);
+    setAdminUserAdministrator.mockResolvedValue(demotedAdmin);
+    renderPage(adminUser);
+
+    const row = await screen.findByRole("row", { name: /^admin/ });
+    selectMenuAction(
+      row,
+      "Administrator status: Administrator",
+      "Remove admin status",
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Confirm self-demotion" }),
+    );
+
+    await waitFor(() => {
+      expect(setAdminUserAdministrator).toHaveBeenCalledWith(adminUser.id, {
+        is_superuser: false,
+      });
+    });
+    expect(await within(row).findByText("User")).toBeTruthy();
+  });
+
+  it("hides unavailable account actions without explanatory text", async () => {
+    const inactiveUser = { ...listedUsers[0], is_active: false };
+    const anotherAdmin = {
+      ...listedUsers[0],
+      id: "00000000-0000-4000-8000-000000000007",
+      username: "another_admin",
+      is_superuser: true,
+    };
+    listUsers.mockResolvedValue([inactiveUser, anotherAdmin]);
+    renderPage(adminUser);
+
+    const inactiveRow = await screen.findByRole("row", {
+      name: /field_researcher/,
+    });
+    expect(
+      within(inactiveRow).queryByRole("button", {
+        name: "Administrator status: User",
+      }),
+    ).toBeNull();
+    expect(
+      within(inactiveRow).queryByText(/reactivate this account before/i),
+    ).toBeNull();
+
+    const adminRow = screen.getByRole("row", { name: /another_admin/ });
+    expect(
+      within(adminRow).queryByText(/can’t change another administrator/i),
+    ).toBeNull();
+    expect(
+      within(adminRow).queryByRole("button", {
+        name: "Account status: Active",
+      }),
+    ).toBeNull();
+    expect(
+      within(adminRow).queryByRole("button", {
+        name: "Administrator status: Administrator",
+      }),
+    ).toBeNull();
+    expect(setAdminUserAdministrator).not.toHaveBeenCalled();
   });
 });
