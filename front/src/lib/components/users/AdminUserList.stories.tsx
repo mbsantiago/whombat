@@ -9,6 +9,7 @@ const meta: Meta<typeof AdminUserList> = {
   args: {
     search: "",
     onSearchChange: fn(),
+    onReplacePassword: async () => {},
   },
 };
 

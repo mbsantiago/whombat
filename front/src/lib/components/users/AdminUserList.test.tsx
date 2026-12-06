@@ -24,7 +24,14 @@ const users = [
 
 describe("AdminUserList", () => {
   it("shows account identity, role, and active status", () => {
-    render(<AdminUserList users={users} search="" onSearchChange={vi.fn()} />);
+    render(
+      <AdminUserList
+        users={users}
+        search=""
+        onSearchChange={vi.fn()}
+        onReplacePassword={async () => {}}
+      />,
+    );
 
     expect(screen.getByText("field_researcher")).toBeTruthy();
     expect(screen.getByText("Field Researcher")).toBeTruthy();
@@ -38,7 +45,12 @@ describe("AdminUserList", () => {
   it("reports typed search text to the page", () => {
     const onSearchChange = vi.fn();
     render(
-      <AdminUserList users={users} search="" onSearchChange={onSearchChange} />,
+      <AdminUserList
+        users={users}
+        search=""
+        onSearchChange={onSearchChange}
+        onReplacePassword={async () => {}}
+      />,
     );
 
     fireEvent.change(screen.getByRole("searchbox"), {

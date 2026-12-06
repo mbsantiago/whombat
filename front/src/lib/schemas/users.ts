@@ -29,6 +29,43 @@ export const UserCreateSchema = z
     path: ["password_confirm"],
   });
 
+const AdminPasswordSchema = z
+  .string()
+  .min(8, "Use at least 8 characters.")
+  .refine((password) => /[A-Za-z]/.test(password), {
+    message: "Include at least one letter.",
+  })
+  .refine((password) => /\d/.test(password), {
+    message: "Include at least one number.",
+  });
+
+export const AdminUserCreateSchema = z
+  .object({
+    username: z.string().min(1, "Username is required."),
+    name: z.string(),
+    email: z.string().email("Enter a valid email address."),
+    password: AdminPasswordSchema,
+    password_confirm: z.string(),
+  })
+  .refine((data) => data.password === data.password_confirm, {
+    message: "Passwords do not match.",
+    path: ["password_confirm"],
+  });
+
+export const AdminUserPasswordFormSchema = z
+  .object({
+    password: AdminPasswordSchema,
+    password_confirm: z.string(),
+  })
+  .refine((data) => data.password === data.password_confirm, {
+    message: "Passwords do not match.",
+    path: ["password_confirm"],
+  });
+
+export const AdminUserPasswordUpdateSchema = z.object({
+  password: AdminPasswordSchema,
+});
+
 export const UserUpdateSchema = z.object({
   username: z.string().optional(),
   email: z.string().optional(),

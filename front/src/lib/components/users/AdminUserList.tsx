@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Search from "@/lib/components/inputs/Search";
 import Empty from "@/lib/components/ui/Empty";
 import Loading from "@/lib/components/ui/Loading";
+import AdminUserPasswordDialog from "@/lib/components/users/AdminUserPasswordDialog";
 import type { AdminUser } from "@/lib/types";
 
 export default function AdminUserList({
@@ -11,12 +12,20 @@ export default function AdminUserList({
   onSearchChange,
   isLoading = false,
   isFetching = false,
+  onReplacePassword,
+  onPasswordDialogOpen,
+  isReplacingPassword = false,
+  passwordReplacementError,
 }: {
   users: AdminUser[];
   search: string;
   onSearchChange: (value: string) => void;
+  onReplacePassword: (userId: string, password: string) => Promise<void>;
+  onPasswordDialogOpen?: () => void;
   isLoading?: boolean;
   isFetching?: boolean;
+  isReplacingPassword?: boolean;
+  passwordReplacementError?: string;
 }) {
   return (
     <section className="flex flex-col gap-4" aria-label="User accounts">
@@ -54,6 +63,7 @@ export default function AdminUserList({
                 <ColumnHeading>Email</ColumnHeading>
                 <ColumnHeading>Role</ColumnHeading>
                 <ColumnHeading>Status</ColumnHeading>
+                <ColumnHeading>Actions</ColumnHeading>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 dark:divide-stone-700">
@@ -76,6 +86,15 @@ export default function AdminUserList({
                     <StatusLabel isPositive={user.is_active}>
                       {user.is_active ? "Active" : "Inactive"}
                     </StatusLabel>
+                  </Cell>
+                  <Cell>
+                    <AdminUserPasswordDialog
+                      user={user}
+                      onReplacePassword={onReplacePassword}
+                      onOpen={onPasswordDialogOpen}
+                      isSubmitting={isReplacingPassword}
+                      errorMessage={passwordReplacementError}
+                    />
                   </Cell>
                 </tr>
               ))}

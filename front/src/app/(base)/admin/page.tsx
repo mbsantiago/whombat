@@ -3,10 +3,14 @@
 import { useContext, useState } from "react";
 
 import UserContext from "@/app/contexts/user";
-import useAdminUsers from "@/app/hooks/api/useAdminUsers";
+import useAdminUsers, {
+  useCreateAdminUser,
+  useReplaceAdminUserPassword,
+} from "@/app/hooks/api/useAdminUsers";
 import AccessDenied from "@/lib/components/ui/AccessDenied";
 import Button from "@/lib/components/ui/Button";
 import Hero from "@/lib/components/ui/Hero";
+import AdminUserCreateDialog from "@/lib/components/users/AdminUserCreateDialog";
 import AdminUserList from "@/lib/components/users/AdminUserList";
 
 export default function Page() {
@@ -14,6 +18,8 @@ export default function Page() {
   const [search, setSearch] = useState("");
   const isAdmin = user.is_superuser === true;
   const usersQuery = useAdminUsers(search, isAdmin);
+  const createUser = useCreateAdminUser();
+  const replacePassword = useReplaceAdminUserPassword();
 
   if (!isAdmin) {
     return (
@@ -25,9 +31,17 @@ export default function Page() {
     <>
       <Hero text="User accounts" />
       <section className="flex flex-col p-8 space-y-2 w-full">
-        <p className="text-stone-600 dark:text-stone-300">
-          Manage who can access this Whombat instance.
-        </p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-stone-600 dark:text-stone-300">
+            Manage who can access this Whombat instance.
+          </p>
+          <AdminUserCreateDialog
+            onCreate={createUser.submit}
+            onOpen={createUser.reset}
+            isSubmitting={createUser.isPending}
+            errorMessage={createUser.errorMessage}
+          />
+        </div>
 
         {usersQuery.isError ? (
           <div
@@ -46,6 +60,10 @@ export default function Page() {
             onSearchChange={setSearch}
             isLoading={usersQuery.isLoading}
             isFetching={usersQuery.isFetching}
+            onReplacePassword={replacePassword.submit}
+            onPasswordDialogOpen={replacePassword.reset}
+            isReplacingPassword={replacePassword.isPending}
+            passwordReplacementError={replacePassword.errorMessage}
           />
         )}
       </section>
