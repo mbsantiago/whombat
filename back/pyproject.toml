@@ -109,7 +109,7 @@ asyncio_mode = "auto"
 log_level = "INFO"
 addopts = "--durations=5 --disable-warnings --color=auto --code-highlight=yes"
 asyncio_default_fixture_loop_scope = "session"
-markers = ["s3_integration: requires a running Moto S3 server"]
+markers = ["s3_integration: S3 HTTP integration tests using Moto"]
 
 [dependency-groups]
 dev = ["pytest-alembic>=0.12.1", "ruff>=0.14.3"]

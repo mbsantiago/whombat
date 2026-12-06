@@ -63,10 +63,9 @@ See [OWASP’s key management guidance](https://cheatsheetseries.owasp.org/ch
 
 ## Verification and developer guidance
 
-The backend test suite exercises prefix isolation, discovery, seekable reads, and observable storage failures with a self-contained S3 test double.
+The backend test suite exercises prefix isolation, locator validation, and storage failures with a focused S3 test double.
+A pytest fixture starts Moto's HTTP server for integration tests that exercise listing, existence, status, missing objects and buckets, and seekable reads through `s3fs`.
 Python API tests cover saving and reopening a dataset with explicit credentials, ciphertext at rest, and failures when decryption is unavailable.
-An opt-in MinIO suite checks compatibility against an S3 service.
-A developer can also run an untracked, read-only smoke test against a real bucket using environment-provided settings and a known locator.
 
 The Developer Guide will explain how to configure AWS S3 and a compatible service, scope bucket listing and object reads to the dataset prefix, select an authentication method, and manage the encryption key ring.
 Upload and other write operations are a separate storage-interface decision.

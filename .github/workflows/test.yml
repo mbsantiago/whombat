@@ -72,8 +72,6 @@ jobs:
 
   test-s3-integration:
     runs-on: ubuntu-latest
-    env:
-      WHOMBAT_S3_TEST_ENDPOINT: http://localhost:5000
     steps:
       - uses: actions/checkout@v5
 
@@ -87,42 +85,9 @@ jobs:
         working-directory: back
         run: uv sync --all-extras --dev --group s3-integration --locked
 
-      - name: Start Moto and run S3 integration tests
+      - name: Run Moto S3 integration tests
         working-directory: back
-        run: |
-          ./.venv/bin/moto_server \
-            -H 127.0.0.1 -p 5000 \
-            > "$RUNNER_TEMP/moto.log" 2>&1 &
-          moto_pid=$!
-          cleanup() {
-            kill "$moto_pid" 2>/dev/null || true
-            wait "$moto_pid" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-
-          ready=0
-          for attempt in $(seq 1 30); do
-            if ! kill -0 "$moto_pid" 2>/dev/null; then
-              cat "$RUNNER_TEMP/moto.log"
-              exit 1
-            fi
-            if curl --silent --fail \
-              "$WHOMBAT_S3_TEST_ENDPOINT/" >/dev/null 2>&1; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-
-          if [ "$ready" -ne 1 ]; then
-            cat "$RUNNER_TEMP/moto.log"
-            echo "Moto server failed to become ready" >&2
-            exit 1
-          fi
-
-          uv run pytest \
-            tests/test_core/test_storages/test_s3_integration.py \
-            -m s3_integration -q
+        run: uv run pytest tests/test_core/test_storages/test_s3_integration.py -m s3_integration -q
 
   test-frontend:
     runs-on: "ubuntu-latest"

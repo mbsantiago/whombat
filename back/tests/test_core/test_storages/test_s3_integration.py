@@ -1,6 +1,5 @@
-"""S3 storage integration tests against a standalone Moto server."""
+"""S3 storage integration tests against a threaded Moto HTTP server."""
 
-import os
 from collections.abc import Iterator
 from uuid import uuid4
 
@@ -20,23 +19,30 @@ ACCESS_KEY = "whombat-test-access"
 SECRET_KEY = "whombat-test-secret"
 
 
+@pytest.fixture(scope="module")
+def moto_s3_endpoint() -> Iterator[str]:
+    moto_server = pytest.importorskip("moto.server")
+    server = moto_server.ThreadedMotoServer(
+        ip_address="127.0.0.1",
+        port=0,
+        verbose=False,
+    )
+    server.start()
+    try:
+        _, port = server.get_host_and_port()
+        yield f"http://localhost:{port}"
+    finally:
+        server.stop()
+
+
 @pytest.fixture
-def s3_endpoint() -> str:
-    endpoint = os.getenv("WHOMBAT_S3_TEST_ENDPOINT")
-    if endpoint is None:
-        pytest.skip("Set WHOMBAT_S3_TEST_ENDPOINT to run S3 integration tests")
-
-    return endpoint
-
-
-@pytest.fixture
-def missing_bucket_storage(s3_endpoint: str) -> S3DatasetStorage:
+def missing_bucket_storage(moto_s3_endpoint: str) -> S3DatasetStorage:
     return S3DatasetStorage(
         {
             "storage_type": "s3",
             "schema_version": 1,
             "bucket": f"whombat-missing-{uuid4().hex}",
-            "endpoint_url": s3_endpoint,
+            "endpoint_url": moto_s3_endpoint,
             "region": REGION,
             "addressing_style": "path",
         },
@@ -49,7 +55,7 @@ def missing_bucket_storage(s3_endpoint: str) -> S3DatasetStorage:
 
 @pytest.fixture
 def s3_storage(
-    s3_endpoint: str,
+    moto_s3_endpoint: str,
 ) -> Iterator[tuple[S3DatasetStorage, S3FileSystem, str]]:
     bucket = f"whombat-test-{uuid4().hex}"
     prefix = "surveys"
@@ -58,7 +64,7 @@ def s3_storage(
         key=ACCESS_KEY,
         secret=SECRET_KEY,
         client_kwargs={
-            "endpoint_url": s3_endpoint,
+            "endpoint_url": moto_s3_endpoint,
             "region_name": REGION,
         },
         config_kwargs={"s3": {"addressing_style": "path"}},
@@ -72,7 +78,7 @@ def s3_storage(
                 "schema_version": 1,
                 "bucket": bucket,
                 "prefix": prefix,
-                "endpoint_url": s3_endpoint,
+                "endpoint_url": moto_s3_endpoint,
                 "region": REGION,
                 "addressing_style": "path",
             },
