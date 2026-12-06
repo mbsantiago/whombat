@@ -54,11 +54,9 @@ from whombat.schemas.datasets import (
     DatasetRecordingCreate,
     DatasetStorage,
     DatasetStorageConfig,
-    DatasetStorageConfigCreate,
     DatasetStorageCreate,
     DatasetUpdate,
     FileState,
-    LocalDatasetStorageConfigCreate,
 )
 from whombat.schemas.evaluation_sets import (
     EvaluationSet,
@@ -166,10 +164,8 @@ __all__ = [
     "DatasetFile",
     "DatasetRecording",
     "DatasetRecordingCreate",
-    "LocalDatasetStorageConfigCreate",
     "DatasetStorage",
     "DatasetStorageConfig",
-    "DatasetStorageConfigCreate",
     "DatasetStorageCreate",
     "DatasetUpdate",
     "DuplicateEntry",

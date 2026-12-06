@@ -1,18 +1,21 @@
 """Test suite for the datasets API module."""
 
+import json
 import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from cryptography.fernet import Fernet
+from pydantic import SecretStr, ValidationError
 from soundevent import data
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import api, exceptions, models, schemas
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.encryption import EncryptionConfigurationError, decrypt
 from whombat.core.metadata import hash_stream
 from whombat.core.storages.exceptions import (
     InvalidLocatorError,
@@ -24,68 +27,83 @@ from whombat.core.storages.filesystem import (
     LocalDatasetStorageConfig,
     LocalFilesystemStorage,
 )
+from whombat.core.storages.s3 import (
+    S3DatasetStorage,
+    S3DatasetStorageConfig,
+    S3DatasetStorageSecrets,
+)
 
 
 def local_storage(base_dir: Path) -> schemas.DatasetStorageCreate:
     return schemas.DatasetStorageCreate(
-        storage_type="local",
-        config=schemas.LocalDatasetStorageConfigCreate(base_dir=base_dir),
+        config={
+            "storage_type": "local",
+            "schema_version": 1,
+            "base_dir": base_dir,
+        },
+        secrets=None,
     )
 
 
 def dataset_base_path(dataset: schemas.Dataset) -> Path:
     assert dataset.storage is not None
-    return Path(dataset.storage.config.base_dir)
+    return Path(str(dataset.storage.config["base_dir"]))
+
+
+def storage_create(config, secrets=None) -> schemas.DatasetStorageCreate:
+    return schemas.DatasetStorageCreate(
+        config=config.model_dump(mode="json"),
+        secrets=dict(secrets) if secrets is not None else None,
+    )
 
 
 class TestDatasetStorageConfig:
     def test_create_storage_config_accepts_unavailable_absolute_root(
-        self,
-        tmp_path: Path,
+        self, tmp_path: Path
     ) -> None:
         root = tmp_path / "unmounted"
-        request = schemas.DatasetStorageCreate(
-            config=schemas.LocalDatasetStorageConfigCreate(base_dir=root)
-        )
+        request = local_storage(root)
 
-        assert request.config.base_dir == root
-        assert request.to_config().model_dump(mode="json") == {
-            "storage_type": "local",
-            "schema_version": 1,
-            "base_dir": str(root),
-        }
+        assert request.config["base_dir"] == str(root)
+        assert "storage_type" not in request.model_dump()
 
     def test_create_storage_config_expands_home_alias(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setenv("USERPROFILE", str(tmp_path))
-        request = schemas.LocalDatasetStorageConfigCreate(
-            base_dir=Path("~/audio")
-        )
+        request = local_storage(Path("~/audio"))
 
-        assert request.base_dir == tmp_path / "audio"
+        assert request.config["base_dir"] == str(tmp_path / "audio")
 
     def test_create_storage_config_rejects_relative_root(self) -> None:
         with pytest.raises(ValidationError):
-            schemas.LocalDatasetStorageConfigCreate(base_dir=Path("relative"))
+            local_storage(Path("relative"))
 
     def test_create_storage_config_rejects_unsupported_version(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        with pytest.raises(ValidationError):
-            schemas.LocalDatasetStorageConfigCreate.model_validate(
-                {"base_dir": str(tmp_path), "schema_version": 2}
-            )
-
-    def test_create_storage_config_rejects_mismatched_type(
         self, tmp_path: Path
     ) -> None:
-        config = schemas.LocalDatasetStorageConfigCreate(base_dir=tmp_path)
+        with pytest.raises(ValidationError):
+            schemas.DatasetStorageCreate(
+                config={
+                    "storage_type": "local",
+                    "schema_version": 2,
+                    "base_dir": tmp_path,
+                }
+            )
+
+    def test_create_storage_config_rejects_outer_storage_type(
+        self, tmp_path: Path
+    ) -> None:
         with pytest.raises(ValidationError):
             schemas.DatasetStorageCreate.model_validate(
-                {"storage_type": "remote", "config": config.model_dump()}
+                {
+                    "storage_type": "local",
+                    "config": {
+                        "storage_type": "local",
+                        "schema_version": 1,
+                        "base_dir": tmp_path,
+                    },
+                }
             )
 
 
@@ -260,7 +278,10 @@ class TestCreate:
         assert dataset.name == "test_dataset"
         assert dataset.description == "This is a test dataset."
         assert dataset.storage is not None
-        assert dataset.storage.config.base_dir == dataset_audio_dir
+        assert dataset.storage.config["storage_type"] == "local"
+        assert (
+            Path(str(dataset.storage.config["base_dir"])) == dataset_audio_dir
+        )
 
         dataset_recordings, total = await api.datasets.get_recordings(
             session, dataset
@@ -281,7 +302,8 @@ class TestCreate:
         )
 
         assert dataset.storage is not None
-        assert dataset.storage.config.base_dir == root
+        assert dataset.storage.config["storage_type"] == "local"
+        assert Path(str(dataset.storage.config["base_dir"])) == root
         stmt = select(models.DatasetStorage).where(
             models.DatasetStorage.dataset_id == dataset.id
         )
@@ -448,7 +470,8 @@ class TestFromSoundevent:
 
         assert imported.name == "imported"
         assert imported.storage is not None
-        assert imported.storage.config.base_dir == dataset_dir
+        assert imported.storage.config["storage_type"] == "local"
+        assert Path(str(imported.storage.config["base_dir"])) == dataset_dir
 
 
 class TestExportDataset:
@@ -1176,7 +1199,273 @@ class TestGetStorage:
             await api.datasets.get_storage(session, dataset)
 
 
+@pytest.fixture
+def encryption_key(monkeypatch: pytest.MonkeyPatch) -> str:
+    key = Fernet.generate_key().decode("ascii")
+    monkeypatch.setenv("WHOMBAT_ENCRYPTION_KEYS", f'["{key}"]')
+    return key
+
+
+@pytest.fixture
+def s3_config() -> S3DatasetStorageConfig:
+    return S3DatasetStorageConfig(bucket="test-bucket", region="us-east-1")
+
+
+@pytest.fixture
+def s3_secrets() -> S3DatasetStorageSecrets:
+    return S3DatasetStorageSecrets(
+        access_key_id=SecretStr("test-access-key"),
+        secret_access_key=SecretStr("test-secret-key"),
+    )
+
+
+class TestCreateStorageSecrets:
+    async def test_create_s3_storage_encrypts_secrets_at_rest(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+
+        assert row is not None and row.secrets is not None
+        assert "test-secret-key" not in row.secrets
+        assert json.loads(decrypt(row.secrets)) == {
+            "profile": None,
+            "access_key_id": "test-access-key",
+            "secret_access_key": "test-secret-key",
+        }
+        assert "test-secret-key" not in repr(dataset)
+        assert "secrets" not in dataset.model_dump_json()
+
+    async def test_local_storage_rejects_secrets(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ValidationError) as error:
+            schemas.DatasetStorageCreate(
+                config=local_storage(tmp_path).config,
+                secrets={"token": "sensitive-token-value"},
+            )
+
+        assert "sensitive-token-value" not in str(error.value)
+
+        _, count = await api.datasets.get_many(session)
+        assert count == 0
+
+    async def test_create_local_storage_keeps_secrets_null(
+        self, session: AsyncSession, tmp_path: Path
+    ) -> None:
+        dataset = await api.datasets.create(
+            session, name="local dataset", storage=local_storage(tmp_path)
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+
+        assert row is not None and row.secrets is None
+        assert isinstance(
+            await api.datasets.get_storage(session, dataset),
+            LocalFilesystemStorage,
+        )
+
+    async def test_invalid_key_fails_before_create_persists(
+        self,
+        session: AsyncSession,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("WHOMBAT_ENCRYPTION_KEYS", "not-json")
+
+        with pytest.raises(EncryptionConfigurationError):
+            await api.datasets.create(
+                session,
+                name="s3 dataset",
+                storage=storage_create(s3_config, s3_secrets),
+            )
+
+        _, count = await api.datasets.get_many(session)
+        assert count == 0
+
+
+class TestUpdateStorageSecrets:
+    async def test_update_s3_storage_replaces_secrets(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        updated = S3DatasetStorageSecrets(
+            access_key_id="new-access-key", secret_access_key="new-secret-key"
+        )
+
+        await api.datasets.update_storage_secrets(session, dataset, updated)
+        row = await session.get(models.DatasetStorage, dataset.id)
+
+        assert row is not None and row.secrets is not None
+        assert json.loads(decrypt(row.secrets)) == {
+            "profile": None,
+            "access_key_id": "new-access-key",
+            "secret_access_key": "new-secret-key",
+        }
+        loaded = await api.datasets.get_storage(session, dataset)
+        assert isinstance(loaded, S3DatasetStorage)
+
+    async def test_update_storage_secrets_can_clear_credentials(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+
+        await api.datasets.update_storage_secrets(session, dataset, None)
+
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None and row.secrets is None
+
+    async def test_mismatched_stored_type_does_not_replace_ciphertext(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None and row.secrets is not None
+        ciphertext = row.secrets
+        row.config["storage_type"] = "local"
+        updated = S3DatasetStorageSecrets(
+            access_key_id="new-access-key", secret_access_key="new-secret-key"
+        )
+
+        with pytest.raises(
+            StorageConfigurationError,
+            match="Stored dataset storage type does not match its config",
+        ):
+            await api.datasets.update_storage_secrets(
+                session, dataset, updated
+            )
+
+        assert row.secrets == ciphertext
+
+    async def test_invalid_secrets_do_not_replace_ciphertext(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        ciphertext = row.secrets
+
+        with pytest.raises(StorageConfigurationError):
+            await api.datasets.update_storage_secrets(
+                session, dataset, {"access_key_id": "partial"}
+            )
+
+        assert row.secrets == ciphertext
+
+    async def test_invalid_key_does_not_replace_ciphertext_on_update(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        ciphertext = row.secrets
+        monkeypatch.setenv("WHOMBAT_ENCRYPTION_KEYS", "not-json")
+
+        with pytest.raises(EncryptionConfigurationError):
+            await api.datasets.update_storage_secrets(
+                session, dataset, s3_secrets
+            )
+
+        assert row.secrets == ciphertext
+
+
+class TestGetStorageSecrets:
+    async def test_missing_key_fails_to_load_without_changing_ciphertext(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None
+        ciphertext = row.secrets
+        monkeypatch.delenv("WHOMBAT_ENCRYPTION_KEYS")
+        monkeypatch.setenv("WHOMBAT_ENCRYPTION_KEY_FILE", "/missing/key")
+
+        with pytest.raises(EncryptionConfigurationError):
+            await api.datasets.get_storage(session, dataset)
+
+        assert row.secrets == ciphertext
+
+
 class TestUpdateStorageConfig:
+    async def test_config_update_preserves_secret_ciphertext(
+        self,
+        session: AsyncSession,
+        encryption_key: str,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=storage_create(s3_config, s3_secrets),
+        )
+        row = await session.get(models.DatasetStorage, dataset.id)
+        assert row is not None and row.secrets is not None
+        ciphertext = row.secrets
+        config = s3_config.model_copy(update={"prefix": "new-prefix"})
+
+        await api.datasets.update_storage_config(session, dataset, config)
+
+        assert row.secrets == ciphertext
+
     async def test_can_be_rolled_back(
         self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path
     ) -> None:
@@ -1193,7 +1482,9 @@ class TestUpdateStorageConfig:
 
         restored = await api.datasets.get_storage(session, dataset)
         assert dataset.storage is not None
-        assert restored.config == dataset.storage.config
+        assert (
+            restored.config.model_dump(mode="json") == dataset.storage.config
+        )
 
     async def test_accepts_versioned_mapping(
         self, session: AsyncSession, dataset: schemas.Dataset, tmp_path: Path

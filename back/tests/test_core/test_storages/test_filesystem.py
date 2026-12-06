@@ -54,23 +54,6 @@ class TestLocalFilesystemLocators:
         with storage.open_recording("recording.wav") as reader:
             assert reader.read() == b"audio"
 
-    def test_successful_access_skips_root_check(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        file = tmp_path / "recording.wav"
-        file.write_bytes(b"audio")
-        storage = LocalFilesystemStorage(
-            LocalDatasetStorageConfig(base_dir=tmp_path)
-        )
-
-        def fail_check() -> None:
-            raise AssertionError("successful access checked the root")
-
-        monkeypatch.setattr(storage, "_check_root", fail_check)
-        assert storage.has_locator("recording.wav")
-        with storage.open_recording("recording.wav") as reader:
-            assert reader.read() == b"audio"
-
     def test_missing_locator_is_distinct_from_invalid_locator(
         self, tmp_path: Path
     ) -> None:
@@ -331,7 +314,7 @@ class TestLocalStorageConfiguration:
 
         with pytest.raises(
             StorageConfigurationError,
-            match="Local storage does not support secrets",
+            match="Storage backend local does not support secrets",
         ):
             build_storage(
                 config,

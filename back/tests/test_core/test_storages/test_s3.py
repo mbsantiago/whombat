@@ -205,7 +205,7 @@ def test_s3_factory_reports_safe_credential_validation_guidance() -> None:
         )
 
     message = str(error.value)
-    assert "Enter raw key values only" in message
+    assert "Invalid storage credentials" in message
     assert access_value not in message
     assert secret_value not in message
 

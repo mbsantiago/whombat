@@ -1,13 +1,14 @@
 """Schemas for handling datasets."""
 
 from enum import Enum
-from pathlib import Path
-from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from whombat.core.storages import LocalDatasetStorageConfig
+from whombat.core.storages import (
+    StorageConfigurationError,
+    validate_storage_input,
+)
 from whombat.schemas.base import BaseSchema
 from whombat.schemas.recordings import Recording
 
@@ -17,7 +18,6 @@ __all__ = [
     "DatasetCreate",
     "DatasetStorage",
     "DatasetStorageConfig",
-    "DatasetStorageConfigCreate",
     "DatasetStorageCreate",
     "DatasetUpdate",
     "DatasetRecordingCreate",
@@ -28,18 +28,26 @@ __all__ = [
 class DatasetStorageCreate(BaseModel):
     """Schema for dataset storage objects created by the user."""
 
-    storage_type: Literal["local"] = "local"
-    """The local storage backend type."""
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    config: "DatasetStorageConfigCreate"
-    """The storage backend configuration."""
+    config: dict[str, object]
+    """Versioned backend configuration, including its storage type."""
 
-    def to_config(self) -> LocalDatasetStorageConfig:
-        """Return the validated, versioned config for the storage backend."""
-        config = LocalDatasetStorageConfig(base_dir=self.config.base_dir)
-        if self.storage_type != config.storage_type:
-            raise ValueError("Storage type does not match its configuration")
-        return config
+    secrets: dict[str, object] | None = None
+    """Optional backend credentials, validated but never returned."""
+
+    @model_validator(mode="after")
+    def validate_backend_input(self) -> "DatasetStorageCreate":
+        """Validate generic objects against the registered backend schemas."""
+        try:
+            config, secrets = validate_storage_input(self.config, self.secrets)
+        except StorageConfigurationError as error:
+            raise ValueError(str(error)) from None
+        self.config = config.model_dump(mode="json")
+        self.secrets = (
+            secrets.model_dump(mode="python") if secrets is not None else None
+        )
+        return self
 
 
 class DatasetStorage(BaseModel):
@@ -47,32 +55,11 @@ class DatasetStorage(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    storage_type: str
-    """The storage backend type."""
-
-    config: "DatasetStorageConfig"
-    """The storage backend configuration."""
+    config: dict[str, object]
+    """The versioned storage backend configuration."""
 
 
-class LocalDatasetStorageConfigCreate(BaseModel):
-    """User input for a local storage root, including unavailable roots."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    base_dir: Path
-    """Absolute storage root, with home aliases expanded."""
-
-    @field_validator("base_dir", mode="before")
-    @classmethod
-    def validate_base_dir(cls, value: object) -> Path:
-        """Use the core storage schema to validate and normalize the root."""
-        return LocalDatasetStorageConfig.model_validate(
-            {"base_dir": value}
-        ).base_dir
-
-
-DatasetStorageConfigCreate = LocalDatasetStorageConfigCreate
-DatasetStorageConfig = LocalDatasetStorageConfig
+DatasetStorageConfig = dict[str, object]
 
 
 class DatasetCreate(BaseModel):

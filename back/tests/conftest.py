@@ -354,10 +354,11 @@ async def dataset(
         name="test_dataset",
         description="test_description",
         storage=schemas.DatasetStorageCreate(
-            storage_type="local",
-            config=schemas.LocalDatasetStorageConfigCreate(
-                base_dir=dataset_dir
-            ),
+            config={
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": dataset_dir,
+            },
         ),
     )
     await session.commit()

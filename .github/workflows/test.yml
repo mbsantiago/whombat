@@ -87,7 +87,7 @@ jobs:
 
       - name: Run Moto S3 integration tests
         working-directory: back
-        run: uv run pytest tests/test_core/test_storages/test_s3_integration.py -m s3_integration -q
+        run: uv run pytest -m s3_integration -q
 
   test-frontend:
     runs-on: "ubuntu-latest"

@@ -57,10 +57,14 @@ class DatasetResponse(schemas.Dataset):
     @property
     def audio_dir(self) -> Path | None:
         """Return the configured local storage root."""
-        if self.storage is None:
+        if (
+            self.storage is None
+            or self.storage.config.get("storage_type") != "local"
+        ):
             return None
 
-        return self.storage.config.base_dir
+        base_dir = self.storage.config.get("base_dir")
+        return Path(str(base_dir)) if base_dir is not None else None
 
 
 class DatasetInfo(DatasetResponse):
@@ -197,9 +201,12 @@ async def create_dataset(
     if isinstance(dataset, DatasetCreateFromDirectory):
         try:
             storage = schemas.DatasetStorageCreate(
-                config=schemas.LocalDatasetStorageConfigCreate(
-                    base_dir=dataset.audio_dir
-                )
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": dataset.audio_dir,
+                },
+                secrets=None,
             )
         except ValidationError as error:
             raise HTTPException(

@@ -44,7 +44,6 @@ async def test_dataset_recording_is_unique_per_dataset_and_recording(
         [
             models.DatasetStorage(
                 dataset_id=dataset.id,
-                storage_type="local",
                 config={"base_dir": "dataset-a"},
             ),
             models.DatasetRecording(

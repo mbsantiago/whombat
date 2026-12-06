@@ -34,7 +34,19 @@ export function registerDatasetAPI({
   }
 
   async function create(data: types.DatasetCreate): Promise<types.Dataset> {
-    const body = schemas.DatasetCreateSchema.parse(data);
+    const form = schemas.DatasetCreateSchema.parse(data);
+    const body = {
+      name: form.name,
+      description: form.description,
+      storage: {
+        config: {
+          storage_type: "local",
+          schema_version: 1,
+          base_dir: form.audio_dir,
+        },
+        secrets: null,
+      },
+    };
     const { data: res } = await instance.post(endpoints.create, body);
     return schemas.DatasetSchema.parse(res);
   }

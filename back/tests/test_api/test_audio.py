@@ -66,10 +66,11 @@ class TestLoadRecording:
             session,
             name="other",
             storage=schemas.DatasetStorageCreate(
-                storage_type="local",
-                config=schemas.LocalDatasetStorageConfigCreate(
-                    base_dir=other_dir
-                ),
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": other_dir,
+                },
             ),
         )
         await api.datasets.add_recording(
@@ -113,9 +114,11 @@ class TestLoadRecording:
             session,
             name="accessible",
             storage=schemas.DatasetStorageCreate(
-                config=schemas.LocalDatasetStorageConfigCreate(
-                    base_dir=other_dir
-                )
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": other_dir,
+                }
             ),
         )
         await api.datasets.add_recording(

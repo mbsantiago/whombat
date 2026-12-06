@@ -15,15 +15,17 @@ __all__ = [
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",
     "register_dataset_storage_type",
+    "validate_storage_input",
 ]
 
 
 @dataclass
 class StorageRegistration(Generic[StorageConfig]):
-    """Pair a config schema with the backend that implements it."""
+    """Pair schemas with the backend that implements them."""
 
     config_model: type[StorageConfig]
     storage_type: type[DatasetStorage[StorageConfig]]
+    secrets_model: type[BaseModel] | None = None
 
 
 _DATASET_STORAGE_TYPE_REGISTRY: dict[str, StorageRegistration] = {}
@@ -32,6 +34,7 @@ _DATASET_STORAGE_TYPE_REGISTRY: dict[str, StorageRegistration] = {}
 def register_dataset_storage_type(
     config_model: Type[StorageConfig],
     storage_model: Type[DatasetStorage[StorageConfig]],
+    secrets_model: type[BaseModel] | None = None,
 ) -> None:
     """Register a backend under its config model's storage type.
 
@@ -56,7 +59,45 @@ def register_dataset_storage_type(
     _DATASET_STORAGE_TYPE_REGISTRY[storage_type] = StorageRegistration(
         config_model=config_model,
         storage_type=storage_model,
+        secrets_model=secrets_model,
     )
+
+
+def validate_storage_input(
+    config: Mapping[str, object],
+    secrets: Mapping[str, object] | None = None,
+) -> tuple[BaseModel, BaseModel | None]:
+    """Validate a config and optional credentials using registered schemas."""
+    storage_type = config.get("storage_type")
+    if not isinstance(storage_type, str) or not storage_type:
+        raise StorageConfigurationError("Storage config needs storage_type")
+
+    registration = _DATASET_STORAGE_TYPE_REGISTRY.get(storage_type)
+    if registration is None:
+        raise StorageConfigurationError("Unknown storage type")
+
+    if "schema_version" not in config:
+        raise StorageConfigurationError("Storage config needs schema_version")
+
+    validated_config = validate_schema_input(config, registration.config_model)
+    if secrets is None:
+        return validated_config, None
+
+    if registration.secrets_model is None:
+        raise StorageConfigurationError(
+            f"Storage backend {storage_type} does not support secrets"
+        )
+
+    try:
+        validated_secrets = validate_schema_input(
+            secrets, registration.secrets_model
+        )
+    except StorageConfigurationError:
+        raise StorageConfigurationError(
+            "Invalid storage credentials"
+        ) from None
+
+    return validated_config, validated_secrets
 
 
 def get_dataset_storage_config_model(
@@ -111,12 +152,20 @@ def build_storage(
     declared_type = data.get("storage_type")
     if not isinstance(declared_type, str) or not declared_type:
         raise StorageConfigurationError("Storage config needs storage_type")
+
     registration = _DATASET_STORAGE_TYPE_REGISTRY.get(declared_type)
     if registration is None:
         raise StorageConfigurationError(
             f"Unknown storage_type: {declared_type}"
         )
+
     if "schema_version" not in data:
         raise StorageConfigurationError("Storage config needs schema_version")
-    validated = validate_schema_input(data, registration.config_model)
-    return registration.storage_type.from_config(validated, secrets=secrets)
+
+    validated, validated_secrets = validate_storage_input(
+        data,
+        dict(secrets) if isinstance(secrets, BaseModel) else secrets,
+    )
+    return registration.storage_type.from_config(
+        validated, secrets=validated_secrets
+    )

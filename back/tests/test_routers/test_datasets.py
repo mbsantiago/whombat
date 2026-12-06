@@ -57,8 +57,12 @@ class TestCreateDataset:
             json={
                 "name": "Scanned",
                 "storage": {
-                    "storage_type": "local",
-                    "config": {"base_dir": str(root)},
+                    "config": {
+                        "storage_type": "local",
+                        "schema_version": 1,
+                        "base_dir": str(root),
+                    },
+                    "secrets": None,
                 },
             },
             cookies=cookies,
@@ -115,6 +119,41 @@ class TestCreateDataset:
             ),
         ]
 
+    def test_invalid_storage_secrets_are_not_echoed(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+    ) -> None:
+        sentinel = "SENTINEL_STORAGE_SECRET"
+        response = client.post(
+            "/api/v1/datasets/",
+            json={
+                "name": "Invalid credentials",
+                "storage": {
+                    "config": {
+                        "storage_type": "s3",
+                        "schema_version": 1,
+                        "bucket": "not-accessed",
+                    },
+                    "secrets": {
+                        "profile": sentinel,
+                        "unexpected": sentinel,
+                    },
+                },
+            },
+            cookies=cookies,
+        )
+
+        assert response.status_code == 422
+        assert sentinel not in response.text
+        storage_error = next(
+            error
+            for error in response.json()["detail"]
+            if "storage" in error["loc"]
+        )
+        assert storage_error["type"] == "value_error"
+        assert "Invalid storage credentials" in storage_error["msg"]
+
     def test_unavailable_root_returns_storage_error(
         self, client: TestClient, cookies: dict[str, str], tmp_path: Path
     ) -> None:
@@ -124,8 +163,12 @@ class TestCreateDataset:
             json={
                 "name": "Offline",
                 "storage": {
-                    "storage_type": "local",
-                    "config": {"base_dir": str(root)},
+                    "config": {
+                        "storage_type": "local",
+                        "schema_version": 1,
+                        "base_dir": str(root),
+                    },
+                    "secrets": None,
                 },
             },
             cookies=cookies,

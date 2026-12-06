@@ -112,6 +112,11 @@ class DatasetStorage(Base):
     )
     """Storage-specific configuration values."""
 
+    secrets: orm.Mapped[str | None] = orm.mapped_column(
+        nullable=True, default=None, repr=False
+    )
+    """Encrypted storage credentials, never exposed in ordinary serialization."""
+
     dataset: orm.Mapped[Dataset] = orm.relationship(
         init=False,
         repr=False,

@@ -19,22 +19,6 @@ ACCESS_KEY = "whombat-test-access"
 SECRET_KEY = "whombat-test-secret"
 
 
-@pytest.fixture(scope="module")
-def moto_s3_endpoint() -> Iterator[str]:
-    moto_server = pytest.importorskip("moto.server")
-    server = moto_server.ThreadedMotoServer(
-        ip_address="127.0.0.1",
-        port=0,
-        verbose=False,
-    )
-    server.start()
-    try:
-        _, port = server.get_host_and_port()
-        yield f"http://localhost:{port}"
-    finally:
-        server.stop()
-
-
 @pytest.fixture
 def missing_bucket_storage(moto_s3_endpoint: str) -> S3DatasetStorage:
     return S3DatasetStorage(

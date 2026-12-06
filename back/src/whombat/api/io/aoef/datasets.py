@@ -77,10 +77,11 @@ async def import_dataset(
             description=document.description,
             uuid=document.uuid,
             storage=schemas.DatasetStorageCreate(
-                storage_type="local",
-                config=schemas.LocalDatasetStorageConfigCreate(
-                    base_dir=storage_config.base_dir
-                ),
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": storage_config.base_dir,
+                },
             ),
         )
         entries = await _bind_import_entries(session, dataset, entries)

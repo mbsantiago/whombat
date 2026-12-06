@@ -52,7 +52,11 @@ async def alternate_recording_dataset(
         session,
         name="Alternate dataset",
         storage=schemas.DatasetStorageCreate(
-            config=schemas.LocalDatasetStorageConfigCreate(base_dir=root)
+            config={
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": root,
+            }
         ),
     )
     await api.datasets.add_recording(
