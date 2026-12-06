@@ -7,7 +7,7 @@ export default function Loading({
 } = {}) {
   return (
     <div className="flex flex-row justify-center items-center w-full h-full">
-      <Spinner /> {text}
+      <Spinner className="w-full h-full" /> {text}
     </div>
   );
 }

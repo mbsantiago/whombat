@@ -10,6 +10,7 @@ import {
   ExplorationIcon,
   HomeIcon,
   LogOutIcon,
+  UsersIcon,
   WhombatIcon,
 } from "@/lib/components/icons";
 import { HorizontalDivider } from "@/lib/components/layouts/Divider";
@@ -41,6 +42,7 @@ function SideMenuLink({
         href={href ?? ""}
         mode="text"
         variant={isActive ? "primary" : "secondary"}
+        aria-label={tooltip}
         className={classnames(
           isActive
             ? "bg-stone-200 dark:bg-stone-900"
@@ -134,10 +136,12 @@ function SecondaryNavigation({
   user,
   pathname,
   onLogout,
+  isAdmin,
 }: {
   user: User;
   pathname?: string;
   onLogout?: () => void;
+  isAdmin: boolean;
 }) {
   const {
     logout: { mutate: logout },
@@ -151,6 +155,17 @@ function SecondaryNavigation({
           <HomeIcon className="w-6 h-6" />
         </SideMenuLink>
       </li>
+      {isAdmin && (
+        <li className="px-3">
+          <SideMenuLink
+            isActive={pathname?.startsWith("/admin")}
+            tooltip="Admin"
+            href="/admin"
+          >
+            <UsersIcon className="w-6 h-6" />
+          </SideMenuLink>
+        </li>
+      )}
       <HorizontalDivider />
       <li className="px-3">
         <SideMenuButton tooltip={"Log Out"}>
@@ -186,6 +201,7 @@ export function SideMenu({
           pathname={pathname}
           user={user}
           onLogout={onLogout}
+          isAdmin={user.is_superuser === true}
         />
       </div>
     </aside>

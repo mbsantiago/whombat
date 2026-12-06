@@ -1,0 +1,54 @@
+"use client";
+
+import { useContext, useState } from "react";
+
+import UserContext from "@/app/contexts/user";
+import useAdminUsers from "@/app/hooks/api/useAdminUsers";
+import AccessDenied from "@/lib/components/ui/AccessDenied";
+import Button from "@/lib/components/ui/Button";
+import Hero from "@/lib/components/ui/Hero";
+import AdminUserList from "@/lib/components/users/AdminUserList";
+
+export default function Page() {
+  const user = useContext(UserContext);
+  const [search, setSearch] = useState("");
+  const isAdmin = user.is_superuser === true;
+  const usersQuery = useAdminUsers(search, isAdmin);
+
+  if (!isAdmin) {
+    return (
+      <AccessDenied message="You need administrator access to view user accounts." />
+    );
+  }
+
+  return (
+    <>
+      <Hero text="User accounts" />
+      <section className="flex flex-col p-8 space-y-2 w-full">
+        <p className="text-stone-600 dark:text-stone-300">
+          Manage who can access this Whombat instance.
+        </p>
+
+        {usersQuery.isError ? (
+          <div
+            className="flex flex-col items-start gap-3 rounded-md border border-rose-300 bg-rose-50 p-4 text-rose-900 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-100"
+            role="alert"
+          >
+            <p>We couldn’t load user accounts.</p>
+            <Button mode="outline" onClick={() => usersQuery.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <AdminUserList
+            users={usersQuery.data ?? []}
+            search={search}
+            onSearchChange={setSearch}
+            isLoading={usersQuery.isLoading}
+            isFetching={usersQuery.isFetching}
+          />
+        )}
+      </section>
+    </>
+  );
+}

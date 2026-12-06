@@ -5,6 +5,14 @@ export const UserSchema = z.object({
   username: z.string(),
   email: z.string().email().optional(),
   name: z.string().nullable().optional(),
+  is_active: z.boolean().optional(),
+  is_superuser: z.boolean().optional(),
+});
+
+export const AdminUserSchema = UserSchema.extend({
+  email: z.string().email().nullable().optional(),
+  is_active: z.boolean(),
+  is_superuser: z.boolean(),
 });
 
 export const UserCreateSchema = z

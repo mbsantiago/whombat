@@ -4,6 +4,8 @@ import * as schemas from "@/lib/schemas";
 
 export type User = z.infer<typeof schemas.UserSchema>;
 
+export type AdminUser = z.infer<typeof schemas.AdminUserSchema>;
+
 export type Login = z.input<typeof schemas.LoginSchema>;
 
 export type UserCreate = z.input<typeof schemas.UserCreateSchema>;
