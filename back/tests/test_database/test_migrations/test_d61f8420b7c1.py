@@ -44,7 +44,7 @@ def insert_user(
     return user_id
 
 
-def test_upgrade_promotes_earliest_active_user_when_no_active_superuser_exists(
+def test_upgrade_promotes_and_activates_earliest_user_when_no_admin_exists(
     alembic_runner, existing_users
 ):
     first_created = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -70,7 +70,7 @@ def test_upgrade_promotes_earliest_active_user_when_no_active_superuser_exists(
             "ORDER BY username"
         ).all()
 
-    assert users == [("first", 0, 0), ("second", 1, 1)]
+    assert users == [("first", 1, 1), ("second", 1, 0)]
 
 
 def test_upgrade_preserves_existing_superuser(alembic_runner, existing_users):
@@ -99,23 +99,30 @@ def test_upgrade_preserves_existing_superuser(alembic_runner, existing_users):
     assert users == [("admin", 1), ("first", 0)]
 
 
-def test_upgrade_promotes_active_user_when_existing_admin_is_inactive(
+def test_upgrade_promotes_first_user_when_existing_admin_is_inactive(
     alembic_runner, existing_users
 ):
     first_created = datetime(2024, 1, 1, tzinfo=timezone.utc)
     second_created = datetime(2024, 1, 2, tzinfo=timezone.utc)
+    third_created = datetime(2024, 1, 3, tzinfo=timezone.utc)
     with existing_users.begin() as connection:
         insert_user(
             connection,
-            username="inactive_admin",
+            username="first_user",
             created_on=first_created,
+            is_active=False,
+        )
+        insert_user(
+            connection,
+            username="inactive_admin",
+            created_on=second_created,
             is_active=False,
             is_superuser=True,
         )
         insert_user(
             connection,
             username="active_user",
-            created_on=second_created,
+            created_on=third_created,
         )
 
     alembic_runner.migrate_up_one()
@@ -126,10 +133,14 @@ def test_upgrade_promotes_active_user_when_existing_admin_is_inactive(
             "ORDER BY username"
         ).all()
 
-    assert users == [("active_user", 1, 1), ("inactive_admin", 0, 1)]
+    assert users == [
+        ("active_user", 1, 0),
+        ("first_user", 1, 1),
+        ("inactive_admin", 0, 1),
+    ]
 
 
-def test_upgrade_leaves_database_without_active_users_unchanged(
+def test_upgrade_activates_earliest_user_when_all_users_are_inactive(
     alembic_runner, existing_users
 ):
     with existing_users.begin() as connection:
@@ -147,7 +158,7 @@ def test_upgrade_leaves_database_without_active_users_unchanged(
             'SELECT is_active, is_superuser FROM "user"'
         ).one()
 
-    assert user == (0, 0)
+    assert user == (1, 1)
 
 
 def test_upgrade_handles_database_without_users(

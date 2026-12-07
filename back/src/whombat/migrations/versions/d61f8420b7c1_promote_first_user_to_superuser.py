@@ -20,7 +20,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """Promote the earliest active user, or leave inactive-only installs alone."""
+    """Ensure an active admin exists by preserving or promoting the first user."""
     user = sa.table(
         "user",
         sa.column("id", GUID()),
@@ -40,19 +40,16 @@ def upgrade() -> None:
     if existing_superuser is not None:
         return
 
-    first_active_user_id = connection.execute(
-        sa.select(user.c.id)
-        .where(user.c.is_active.is_(True))
-        .order_by(user.c.created_on, user.c.id)
-        .limit(1)
+    first_user_id = connection.execute(
+        sa.select(user.c.id).order_by(user.c.created_on, user.c.id).limit(1)
     ).scalar_one_or_none()
-    if first_active_user_id is None:
+    if first_user_id is None:
         return
 
     connection.execute(
         sa.update(user)
-        .where(user.c.id == first_active_user_id)
-        .values(is_superuser=True)
+        .where(user.c.id == first_user_id)
+        .values(is_superuser=True, is_active=True)
     )
 
 

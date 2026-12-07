@@ -1,7 +1,5 @@
 """Tests for user-account routes."""
 
-from concurrent.futures import ThreadPoolExecutor
-
 from fastapi.testclient import TestClient
 
 FIRST_USER_URL = "/api/v1/users/first/"
@@ -71,7 +69,7 @@ async def test_first_user_route_rejects_creation_after_a_user_exists(
     )
 
 
-async def test_first_regular_registration_creates_an_active_admin(
+async def test_first_regular_registration_creates_an_active_non_admin(
     client: TestClient,
 ):
     response = client.post(
@@ -85,37 +83,7 @@ async def test_first_regular_registration_creates_an_active_admin(
 
     assert response.status_code == 201, response.text
     assert response.json()["is_active"] is True
-    assert response.json()["is_superuser"] is True
-
-
-async def test_concurrent_first_account_routes_create_one_admin(
-    client: TestClient,
-):
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        first_user = executor.submit(
-            client.post,
-            FIRST_USER_URL,
-            json=first_user_payload("first_admin", "first-admin@example.org"),
-        )
-        registration = executor.submit(
-            client.post,
-            "/api/v1/auth/register",
-            json={
-                "username": "registered_user",
-                "email": "registered@example.org",
-                "password": "Password123",
-            },
-        )
-        first_response = first_user.result()
-        registration_response = registration.result()
-
-    assert registration_response.status_code == 201, registration_response.text
-    if first_response.status_code == 200:
-        assert first_response.json()["is_superuser"] is True
-        assert registration_response.json()["is_superuser"] is False
-    else:
-        assert first_response.status_code == 401
-        assert registration_response.json()["is_superuser"] is True
+    assert response.json()["is_superuser"] is False
 
 
 async def test_regular_registration_after_setup_creates_non_admin(

@@ -3,7 +3,7 @@ import { AxiosInstance } from "axios";
 import * as schemas from "@/lib/schemas";
 import type * as types from "@/lib/types";
 
-import { getUserCreatePayload } from "./user_payload";
+import { getUserCreatePayload } from "./user";
 
 const DEFAULT_ENDPOINTS = {
   login: "/api/v1/auth/login",
