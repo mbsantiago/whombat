@@ -80,6 +80,7 @@ test("deactivates and reactivates an account with confirmation", async ({
     "This user will no longer be able to sign in, but their work will remain registered.",
   );
   await dialog.getByRole("button", { name: "Confirm deactivation" }).click();
+  await page.getByRole("button", { name: "Show inactive users" }).click();
   await expect(row).toContainText("Inactive");
 
   await row.getByRole("button", { name: "Account status: Inactive" }).click();

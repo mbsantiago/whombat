@@ -18,6 +18,7 @@ import AdminUserList from "@/lib/components/users/AdminUserList";
 export default function Page() {
   const user = useContext(UserContext);
   const [search, setSearch] = useState("");
+  const [showInactiveUsers, setShowInactiveUsers] = useState(false);
   const isAdmin = user.is_superuser === true;
   const usersQuery = useAdminUsers(search, isAdmin);
   const createUser = useCreateAdminUser();
@@ -35,17 +36,9 @@ export default function Page() {
     <>
       <Hero text="User accounts" />
       <section className="flex flex-col p-8 space-y-2 w-full">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-stone-600 dark:text-stone-300">
-            Manage who can access this Whombat instance.
-          </p>
-          <AdminUserCreateDialog
-            onCreate={createUser.submit}
-            onOpen={createUser.reset}
-            isSubmitting={createUser.isPending}
-            errorMessage={createUser.errorMessage}
-          />
-        </div>
+        <p className="text-stone-600 dark:text-stone-300">
+          Manage who can access this Whombat instance.
+        </p>
 
         {usersQuery.isError ? (
           <div
@@ -62,6 +55,16 @@ export default function Page() {
             users={usersQuery.data ?? []}
             search={search}
             onSearchChange={setSearch}
+            showInactiveUsers={showInactiveUsers}
+            onShowInactiveChange={setShowInactiveUsers}
+            createAccountAction={
+              <AdminUserCreateDialog
+                onCreate={createUser.submit}
+                onOpen={createUser.reset}
+                isSubmitting={createUser.isPending}
+                errorMessage={createUser.errorMessage}
+              />
+            }
             isLoading={usersQuery.isLoading}
             isFetching={usersQuery.isFetching}
             currentAdminId={user.id}

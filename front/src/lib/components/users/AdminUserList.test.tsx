@@ -29,6 +29,8 @@ describe("AdminUserList", () => {
         users={users}
         search=""
         onSearchChange={vi.fn()}
+        showInactiveUsers
+        onShowInactiveChange={vi.fn()}
         currentAdminId="00000000-0000-4000-8000-000000000010"
         onReplacePassword={async () => {}}
         onSetActive={async () => {}}
@@ -61,6 +63,45 @@ describe("AdminUserList", () => {
     ).toBeTruthy();
   });
 
+  it("shows inactive accounts when the visibility toggle is enabled", () => {
+    const onShowInactiveChange = vi.fn();
+    const { rerender } = render(
+      <AdminUserList
+        users={users}
+        search=""
+        onSearchChange={vi.fn()}
+        showInactiveUsers={false}
+        onShowInactiveChange={onShowInactiveChange}
+        currentAdminId="00000000-0000-4000-8000-000000000010"
+        onReplacePassword={async () => {}}
+        onSetActive={async () => {}}
+        onSetAdministrator={async () => {}}
+      />,
+    );
+
+    expect(screen.queryByText("inactive_admin")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show inactive users" }),
+    );
+    expect(onShowInactiveChange).toHaveBeenCalledWith(true);
+
+    rerender(
+      <AdminUserList
+        users={users}
+        search=""
+        onSearchChange={vi.fn()}
+        showInactiveUsers
+        onShowInactiveChange={onShowInactiveChange}
+        currentAdminId="00000000-0000-4000-8000-000000000010"
+        onReplacePassword={async () => {}}
+        onSetActive={async () => {}}
+        onSetAdministrator={async () => {}}
+      />,
+    );
+
+    expect(screen.getByText("inactive_admin")).toBeTruthy();
+  });
+
   it("reports typed search text to the page", () => {
     const onSearchChange = vi.fn();
     render(
@@ -68,6 +109,8 @@ describe("AdminUserList", () => {
         users={users}
         search=""
         onSearchChange={onSearchChange}
+        showInactiveUsers={false}
+        onShowInactiveChange={vi.fn()}
         currentAdminId="00000000-0000-4000-8000-000000000010"
         onReplacePassword={async () => {}}
         onSetActive={async () => {}}

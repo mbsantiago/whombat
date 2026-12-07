@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import Search from "@/lib/components/inputs/Search";
+import Toggle from "@/lib/components/inputs/Toggle";
 import Empty from "@/lib/components/ui/Empty";
 import Loading from "@/lib/components/ui/Loading";
 import AdminUserActivationActions from "@/lib/components/users/AdminUserActivationActions";
@@ -12,6 +13,9 @@ export default function AdminUserList({
   users,
   search,
   onSearchChange,
+  showInactiveUsers,
+  onShowInactiveChange,
+  createAccountAction,
   isLoading = false,
   isFetching = false,
   currentAdminId,
@@ -28,6 +32,9 @@ export default function AdminUserList({
   users: AdminUser[];
   search: string;
   onSearchChange: (value: string) => void;
+  showInactiveUsers: boolean;
+  onShowInactiveChange: (show: boolean) => void;
+  createAccountAction?: ReactNode;
   currentAdminId: string;
   onReplacePassword: (userId: string, password: string) => Promise<void>;
   onSetActive: (userId: string, isActive: boolean) => Promise<void>;
@@ -44,26 +51,58 @@ export default function AdminUserList({
   isUpdatingAccess?: boolean;
   accessError?: string;
 }) {
+  const visibleUsers = showInactiveUsers
+    ? users
+    : users.filter((user) => user.is_active);
+
   return (
     <section className="flex flex-col gap-4" aria-label="User accounts">
-      <Search
-        label="Search user accounts"
-        placeholder="Search username, name, or email"
-        isLoading={isFetching}
-        value={search}
-        onChange={onSearchChange}
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="w-full sm:max-w-md">
+          <Search
+            label="Search user accounts"
+            placeholder="Search username, name, or email"
+            isLoading={isFetching}
+            value={search}
+            onChange={onSearchChange}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-stone-600 dark:text-stone-300">
+              Show inactive users
+            </span>
+            <Toggle
+              label="Show inactive users"
+              isSelected={showInactiveUsers}
+              onChange={onShowInactiveChange}
+            />
+          </div>
+          {createAccountAction && <div>{createAccountAction}</div>}
+        </div>
+      </div>
 
       {isLoading && users.length === 0 ? (
         <div className="min-h-32" role="status" aria-live="polite">
           <Loading text="Loading accounts..." />
         </div>
-      ) : users.length === 0 ? (
+      ) : visibleUsers.length === 0 ? (
         <Empty>
           <p className="font-medium text-stone-700 dark:text-stone-200">
-            {search ? "No matching accounts" : "No accounts yet"}
+            {users.length > 0
+              ? search
+                ? "No active accounts match your search"
+                : "No active accounts"
+              : search
+                ? "No matching accounts"
+                : "No accounts yet"}
           </p>
-          {search && (
+          {users.length > 0 && !showInactiveUsers && (
+            <p className="mt-1 text-sm">
+              Turn on “Show inactive users” to include inactive accounts.
+            </p>
+          )}
+          {users.length === 0 && search && (
             <p className="mt-1 text-sm">
               Try another username, name, or email address.
             </p>
@@ -92,7 +131,7 @@ export default function AdminUserList({
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 dark:divide-stone-700">
-              {users.map((user) => (
+              {visibleUsers.map((user) => (
                 <tr
                   key={user.id}
                   className="bg-white hover:bg-stone-50 dark:bg-stone-900 dark:hover:bg-stone-800"

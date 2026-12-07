@@ -1,14 +1,24 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { fn } from "storybook/test";
 
+import Button from "@/lib/components/ui/Button";
+
 import AdminUserList from "./AdminUserList";
 
 const meta: Meta<typeof AdminUserList> = {
   title: "Admin/UserList",
   component: AdminUserList,
+  render: (args) => (
+    <AdminUserList
+      {...args}
+      createAccountAction={<Button onClick={fn()}>Create account</Button>}
+    />
+  ),
   args: {
     search: "",
     onSearchChange: fn(),
+    showInactiveUsers: false,
+    onShowInactiveChange: fn(),
     currentAdminId: "00000000-0000-4000-8000-000000000010",
     onReplacePassword: async () => {},
     onSetActive: async () => {},
@@ -40,7 +50,7 @@ const users = [
 ];
 
 export const WithAccounts: Story = {
-  args: { users },
+  args: { users, showInactiveUsers: true },
 };
 
 export const UpdatingResults: Story = {

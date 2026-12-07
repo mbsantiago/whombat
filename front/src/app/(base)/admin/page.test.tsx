@@ -81,6 +81,10 @@ function fillCreateForm(dialog: HTMLElement) {
   }
 }
 
+function showInactiveUsers() {
+  fireEvent.click(screen.getByRole("button", { name: "Show inactive users" }));
+}
+
 function selectMenuAction(
   row: HTMLElement,
   triggerName: string,
@@ -357,6 +361,22 @@ describe("admin page", () => {
     expect(await screen.findByText("forest_researcher")).toBeTruthy();
   });
 
+  it("groups account creation with the inactive-user filter", () => {
+    renderPage(adminUser);
+
+    const toggle = screen.getByRole("button", {
+      name: "Show inactive users",
+    });
+    const actions = toggle.parentElement?.parentElement;
+    if (!actions) {
+      throw new Error("Expected account actions to share a toolbar.");
+    }
+
+    expect(
+      within(actions).getByRole("button", { name: "Create account" }),
+    ).toBeTruthy();
+  });
+
   it("confirms deactivation and updates the listed account", async () => {
     const activeUser = listedUsers[0];
     const inactiveUser = { ...activeUser, is_active: false };
@@ -365,6 +385,7 @@ describe("admin page", () => {
       .mockResolvedValue([inactiveUser]);
     setAdminUserStatus.mockResolvedValue(inactiveUser);
     renderPage(adminUser);
+    showInactiveUsers();
 
     const row = await screen.findByRole("row", { name: /field_researcher/ });
     selectMenuAction(row, "Account status: Active", "Deactivate account");
@@ -397,6 +418,7 @@ describe("admin page", () => {
       .mockResolvedValue([activeUser]);
     setAdminUserStatus.mockResolvedValue(activeUser);
     renderPage(adminUser);
+    showInactiveUsers();
 
     const row = await screen.findByRole("row", { name: /field_researcher/ });
     selectMenuAction(row, "Account status: Inactive", "Reactivate account");
@@ -426,6 +448,7 @@ describe("admin page", () => {
       .mockResolvedValue([activeAdmin]);
     setAdminUserStatus.mockResolvedValue(activeAdmin);
     renderPage(adminUser);
+    showInactiveUsers();
 
     const row = await screen.findByRole("row", { name: /field_researcher/ });
     selectMenuAction(row, "Account status: Inactive", "Reactivate account");
@@ -566,6 +589,7 @@ describe("admin page", () => {
     };
     listUsers.mockResolvedValue([inactiveUser, anotherAdmin]);
     renderPage(adminUser);
+    showInactiveUsers();
 
     const inactiveRow = await screen.findByRole("row", {
       name: /field_researcher/,
