@@ -3,6 +3,7 @@
 __all__ = [
     "WhombatError",
     "NotFoundError",
+    "UserAlreadyExists",
     "DataFormatError",
     "SettingsError",
 ]
@@ -21,6 +22,10 @@ class NotFoundError(RuntimeError, WhombatError):
 
     Storage-specific file lookups use ``RecordingNotFoundError`` instead.
     """
+
+
+class UserAlreadyExists(WhombatError):
+    """Raised when a user identity is already registered."""
 
 
 class DataFormatError(RuntimeError, WhombatError):

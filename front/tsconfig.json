@@ -28,7 +28,11 @@
         "src/**/*.ts",
         "src/**/*.tsx",
         ".next/types/**/*.ts",
-        ".next/dev/types/**/*.ts"
+        ".next/dev/types/**/*.ts",
+        ".next-e2e/types/**/*.ts",
+        ".next-e2e/dev/types/**/*.ts",
+        "playwright.config.ts",
+        "tests/e2e/**/*.ts"
     ],
     "exclude": ["node_modules"]
 }

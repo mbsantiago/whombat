@@ -102,3 +102,42 @@ jobs:
         run: |
           cd front
           pnpm run test
+
+  test-e2e:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv and set the Python version
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+          working-directory: back
+
+      - uses: pnpm/setup@v3
+        with:
+          version: 12
+          runtime: node@26
+          working-directory: front
+          cache: true
+
+      - name: Install backend dependencies
+        run: uv sync --all-extras --dev --locked
+        working-directory: back
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+        working-directory: front
+
+      - name: Run end-to-end browser tests
+        run: pnpm run test:e2e
+        working-directory: front
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: front/playwright-report/
+          retention-days: 30

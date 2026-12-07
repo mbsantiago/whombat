@@ -2,13 +2,34 @@
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
-from whombat import api
+from whombat import api, models
 from whombat.exceptions import SettingsError
 from whombat.system.settings import Settings
 
 
 class TestCreateSession:
+    async def test_create_session_returns_active_session(self):
+        """Test creating a database session."""
+        async with api.create_session() as session:
+            assert isinstance(session, AsyncSession)
+            assert session.is_active
+
+    async def test_tables_are_setup_correctly_when_creating_session(
+        self,
+        session: AsyncSession,
+    ):
+        """Test that the tables are setup correctly."""
+        users_query = select(models.User)
+        result = await session.execute(users_query)
+        assert result.scalar_one_or_none() is None
+
+        access_tokens_query = select(models.AccessToken)
+        result = await session.execute(access_tokens_query)
+        assert result.scalar_one_or_none() is None
+
     async def test_explicit_url_takes_precedence_over_config(
         self, database_url
     ):

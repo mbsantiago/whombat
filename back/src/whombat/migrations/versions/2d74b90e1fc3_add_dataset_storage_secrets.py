@@ -1,7 +1,7 @@
 """Add encrypted dataset storage secrets.
 
 Revision ID: 2d74b90e1fc3
-Revises: 2579e911fbdb
+Revises: d61f8420b7c1
 """
 
 from typing import Sequence, Union
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2d74b90e1fc3"
-down_revision: Union[str, None] = "2579e911fbdb"
+down_revision: Union[str, None] = "d61f8420b7c1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -8,6 +8,7 @@ These guides cover specific tasks and advanced workflows – sometimes including
 
 Here's what's currently available:
 
+- [**Manage user accounts**](managing_users.md): Create accounts, control access, and replace passwords from the Admin page.
 - [**Manage Whombat from the command line**](command_line.md): Start the app and manage user accounts from a terminal.
 
 - [**Import Example Data**](https://www.google.com/search?q=../import.md): Get a quick, hands-on tour with pre-loaded data.

@@ -26,6 +26,7 @@ Once installed, familiarize yourself with Whombat's core functionality by review
 
 Learn how to perform specific tasks, see Whombat in action, and explore more advanced use cases:
 
+- [**Managing User Accounts**](guides/managing_users.md): Administrators can create accounts, control access, and replace passwords.
 - [**Import Example Data**](guides/import.md): The best way to get a hands-on feel\! Learn how to load the provided example data to see Whombat's features with a pre-populated project.
 - [**Navigating the Spectrogram**](guides/spectrogram_display.md): Master the art of viewing, zooming, and interacting with audio spectrograms – the heart of your annotation work.
 - [**Export Annotations for ML Development**](guides/export.md): Learn how to export your hard work in formats ready for training your machine learning models.

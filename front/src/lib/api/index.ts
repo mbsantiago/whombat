@@ -6,6 +6,7 @@
  */
 import axios from "axios";
 
+import { registerAdminUsersAPI } from "./admin_users";
 import { registerAnnotationProjectAPI } from "./annotation_projects";
 import { registerAnnotationTasksAPI } from "./annotation_tasks";
 import { registerAudioAPI } from "./audio";
@@ -46,6 +47,7 @@ const DEFAULT_CONFIG: APIConfig = {
 export default function createAPI(config: APIConfig = DEFAULT_CONFIG) {
   let instance = axios.create(config);
   return {
+    adminUsers: registerAdminUsersAPI(instance),
     annotationProjects: registerAnnotationProjectAPI(instance, {
       baseUrl: config.baseURL,
     }),
