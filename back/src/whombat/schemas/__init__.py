@@ -131,7 +131,16 @@ from whombat.schemas.tags import (
     TagUpdate,
 )
 from whombat.schemas.user_runs import UserRun, UserRunCreate, UserRunUpdate
-from whombat.schemas.users import SimpleUser, User, UserCreate, UserUpdate
+from whombat.schemas.users import (
+    AdminUserAdminUpdate,
+    AdminUserCreate,
+    AdminUserPasswordUpdate,
+    AdminUserStatusUpdate,
+    SimpleUser,
+    User,
+    UserCreate,
+    UserUpdate,
+)
 
 __all__ = [
     "AmplitudeParameters",
@@ -228,6 +237,10 @@ __all__ = [
     "TagUpdate",
     "User",
     "UserCreate",
+    "AdminUserAdminUpdate",
+    "AdminUserCreate",
+    "AdminUserPasswordUpdate",
+    "AdminUserStatusUpdate",
     "UserRun",
     "UserRunCreate",
     "UserRunUpdate",

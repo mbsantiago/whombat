@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { defineConfig } from "vite-plus";
+import { configDefaults, defineConfig } from "vite-plus";
 
 export default defineConfig({
   resolve: {
@@ -28,5 +28,6 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
+    exclude: [...configDefaults.exclude, "tests/e2e/**"],
   },
 });

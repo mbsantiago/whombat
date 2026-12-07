@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "test": "vp test",
+    "test:e2e": "node scripts/test-e2e.mjs",
     "coverage": "vp test --coverage",
     "start": "next start",
     "format": "vp fmt src",

@@ -19,6 +19,20 @@ The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/basic-features/font-optimization) to automatically optimize and load Inter, a custom Google Font.
 
+## End-to-end tests
+
+We use Playwright to run the end-to-end tests.
+The test setup starts both servers, prepares the required data, and creates a temporary database.
+
+To run the tests, install Playwright's Chromium browser once, then run the suite from `front`:
+
+```bash
+pnpm exec playwright install chromium
+pnpm run test:e2e
+```
+
+The same command runs in GitHub Actions.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

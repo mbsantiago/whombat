@@ -9,6 +9,13 @@ const DEFAULT_ENDPOINTS = {
   first: "/api/v1/users/first/",
 };
 
+export function getUserCreatePayload(data: types.UserCreate) {
+  const { username, email, name, password } =
+    schemas.UserCreateSchema.parse(data);
+
+  return { username, email, name, password };
+}
+
 export function registerUserAPI(
   instance: AxiosInstance,
   endpoints: typeof DEFAULT_ENDPOINTS = DEFAULT_ENDPOINTS,
@@ -25,7 +32,7 @@ export function registerUserAPI(
   }
 
   async function createFirstUser(data: types.UserCreate): Promise<types.User> {
-    let body = schemas.UserCreateSchema.parse(data);
+    const body = getUserCreatePayload(data);
     let response = await instance.post(endpoints.first, body);
     return schemas.UserSchema.parse(response.data);
   }
