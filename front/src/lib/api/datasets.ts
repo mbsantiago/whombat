@@ -9,6 +9,7 @@ import { GetMany, Page, downloadContent } from "./common";
 const DEFAULT_ENDPOINTS = {
   getMany: "/api/v1/datasets/",
   create: "/api/v1/datasets/",
+  testStorageConnection: "/api/v1/datasets/storage/check/",
   state: "/api/v1/datasets/detail/state/",
   get: "/api/v1/datasets/detail/",
   update: "/api/v1/datasets/detail/",
@@ -34,21 +35,17 @@ export function registerDatasetAPI({
   }
 
   async function create(data: types.DatasetCreate): Promise<types.Dataset> {
-    const form = schemas.DatasetCreateSchema.parse(data);
-    const body = {
-      name: form.name,
-      description: form.description,
-      storage: {
-        config: {
-          storage_type: "local",
-          schema_version: 1,
-          base_dir: form.audio_dir,
-        },
-        secrets: null,
-      },
-    };
+    const body = schemas.DatasetCreateSchema.parse(data);
     const { data: res } = await instance.post(endpoints.create, body);
     return schemas.DatasetSchema.parse(res);
+  }
+
+  async function testStorageConnection(
+    storage: types.DatasetCreate["storage"],
+  ): Promise<boolean> {
+    const body = schemas.DatasetStorageCreateSchema.parse(storage);
+    const { data } = await instance.post(endpoints.testStorageConnection, body);
+    return schemas.DatasetStorageCheckSchema.parse(data).healthy;
   }
 
   async function get(uuid: string): Promise<types.Dataset> {
@@ -128,6 +125,7 @@ export function registerDatasetAPI({
   return {
     getMany,
     create,
+    testStorageConnection,
     get,
     getState: getDatasetState,
     update: updateDataset,

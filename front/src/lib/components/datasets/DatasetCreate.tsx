@@ -1,64 +1,180 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useCallback } from "react";
-import { useForm } from "react-hook-form";
+import { useCallback, useRef, useState } from "react";
+import { FormProvider, useForm } from "react-hook-form";
+import type { DefaultValues } from "react-hook-form";
 
+import {
+  DatasetCreateFormSchema,
+  DatasetStorageFormSchema,
+  type DatasetCreateFormValues,
+} from "@/lib/components/datasets/datasetCreateForm";
+import DatasetStorageSelector, {
+  type DatasetStorageType,
+} from "@/lib/components/datasets/storages/DatasetStorageSelector";
+import LocalStorageCreate from "@/lib/components/datasets/storages/LocalStorageCreate";
+import S3StorageCreate from "@/lib/components/datasets/storages/S3StorageCreate";
 import { Group, Input, Submit, TextArea } from "@/lib/components/inputs/index";
-import { DatasetCreateSchema } from "@/lib/schemas";
+import Button from "@/lib/components/ui/Button";
 import type { DatasetCreate } from "@/lib/types";
 
-/**
- * Component for creating a new dataset.
- */
+const DEFAULT_VALUES = {
+  name: "",
+  description: "",
+  storage: { type: "local" },
+} satisfies DefaultValues<DatasetCreateFormValues>;
+
+/** Shared dataset fields and routing to the selected storage form. */
 export default function CreateDataset({
   onCreateDataset,
+  onTestStorageConnection,
 }: {
-  onCreateDataset?: (dataset: DatasetCreate) => void;
+  onCreateDataset?: (dataset: DatasetCreate) => void | Promise<unknown>;
+  onTestStorageConnection?: (
+    storage: DatasetCreate["storage"],
+  ) => Promise<boolean>;
 }) {
+  const methods = useForm<DatasetCreateFormValues, unknown, DatasetCreate>({
+    resolver: zodResolver(DatasetCreateFormSchema),
+    mode: "onChange",
+    shouldUnregister: true,
+    defaultValues: DEFAULT_VALUES,
+  });
+
   const {
     register,
     handleSubmit,
+    reset,
+    getValues,
+    setValue,
+    trigger,
     formState: { errors },
-  } = useForm<DatasetCreate>({
-    resolver: zodResolver(DatasetCreateSchema),
-    mode: "onChange",
-  });
+  } = methods;
+
+  const [storageType, setStorageType] = useState<DatasetStorageType>("local");
+  const [connectionState, setConnectionState] = useState<
+    "idle" | "checking" | "connected" | "failed" | "invalid"
+  >("idle");
+  const connectionAttempt = useRef(0);
+
+  const onStorageChange = useCallback(() => {
+    connectionAttempt.current += 1;
+    setConnectionState("idle");
+  }, []);
 
   const onSubmit = useCallback(
-    (data: DatasetCreate) => {
-      onCreateDataset?.(data);
+    async (dataset: DatasetCreate) => {
+      try {
+        await onCreateDataset?.(dataset);
+      } catch {
+        return;
+      }
+
+      reset(DEFAULT_VALUES);
+      setStorageType("local");
+      onStorageChange();
     },
-    [onCreateDataset],
+    [onCreateDataset, onStorageChange, reset],
   );
 
+  const testStorageConnection = useCallback(async () => {
+    const attempt = ++connectionAttempt.current;
+    setConnectionState("checking");
+
+    try {
+      const isValid = await trigger("storage");
+      if (attempt !== connectionAttempt.current) return;
+      if (!isValid) {
+        setConnectionState("invalid");
+        return;
+      }
+
+      const storage = DatasetStorageFormSchema.parse(getValues("storage"));
+      const healthy = onTestStorageConnection
+        ? await onTestStorageConnection(storage)
+        : false;
+      if (attempt === connectionAttempt.current) {
+        setConnectionState(healthy ? "connected" : "failed");
+      }
+    } catch {
+      if (attempt === connectionAttempt.current) {
+        setConnectionState("failed");
+      }
+    }
+  }, [getValues, onTestStorageConnection, trigger]);
+
+  const selectedStorageForm = (() => {
+    switch (storageType) {
+      case "local":
+        return <LocalStorageCreate onStorageChange={onStorageChange} />;
+      case "s3":
+        return <S3StorageCreate onStorageChange={onStorageChange} />;
+      default:
+        throw new Error(`Unsupported storage type: ${String(storageType)}`);
+    }
+  })();
+
   return (
-    <form className="flex flex-col gap-4" onSubmit={handleSubmit(onSubmit)}>
-      <Group
-        name="name"
-        label="Name"
-        help="Please provide a name for the dataset."
-        error={errors.name?.message}
-      >
-        <Input {...register("name")} />
-      </Group>
-      <Group
-        name="description"
-        label="Description"
-        help="Describe the dataset."
-        error={errors.description?.message}
-      >
-        <TextArea {...register("description")} />
-      </Group>
-      <Group
-        name="audio_dir"
-        label="Audio Directory"
-        help="Provide the path to the folder where the dataset recordings reside."
-        error={errors.name?.message}
-      >
-        <Input {...register("audio_dir")} />
-      </Group>
-      <div className="mb-3">
-        <Submit>Create Dataset</Submit>
-      </div>
-    </form>
+    <FormProvider {...methods}>
+      <form className="flex flex-col gap-4" onSubmit={handleSubmit(onSubmit)}>
+        <Group
+          name="name"
+          label="Name"
+          help="Please provide a name for the dataset."
+          error={errors.name?.message}
+        >
+          <Input id="name" {...register("name")} />
+        </Group>
+        <Group
+          name="description"
+          label="Description"
+          help="Describe the dataset."
+        >
+          <TextArea id="description" {...register("description")} />
+        </Group>
+        <input type="hidden" {...register("storage.type")} />
+        <DatasetStorageSelector
+          value={storageType}
+          onChange={(value) => {
+            onStorageChange();
+            setStorageType(value);
+            setValue("storage.type", value, { shouldValidate: true });
+          }}
+        />
+        {selectedStorageForm}
+        <div className="flex flex-col items-start gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            mode="outline"
+            onClick={testStorageConnection}
+            disabled={connectionState === "checking"}
+            className="disabled:cursor-wait disabled:opacity-60"
+          >
+            {connectionState === "checking"
+              ? "Testing connection…"
+              : "Test connection"}
+          </Button>
+          {connectionState !== "idle" && connectionState !== "checking" && (
+            <p
+              role="status"
+              className={
+                connectionState === "connected"
+                  ? "text-sm text-emerald-800 dark:text-emerald-300"
+                  : "text-sm text-red-700 dark:text-red-300"
+              }
+            >
+              {connectionState === "connected"
+                ? "Connection successful."
+                : connectionState === "invalid"
+                  ? "Fix the storage errors above before testing the connection."
+                  : "Connection failed. Check the storage configuration, credentials, and permissions."}
+            </p>
+          )}
+        </div>
+        <div className="mb-3">
+          <Submit>Create Dataset</Submit>
+        </div>
+      </form>
+    </FormProvider>
   );
 }

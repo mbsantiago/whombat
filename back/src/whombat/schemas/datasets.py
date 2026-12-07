@@ -27,6 +27,7 @@ __all__ = [
     "DatasetStorage",
     "DatasetStorageConfig",
     "DatasetStorageCreate",
+    "DatasetStorageCheckResult",
     "DatasetUpdate",
     "DatasetRecordingCreate",
     "FileState",
@@ -98,6 +99,13 @@ class DatasetStorageCreate(BaseModel):
             secrets.model_dump(mode="python") if secrets is not None else None
         )
         return self
+
+
+class DatasetStorageCheckResult(BaseModel):
+    """Safe result from testing a dataset storage connection."""
+
+    healthy: bool
+    """Whether the configured storage was reachable."""
 
 
 class DatasetStorage(BaseModel):

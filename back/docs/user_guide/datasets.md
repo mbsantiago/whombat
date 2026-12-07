@@ -22,14 +22,21 @@ Clicking on the name of a dataset takes you to a dedicated page where you can ex
 
 ## Create a dataset
 
-To create a new dataset, click the **+Create** button.
-You'll be prompted to provide a name and a description for your dataset.
-Additionally, paste the full path of the folder containing the recordings you want to add.
-Whombat will scan the folder and automatically include all available audio files it can find.
+To create a new dataset, click the **+Create** button and provide a name and an optional description. Choose where Whombat should read the recordings from:
+
+- **Local** takes the path to a folder and registers the supported audio files it finds there.
+- **S3** reads from an S3-compatible bucket.
+
+Before creating the dataset, use **Test connection** to check that Whombat can read the selected storage.
+Whombat will scan the selected storage and automatically register supported audio files after creation.
 
 ??? info "Supported Audio Formats"
 
     Since v0.5.0, Whombat supports FLAC and MP3 in addition to WAV files.
+
+??? info "S3 Configurations"
+
+    When creating an S3-backed dataset, you need to provide configuration options. First, enter the bucket, region, and a prefix if you only want to access a folder within the bucket. Then, choose an authentication method: access keys, an AWS profile, or ambient credentials already available to the Whombat process (for example, if you are running Whombat on AWS). If you have a bucket in an S3-compatible service, like MinIO, this should also work.
 
 !!! tip "Audio file preparation"
 
@@ -38,11 +45,13 @@ Whombat will scan the folder and automatically include all available audio files
     from making any other modifications. Editing files may unintentionally erase
     crucial metadata associated with the recording.
 
-??? info "Whombat Audio Folder"
+??? info "Local Audio Folder"
 
-    Whombat can only detect files located in your home folder. If you're using
-    an external hard drive, copy the recordings you wish to annotate into your home
-    folder. If you wish to modify this configuration, feel free to reach out.
+    For local-folder datasets, Whombat can only detect files located in your
+    home folder. If you're using an external hard drive, copy the recordings you
+    wish to annotate into your home folder. S3 datasets are read from the
+    configured bucket and do not need to be copied into your home folder. If you
+    need to change the local-folder restriction, feel free to reach out.
 
 Whombat automatically extracts fundamental information from each discovered file, such as recording **duration**, **sampling rate**, and the number of **audio channels**.
 While Whombat can store additional details like date, time, and location of the recording, automatic extraction is not applied due to the diverse formats in which this information can be stored.

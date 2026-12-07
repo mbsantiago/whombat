@@ -20,13 +20,16 @@ from pydantic import (
 from soundevent.io.aoef import DatasetObject
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from whombat import api, exceptions, models, schemas
 from whombat.core.db import exceptions as db_exceptions
 from whombat.core.storages import (
     LocalDatasetStorageConfig,
+    StorageConfigurationError,
     StoragePermissionError,
     StorageUnavailableError,
+    build_storage,
 )
 from whombat.filters.datasets import DatasetFilter
 from whombat.routes.dependencies import Session, WhombatSettings
@@ -230,6 +233,23 @@ async def create_dataset(
     await session.commit()
     _log_dataset_report(report, dataset_uuid=created.uuid)
     return DatasetResponse.model_validate(created)
+
+
+@dataset_router.post(
+    "/storage/check/",
+    response_model=schemas.DatasetStorageCheckResult,
+)
+async def check_dataset_storage(
+    storage: schemas.DatasetStorageCreate,
+) -> schemas.DatasetStorageCheckResult:
+    """Check storage read access without creating or saving a dataset."""
+    try:
+        backend = build_storage(storage.config, secrets=storage.secrets)
+    except StorageConfigurationError:
+        raise HTTPException(422, "Invalid storage configuration") from None
+
+    status = await run_in_threadpool(backend.check_status)
+    return schemas.DatasetStorageCheckResult(healthy=status.healthy)
 
 
 @dataset_router.patch(
