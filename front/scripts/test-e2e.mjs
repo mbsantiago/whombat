@@ -9,11 +9,6 @@ const frontDirectory = path.resolve(
   "..",
 );
 const databaseDirectory = mkdtempSync(path.join(os.tmpdir(), "whombat-e2e-"));
-const databasePath = path.join(databaseDirectory, "test.db");
-const environment = {
-  ...process.env,
-  WHOMBAT_DB_URL: `sqlite+aiosqlite:///${databasePath}`,
-};
 
 let exitCode = 1;
 
@@ -23,7 +18,10 @@ try {
     ["exec", "playwright", "test", ...process.argv.slice(2)],
     {
       cwd: frontDirectory,
-      env: environment,
+      env: {
+        ...process.env,
+        WHOMBAT_E2E_DIRECTORY: databaseDirectory,
+      },
       stdio: "inherit",
     },
   );
@@ -34,4 +32,4 @@ try {
   rmSync(databaseDirectory, { recursive: true, force: true });
 }
 
-process.exit(exitCode);
+process.exitCode = exitCode;

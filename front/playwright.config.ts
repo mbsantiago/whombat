@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -9,10 +10,30 @@ const BACKEND_HOST = "127.0.0.1";
 const BACKEND_PORT = 5555;
 const FRONTEND_URL = `http://${FRONTEND_HOST}:${FRONTEND_PORT}`;
 const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
-const databasePath = path.join(os.tmpdir(), "whombat-e2e-default.db");
+const defaultDatabaseDirectory = path.join(os.tmpdir(), "whombat-e2e-default");
+const requestedDatabaseDirectory = process.env.WHOMBAT_E2E_DIRECTORY;
+const resolvedRequestedDirectory = requestedDatabaseDirectory
+  ? path.resolve(requestedDatabaseDirectory)
+  : undefined;
+const isTestOwnedDirectory =
+  resolvedRequestedDirectory !== undefined &&
+  path.dirname(resolvedRequestedDirectory) === path.resolve(os.tmpdir()) &&
+  path.basename(resolvedRequestedDirectory).startsWith("whombat-e2e-");
+const databaseDirectory = isTestOwnedDirectory
+  ? resolvedRequestedDirectory
+  : defaultDatabaseDirectory;
+const databasePath = path.join(databaseDirectory, "test.db");
+const dataDirectory = path.join(databaseDirectory, "app-data");
+const databaseUrl = `sqlite+aiosqlite:///${databasePath}`;
+mkdirSync(dataDirectory, { recursive: true });
+writeFileSync(
+  path.join(dataDirectory, "settings.json"),
+  JSON.stringify({ db_url: databaseUrl }),
+);
+
 const backendEnvironment = {
-  WHOMBAT_DB_URL:
-    process.env.WHOMBAT_DB_URL ?? `sqlite+aiosqlite:///${databasePath}`,
+  WHOMBAT_DB_URL: databaseUrl,
+  WHOMBAT_DATA_DIR: dataDirectory,
   WHOMBAT_DEV: "true",
   WHOMBAT_HOST: BACKEND_HOST,
   WHOMBAT_DOMAIN: BACKEND_HOST,

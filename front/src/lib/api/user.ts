@@ -3,6 +3,8 @@ import { AxiosInstance } from "axios";
 import * as schemas from "@/lib/schemas";
 import type * as types from "@/lib/types";
 
+import { getUserCreatePayload } from "./user_payload";
+
 const DEFAULT_ENDPOINTS = {
   me: "/api/v1/users/me",
   update: "/api/v1/users/me",
@@ -25,7 +27,7 @@ export function registerUserAPI(
   }
 
   async function createFirstUser(data: types.UserCreate): Promise<types.User> {
-    let body = schemas.UserCreateSchema.parse(data);
+    const body = getUserCreatePayload(data);
     let response = await instance.post(endpoints.first, body);
     return schemas.UserSchema.parse(response.data);
   }

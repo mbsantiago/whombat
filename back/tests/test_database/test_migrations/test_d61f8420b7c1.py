@@ -44,7 +44,7 @@ def insert_user(
     return user_id
 
 
-def test_upgrade_promotes_earliest_user_when_no_superuser_exists(
+def test_upgrade_promotes_earliest_active_user_when_no_active_superuser_exists(
     alembic_runner, existing_users
 ):
     first_created = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -54,6 +54,7 @@ def test_upgrade_promotes_earliest_user_when_no_superuser_exists(
             connection,
             username="first",
             created_on=first_created,
+            is_active=False,
         )
         insert_user(
             connection,
@@ -69,7 +70,7 @@ def test_upgrade_promotes_earliest_user_when_no_superuser_exists(
             "ORDER BY username"
         ).all()
 
-    assert users == [("first", 1, 1), ("second", 1, 0)]
+    assert users == [("first", 0, 0), ("second", 1, 1)]
 
 
 def test_upgrade_preserves_existing_superuser(alembic_runner, existing_users):
@@ -96,6 +97,57 @@ def test_upgrade_preserves_existing_superuser(alembic_runner, existing_users):
         ).all()
 
     assert users == [("admin", 1), ("first", 0)]
+
+
+def test_upgrade_promotes_active_user_when_existing_admin_is_inactive(
+    alembic_runner, existing_users
+):
+    first_created = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    second_created = datetime(2024, 1, 2, tzinfo=timezone.utc)
+    with existing_users.begin() as connection:
+        insert_user(
+            connection,
+            username="inactive_admin",
+            created_on=first_created,
+            is_active=False,
+            is_superuser=True,
+        )
+        insert_user(
+            connection,
+            username="active_user",
+            created_on=second_created,
+        )
+
+    alembic_runner.migrate_up_one()
+
+    with existing_users.connect() as connection:
+        users = connection.exec_driver_sql(
+            'SELECT username, is_active, is_superuser FROM "user" '
+            "ORDER BY username"
+        ).all()
+
+    assert users == [("active_user", 1, 1), ("inactive_admin", 0, 1)]
+
+
+def test_upgrade_leaves_database_without_active_users_unchanged(
+    alembic_runner, existing_users
+):
+    with existing_users.begin() as connection:
+        insert_user(
+            connection,
+            username="inactive_user",
+            created_on=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            is_active=False,
+        )
+
+    alembic_runner.migrate_up_one()
+
+    with existing_users.connect() as connection:
+        user = connection.exec_driver_sql(
+            'SELECT is_active, is_superuser FROM "user"'
+        ).one()
+
+    assert user == (0, 0)
 
 
 def test_upgrade_handles_database_without_users(

@@ -10,7 +10,6 @@ from whombat.routes.dependencies.users import UserManager, get_user_manager
 from whombat.schemas.users import (
     User,
     UserCreate,
-    UserCreateForManager,
     UserUpdate,
 )
 
@@ -39,20 +38,13 @@ def get_users_router(settings: WhombatSettings) -> APIRouter:
         user_manager: Annotated[UserManager, Depends(get_user_manager)],
     ):
         """Create the first user."""
-        if await user_manager.user_db.has_user():
+        user = await user_manager.create_first_user(data)
+        if user is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="A first user has already been created.",
             )
 
-        user_create = UserCreateForManager(
-            username=data.username,
-            name=data.name,
-            email=data.email,
-            password=data.password,
-            is_active=True,
-            is_superuser=True,
-        )
-        return await user_manager.create(user_create, safe=False)
+        return user
 
     return users_router

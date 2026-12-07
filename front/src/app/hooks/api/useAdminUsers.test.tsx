@@ -42,6 +42,17 @@ const createInput = {
   password_confirm: "Password123",
 };
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+
+  return { promise, resolve, reject };
+}
+
 function wrapperFor(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -92,6 +103,48 @@ describe("admin user mutation hooks", () => {
         "An account with that username or email already exists. Choose different values.",
       );
     });
+  });
+
+  it("ignores errors from operations dismissed by a reset", async () => {
+    const client = new QueryClient();
+    const firstRequest = deferred<typeof createdUser>();
+    const secondRequest = deferred<typeof createdUser>();
+    replacePassword
+      .mockReturnValueOnce(firstRequest.promise)
+      .mockReturnValueOnce(secondRequest.promise);
+    const { result } = renderHook(() => useReplaceAdminUserPassword(), {
+      wrapper: wrapperFor(client),
+    });
+
+    let firstSubmission!: Promise<void>;
+    act(() => {
+      firstSubmission = result.current.submit(createdUser.id, "First123");
+    });
+    await waitFor(() => expect(replacePassword).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.reset());
+
+    let secondSubmission!: Promise<void>;
+    act(() => {
+      secondSubmission = result.current.submit(createdUser.id, "Second123");
+    });
+    await waitFor(() => expect(replacePassword).toHaveBeenCalledTimes(2));
+
+    const firstError = new Error("First request failed");
+    await act(async () => {
+      firstRequest.reject(firstError);
+      await expect(firstSubmission).rejects.toBe(firstError);
+    });
+
+    expect(result.current.errorMessage).toBeUndefined();
+    expect(result.current.isPending).toBe(true);
+
+    await act(async () => {
+      secondRequest.resolve(createdUser);
+      await secondSubmission;
+    });
+
+    await waitFor(() => expect(result.current.isPending).toBe(false));
   });
 
   it("invalidates account lists after replacing a password", async () => {

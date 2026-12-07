@@ -2,13 +2,17 @@
 
 from uuid import UUID
 
+from fastapi import Request
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users import BaseUserManager, UUIDIDMixin, exceptions
+from fastapi_users import schemas as fastapi_users_schemas
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
-from sqlalchemy import select
+from sqlalchemy import false, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models
+from whombat.schemas.users import UserCreate as PublicUserCreate
+from whombat.schemas.users import UserCreateForManager
 
 __all__ = [
     "UserDatabase",
@@ -17,6 +21,7 @@ __all__ = [
 
 # TODO: Manage this secret better and make it cryptographically secure
 SECRET = "SECRET"
+FIRST_USER_LOCK_KEY = 1464351053
 
 
 class UserDatabase(SQLAlchemyUserDatabase):
@@ -80,6 +85,61 @@ class UserManager(
         super().__init__(*args, **kwargs)
         self.reset_password_token_secret = reset_password_token_secret
         self.verification_token_secret = verification_token_secret
+
+    async def create(
+        self,
+        user_create: fastapi_users_schemas.BaseUserCreate | PublicUserCreate,
+        safe: bool = False,
+        request: Request | None = None,
+    ) -> models.User:
+        """Create an account, making public signup's first account an admin."""
+        if safe:
+            await self._lock_first_user_creation()
+            if not await self.user_db.has_user():
+                user_create = UserCreateForManager(
+                    **user_create.create_update_dict(),
+                    is_active=True,
+                    is_superuser=True,
+                )
+                safe = False
+
+        return await super().create(user_create, safe=safe, request=request)
+
+    async def create_first_user(
+        self,
+        user_create: PublicUserCreate,
+    ) -> models.User | None:
+        """Create the first account as an administrator, if none exists."""
+        await self._lock_first_user_creation()
+        if await self.user_db.has_user():
+            return None
+
+        first_user = UserCreateForManager(
+            **user_create.create_update_dict(),
+            is_active=True,
+            is_superuser=True,
+        )
+        return await super().create(first_user, safe=False)
+
+    async def _lock_first_user_creation(self) -> None:
+        """Serialize first-user checks until the account transaction commits."""
+        session = self.user_db.session
+        dialect = session.get_bind().dialect.name
+
+        if dialect == "postgresql":
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                {"lock_key": FIRST_USER_LOCK_KEY},
+            )
+            return
+
+        if dialect == "sqlite":
+            # SQLite serializes writers; this no-op update starts that lock.
+            await session.execute(
+                update(models.User)
+                .where(false())
+                .values(is_active=models.User.is_active)
+            )
 
     async def get_by_username(self, username: str) -> models.User:
         """Get a user by username.

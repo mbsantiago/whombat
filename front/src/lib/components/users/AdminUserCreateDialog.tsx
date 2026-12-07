@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
 import { Group, Input } from "@/lib/components/inputs";
@@ -7,6 +7,10 @@ import Button from "@/lib/components/ui/Button";
 import { DialogOverlay } from "@/lib/components/ui/Dialog";
 import { AdminUserCreateSchema } from "@/lib/schemas";
 import type { AdminUserCreate } from "@/lib/types";
+
+function isCurrentOpening(openingId: { current: number }, expectedId: number) {
+  return openingId.current === expectedId;
+}
 
 export default function AdminUserCreateDialog({
   onCreate,
@@ -22,6 +26,7 @@ export default function AdminUserCreateDialog({
   open?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(open);
+  const openingId = useRef(0);
   const {
     register,
     handleSubmit,
@@ -34,21 +39,35 @@ export default function AdminUserCreateDialog({
   });
 
   function showDialog() {
+    openingId.current += 1;
     reset();
     onOpen?.();
     setIsOpen(true);
   }
 
-  const submit = handleSubmit(async (user) => {
-    try {
-      await onCreate(user);
-      reset();
-      setIsOpen(false);
-    } catch {
-      resetField("password");
-      resetField("password_confirm");
-    }
-  });
+  function closeDialog() {
+    openingId.current += 1;
+    setIsOpen(false);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    const currentOpening = openingId.current;
+
+    await handleSubmit(async (user) => {
+      try {
+        await onCreate(user);
+        if (!isCurrentOpening(openingId, currentOpening)) return;
+
+        reset();
+        setIsOpen(false);
+      } catch {
+        if (!isCurrentOpening(openingId, currentOpening)) return;
+
+        resetField("password");
+        resetField("password_confirm");
+      }
+    })(event);
+  }
 
   return (
     <>
@@ -58,7 +77,7 @@ export default function AdminUserCreateDialog({
       <DialogOverlay
         title="Create account"
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={closeDialog}
       >
         {() => (
           <form

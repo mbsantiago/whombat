@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useDebounce } from "react-use";
 
 import api from "@/app/api";
@@ -84,6 +84,7 @@ function useAdminUserMutation<TVariables>(
 ) {
   const queryClient = useQueryClient();
   const [errorMessage, setErrorMessage] = useState<string>();
+  const operationId = useRef(0);
   const mutation = useMutation({
     mutationFn,
     onSuccess: async () => {
@@ -93,18 +94,23 @@ function useAdminUserMutation<TVariables>(
   });
 
   async function submit(variables: TVariables) {
+    const currentOperation = ++operationId.current;
     setErrorMessage(undefined);
+
     try {
       await mutation.mutateAsync(variables);
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, variables));
+      if (operationId.current === currentOperation) {
+        setErrorMessage(getErrorMessage(error, variables));
+      }
       throw error;
     } finally {
-      mutation.reset();
+      if (operationId.current === currentOperation) mutation.reset();
     }
   }
 
   function reset() {
+    operationId.current += 1;
     mutation.reset();
     setErrorMessage(undefined);
   }

@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
 import { Group, Input } from "@/lib/components/inputs";
@@ -7,6 +7,10 @@ import Button from "@/lib/components/ui/Button";
 import { DialogOverlay } from "@/lib/components/ui/Dialog";
 import { AdminUserPasswordFormSchema } from "@/lib/schemas";
 import type { AdminUser, AdminUserPasswordForm } from "@/lib/types";
+
+function isCurrentOpening(openingId: { current: number }, expectedId: number) {
+  return openingId.current === expectedId;
+}
 
 export default function AdminUserPasswordDialog({
   user,
@@ -25,6 +29,7 @@ export default function AdminUserPasswordDialog({
 }) {
   const [isOpen, setIsOpen] = useState(open);
   const [didReplacePassword, setDidReplacePassword] = useState(false);
+  const openingId = useRef(0);
   const {
     register,
     handleSubmit,
@@ -37,22 +42,36 @@ export default function AdminUserPasswordDialog({
   });
 
   function showDialog() {
+    openingId.current += 1;
     reset();
     setDidReplacePassword(false);
     onOpen?.();
     setIsOpen(true);
   }
 
-  const submit = handleSubmit(async ({ password }) => {
-    try {
-      await onReplacePassword(user.id, password);
-      reset();
-      setDidReplacePassword(true);
-    } catch {
-      resetField("password");
-      resetField("password_confirm");
-    }
-  });
+  function closeDialog() {
+    openingId.current += 1;
+    setIsOpen(false);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    const currentOpening = openingId.current;
+
+    await handleSubmit(async ({ password }) => {
+      try {
+        await onReplacePassword(user.id, password);
+        if (!isCurrentOpening(openingId, currentOpening)) return;
+
+        reset();
+        setDidReplacePassword(true);
+      } catch {
+        if (!isCurrentOpening(openingId, currentOpening)) return;
+
+        resetField("password");
+        resetField("password_confirm");
+      }
+    })(event);
+  }
 
   return (
     <>
@@ -67,7 +86,7 @@ export default function AdminUserPasswordDialog({
       <DialogOverlay
         title={`Set password for ${user.username}`}
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={closeDialog}
       >
         {({ close }) =>
           didReplacePassword ? (
