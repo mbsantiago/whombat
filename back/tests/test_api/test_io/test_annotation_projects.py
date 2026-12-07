@@ -309,10 +309,11 @@ async def test_project_export_uses_selected_dataset_locator(
         session,
         name="Alternate dataset",
         storage=schemas.DatasetStorageCreate(
-            storage_type="local",
-            config=schemas.LocalDatasetStorageConfigCreate(
-                base_dir=alternate_root
-            ),
+            config={
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": alternate_root,
+            },
         ),
     )
     await api.datasets.add_recording(
@@ -364,8 +365,11 @@ async def test_project_export_reports_recordings_with_colliding_locators(
         session,
         name="Alternate dataset",
         storage=schemas.DatasetStorageCreate(
-            storage_type="local",
-            config=schemas.LocalDatasetStorageConfigCreate(base_dir=tmp_path),
+            config={
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": tmp_path,
+            },
         ),
     )
     await api.datasets.add_recording(

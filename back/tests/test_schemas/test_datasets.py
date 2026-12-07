@@ -16,6 +16,9 @@ class TestDataset:
 
         assert "audio_dir" not in result
         assert dataset.storage is not None
+        assert result["storage"]["config"]["storage_type"] == "local"
         assert result["storage"]["config"]["base_dir"] == str(
-            dataset.storage.config.base_dir
+            dataset.storage.config["base_dir"]
         )
+        assert "secrets" not in result["storage"]
+        assert "storage_type" not in result["storage"]

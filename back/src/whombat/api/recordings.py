@@ -17,7 +17,6 @@ from whombat.api.features import features
 from whombat.api.notes import notes
 from whombat.api.tags import tags
 from whombat.api.users import users
-from whombat.core import build_storage
 from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.create import (
     create_objects_without_duplicates,
@@ -26,7 +25,12 @@ from whombat.core.db.create import (
 from whombat.core.db.getters import get_objects_by_keys_batched
 from whombat.core.db.types import CreateManyReport, CreateOutcome
 from whombat.core.metadata import scan_recording_metadata
-from whombat.core.storages import DatasetStorage, resolve_storage
+from whombat.core.storages import (
+    DatasetStorage,
+    StorageConfigurationError,
+    build_storage_with_encrypted_secrets,
+    resolve_storage,
+)
 
 __all__ = [
     "RecordingAPI",
@@ -797,7 +801,16 @@ class RecordingAPI(
         for row in result:
             storage_info = row[0]
             locator = row[1]
-            storage = build_storage(storage_info.config)
+            if (
+                storage_info.config.get("storage_type")
+                != storage_info.storage_type
+            ):
+                raise StorageConfigurationError(
+                    "Stored dataset storage type does not match its config"
+                )
+            storage = build_storage_with_encrypted_secrets(
+                storage_info.config, encrypted_secrets=storage_info.secrets
+            )
             options.append((storage, locator))
 
         return resolve_storage(options)

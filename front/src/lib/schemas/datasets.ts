@@ -7,7 +7,11 @@ import { FileSchema } from "./common";
 export const DatasetSchema = z.object({
   uuid: z.string().uuid(),
   name: z.string(),
-  audio_dir: z.string(),
+  audio_dir: z.string().nullable(),
+  storage: z
+    .object({ config: z.record(z.string(), z.unknown()) })
+    .nullable()
+    .optional(),
   description: z.string().nullable().default(""),
   recording_count: z.number().int().default(0),
   created_on: z.coerce.date(),

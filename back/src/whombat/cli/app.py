@@ -4,6 +4,7 @@ import uvicorn
 from cyclopts import App
 
 from whombat.cli.common import Common
+from whombat.cli.datasets import app as datasets_app
 from whombat.cli.users import app as users_app
 from whombat.system import get_logging_config
 
@@ -16,6 +17,7 @@ app = App(
     ),
 )
 app.command(users_app)
+app.command(datasets_app)
 
 
 @app.default

@@ -1,8 +1,10 @@
 """API functions for interacting with datasets."""
 
 import datetime
+import json
 import uuid
 from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from io import BytesIO
 from math import isfinite
 from pathlib import Path, PureWindowsPath
@@ -11,6 +13,7 @@ from typing import Any, BinaryIO, Sequence
 import pandas as pd
 from pydantic import (
     BaseModel,
+    SecretStr,
     SerializationInfo,
     SerializerFunctionWrapHandler,
     model_serializer,
@@ -32,6 +35,11 @@ from whombat.core.db.create import (
     get_or_create_object,
 )
 from whombat.core.db.delete import delete_object
+from whombat.core.encryption import (
+    EncryptionConfigurationError,
+    decrypt,
+    encrypt,
+)
 from whombat.core.metadata import (
     scan_recording_metadata,
     scan_recordings_metadata,
@@ -43,6 +51,7 @@ from whombat.core.storages import (
     StorageConfigurationError,
     StorageError,
     build_storage,
+    build_storage_with_encrypted_secrets,
 )
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
@@ -50,8 +59,25 @@ from whombat.schemas.dataset_import import DatasetImportReport
 
 __all__ = [
     "DatasetAPI",
+    "StorageSecretRotationFailure",
+    "StorageSecretRotationReport",
     "datasets",
 ]
+
+
+def _encrypt_storage_secrets(
+    secrets: BaseModel | Mapping[str, object] | None,
+) -> str | None:
+    if secrets is None:
+        return None
+    values = dict(secrets)
+    normalized = {
+        key: value.get_secret_value()
+        if isinstance(value, SecretStr)
+        else value
+        for key, value in values.items()
+    }
+    return encrypt(json.dumps(normalized, ensure_ascii=False).encode("utf-8"))
 
 
 class _DatasetAOEFObject(AOEFObject):
@@ -81,6 +107,37 @@ class _DatasetAOEFObject(AOEFObject):
         return document
 
 
+@dataclass(frozen=True)
+class StorageSecretRotationFailure:
+    """Safe identifier and status for one failed credential rotation."""
+
+    dataset_id: int
+    code: str = "rotation_failed"
+
+
+@dataclass(frozen=True)
+class StorageSecretRotationReport:
+    """Summary of encrypted dataset credential rotation."""
+
+    rotated: int
+    skipped_null: int
+    failures: list[StorageSecretRotationFailure]
+
+    @property
+    def failed(self) -> int:
+        """Number of rows that could not be rotated."""
+        return len(self.failures)
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-compatible, credential-free representation."""
+        return {
+            "rotated": self.rotated,
+            "skipped_null": self.skipped_null,
+            "failed": self.failed,
+            "failures": [asdict(failure) for failure in self.failures],
+        }
+
+
 class DatasetAPI(
     BaseAPI[
         uuid.UUID,
@@ -93,13 +150,44 @@ class DatasetAPI(
     _model = models.Dataset
     _schema = schemas.Dataset
 
-    @staticmethod
-    def _build_storage_from_row(row: models.DatasetStorage) -> StorageBackend:
-        if row.config.get("storage_type") != row.storage_type:
-            raise StorageConfigurationError(
-                "Stored dataset storage type does not match its config"
+    async def rotate_storage_secrets(
+        self, session: AsyncSession
+    ) -> StorageSecretRotationReport:
+        """Re-encrypt stored credentials with the primary configured key.
+
+        The caller owns the transaction and decides whether to commit. Failed
+        rows remain unchanged and are reported using only their dataset IDs.
+        """
+        rows = (
+            await session.scalars(
+                select(models.DatasetStorage).order_by(
+                    models.DatasetStorage.dataset_id
+                )
             )
-        return build_storage(row.config)
+        ).all()
+        rotated = 0
+        skipped_null = 0
+        failures: list[StorageSecretRotationFailure] = []
+
+        for row in rows:
+            if row.secrets is None:
+                skipped_null += 1
+                continue
+            try:
+                plaintext = decrypt(row.secrets)
+                replacement = encrypt(plaintext)
+            except EncryptionConfigurationError:
+                failures.append(
+                    StorageSecretRotationFailure(dataset_id=row.dataset_id)
+                )
+                continue
+            row.secrets = replacement
+            rotated += 1
+
+        await session.flush()
+        return StorageSecretRotationReport(
+            rotated=rotated, skipped_null=skipped_null, failures=failures
+        )
 
     async def get_storage(
         self, session: AsyncSession, dataset: schemas.Dataset
@@ -110,7 +198,13 @@ class DatasetAPI(
             models.DatasetStorage,
             models.DatasetStorage.dataset_id == dataset.id,
         )
-        return self._build_storage_from_row(row)
+        if row.config.get("storage_type") != row.storage_type:
+            raise StorageConfigurationError(
+                "Stored dataset storage type does not match its config"
+            )
+        return build_storage_with_encrypted_secrets(
+            row.config, encrypted_secrets=row.secrets
+        )
 
     async def get_recording(
         self,
@@ -212,25 +306,57 @@ class DatasetAPI(
         """Validate and persist a replacement config in the caller's session.
 
         A complete, valid replacement can also repair an inconsistent stored
-        config while regular storage reads report the inconsistency.
+        config while regular storage reads report the inconsistency. Existing
+        encrypted credentials are preserved unchanged.
         """
         row = await common.get_object(
             session,
             models.DatasetStorage,
             models.DatasetStorage.dataset_id == dataset.id,
         )
-        try:
-            storage = self._build_storage_from_row(row)
-        except StorageConfigurationError:
-            storage = build_storage(config)
-        if storage.config.storage_type != row.storage_type:
+        config_data = (
+            config.model_dump(mode="json")
+            if isinstance(config, BaseModel)
+            else dict(config)
+        )
+        if config_data.get("storage_type") != row.storage_type:
             raise StorageConfigurationError(
                 "Dataset storage type cannot be changed"
             )
-        storage.update_config(config)
-        row.config = storage.config.model_dump(mode="json")
+
+        replacement = build_storage_with_encrypted_secrets(
+            config_data, encrypted_secrets=row.secrets
+        )
+        row.config = replacement.config.model_dump(mode="json")
         await session.flush()
-        return storage
+        return replacement
+
+    async def update_storage_secrets(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        secrets: BaseModel | Mapping[str, object] | None,
+    ) -> StorageBackend:
+        """Validate and replace or clear credentials without changing config.
+
+        Passing ``None`` clears stored credentials. Backends may then use their
+        normal ambient authentication mechanism.
+        """
+        row = await common.get_object(
+            session,
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id == dataset.id,
+        )
+        if row.config.get("storage_type") != row.storage_type:
+            raise StorageConfigurationError(
+                "Stored dataset storage type does not match its config"
+            )
+
+        replacement = build_storage(row.config, secrets=secrets)
+        encrypted_secrets = _encrypt_storage_secrets(secrets)
+        row.secrets = encrypted_secrets
+        await session.flush()
+        return replacement
 
     async def update(
         self,
@@ -739,7 +865,7 @@ class DatasetAPI(
             The soundevent dataset.
         """
         storage = obj.storage
-        if storage is None or storage.storage_type != "local":
+        if storage is None or storage.config.get("storage_type") != "local":
             raise StorageConfigurationError(
                 "AOEF export requires local storage"
             )
@@ -783,7 +909,7 @@ class DatasetAPI(
         self,
         session: AsyncSession,
         name: str,
-        storage: schemas.DatasetStorageCreate,
+        storage: schemas.DatasetStorageCreate | Mapping[str, object],
         description: str | None = None,
         **kwargs,
     ) -> schemas.Dataset:
@@ -816,30 +942,40 @@ class DatasetAPI(
         pydantic.ValidationError
             If the storage configuration is invalid.
         """
-        # Validate the creation data.
-        data = schemas.DatasetCreate(
-            name=name,
-            description=description,
-            storage=storage,
-        )
+        if isinstance(storage, schemas.DatasetStorageCreate):
+            data = schemas.DatasetCreate(
+                name=name, description=description, storage=storage
+            )
+            name = data.name
+            description = data.description
+            storage_config = data.storage.config
+            storage_secrets = data.storage.secrets
+        else:
+            if not name:
+                raise ValueError("Dataset name must not be empty")
+            storage_config = storage
+            storage_secrets = None
 
-        storage_config = data.storage.to_config()
+        validated_storage = build_storage(
+            storage_config, secrets=storage_secrets
+        )
+        encrypted_secrets = _encrypt_storage_secrets(storage_secrets)
 
         async with session.begin_nested():
             outcome = await get_or_create_object(
                 session,
                 models.Dataset,
                 {
-                    "name": data.name,
-                    "description": data.description,
+                    "name": name,
+                    "description": description,
                     **kwargs,
                 },
-                data.name,
+                name,
                 models.Dataset.name,
             )
             if outcome.status == "existing":
                 raise db_exceptions.DuplicateObjectError(
-                    f"Dataset named {data.name} already exists"
+                    f"Dataset named {name} already exists"
                 )
             if outcome.obj is None:
                 raise db_exceptions.DataIntegrityError(
@@ -851,8 +987,9 @@ class DatasetAPI(
                 models.DatasetStorage,
                 {
                     "dataset_id": db_obj.id,
-                    "storage_type": data.storage.storage_type,
-                    "config": storage_config.model_dump(mode="json"),
+                    "storage_type": validated_storage.config.storage_type,
+                    "config": validated_storage.config.model_dump(mode="json"),
+                    "secrets": encrypted_secrets,
                 },
                 db_obj.id,
                 models.DatasetStorage.dataset_id,

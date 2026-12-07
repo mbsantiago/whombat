@@ -1,5 +1,6 @@
 """Tests for storage-backed audio loading through the Python API."""
 
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
@@ -14,9 +15,87 @@ from whombat.core.storages.exceptions import (
     StorageUnavailableError,
 )
 from whombat.core.storages.filesystem import LocalFilesystemStorage
+from whombat.core.storages.s3 import (
+    S3DatasetStorage,
+    S3DatasetStorageSecrets,
+)
 
 
 class TestLoadRecording:
+    async def test_reads_s3_recording_with_stored_credentials_without_dataset(
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+        dataset_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from cryptography.fernet import Fernet
+
+        key = Fernet.generate_key().decode("ascii")
+        monkeypatch.setenv("WHOMBAT_ENCRYPTION_KEYS", f'["{key}"]')
+        s3_dataset = await api.datasets.create(
+            session,
+            name="s3 dataset",
+            storage=schemas.DatasetStorageCreate(
+                config={
+                    "storage_type": "s3",
+                    "schema_version": 1,
+                    "bucket": "test-bucket",
+                    "region": "us-east-1",
+                },
+                secrets=S3DatasetStorageSecrets(
+                    access_key_id="test-access-key",
+                    secret_access_key="test-secret-key",
+                ),
+            ),
+        )
+        await api.datasets.remove_recording(session, dataset, "test_audio.wav")
+        await api.datasets.add_recording(
+            session,
+            s3_dataset,
+            dataset_recording,
+            "test_audio.wav",
+            verify=False,
+        )
+        source = (dataset_dir / "test_audio.wav").read_bytes()
+        observed = {}
+
+        def open_recording(storage: S3DatasetStorage, locator: str) -> BytesIO:
+            secrets = storage._secrets
+            assert secrets is not None
+            assert secrets.access_key_id is not None
+            assert secrets.secret_access_key is not None
+            observed["credentials"] = {
+                "profile": secrets.profile,
+                "access_key_id": secrets.access_key_id.get_secret_value(),
+                "secret_access_key": secrets.secret_access_key.get_secret_value(),
+            }
+            assert locator == "test_audio.wav"
+            return BytesIO(source)
+
+        monkeypatch.setattr(
+            S3DatasetStorage, "_build_filesystem", lambda *_args: object()
+        )
+        monkeypatch.setattr(
+            S3DatasetStorage, "has_locator", lambda *_args: True
+        )
+        monkeypatch.setattr(S3DatasetStorage, "open_recording", open_recording)
+        samples, samplerate = await api.audio.load_recording(
+            session, dataset_recording
+        )
+
+        expected, expected_rate = sf.read(
+            dataset_dir / "test_audio.wav", always_2d=True
+        )
+        assert observed["credentials"] == {
+            "profile": None,
+            "access_key_id": "test-access-key",
+            "secret_access_key": "test-secret-key",
+        }
+        assert samplerate == expected_rate
+        np.testing.assert_array_equal(samples, expected)
+
     async def test_reads_bound_recording_interval(
         self,
         session: AsyncSession,
@@ -66,10 +145,11 @@ class TestLoadRecording:
             session,
             name="other",
             storage=schemas.DatasetStorageCreate(
-                storage_type="local",
-                config=schemas.LocalDatasetStorageConfigCreate(
-                    base_dir=other_dir
-                ),
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": other_dir,
+                },
             ),
         )
         await api.datasets.add_recording(
@@ -113,9 +193,11 @@ class TestLoadRecording:
             session,
             name="accessible",
             storage=schemas.DatasetStorageCreate(
-                config=schemas.LocalDatasetStorageConfigCreate(
-                    base_dir=other_dir
-                )
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": other_dir,
+                }
             ),
         )
         await api.datasets.add_recording(

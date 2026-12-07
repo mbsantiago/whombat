@@ -24,6 +24,11 @@ typecheck:
 test:
     uv run pytest -n auto
 
+# Run the Moto-backed S3 integration suite
+test-s3-integration:
+    uv sync --all-extras --dev --locked
+    uv run pytest -m s3_integration -q
+
 check:
     uv run ruff check src tests
     uv run ruff format --check src tests

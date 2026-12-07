@@ -12,6 +12,7 @@ from whombat.core import files
 from whombat.core.storages.exceptions import (
     InvalidLocatorError,
     RecordingNotFoundError,
+    StorageConfigurationError,
     StoragePermissionError,
     StorageUnavailableError,
 )
@@ -321,7 +322,9 @@ class LocalFilesystemStorage:
 
     @classmethod
     def from_config(
-        cls, config: LocalDatasetStorageConfig | Mapping[str, object]
+        cls,
+        config: LocalDatasetStorageConfig | Mapping[str, object],
+        secrets: BaseModel | Mapping[str, object] | None = None,
     ) -> Self:
         """Create a local backend from a config model or mapping.
 
@@ -334,5 +337,14 @@ class LocalFilesystemStorage:
         -------
         Self
             Backend configured with the validated local root.
+
+        Raises
+        ------
+        StorageConfigurationError
+            If credentials are supplied to local storage.
         """
+        if secrets is not None:
+            raise StorageConfigurationError(
+                "Local storage does not support secrets"
+            )
         return cls(config=config)

@@ -18,11 +18,11 @@ from whombat.core import files
         "recording.ogg",
     ],
 )
-def test_is_audio_file(filename: str, tmp_path: Path):
-    """Test the function to check if a file is an audio file."""
+def test_is_supported_audio_extension(filename: str, tmp_path: Path):
+    """Recognize supported recording extensions regardless of case."""
     file_path = tmp_path / filename
     file_path.touch()
-    assert files.is_audio_file(file_path)
+    assert files.is_supported_audio_extension(file_path)
 
 
 @pytest.mark.parametrize(
@@ -35,11 +35,11 @@ def test_is_audio_file(filename: str, tmp_path: Path):
         "recording.csv",
     ],
 )
-def test_can_identiy_invalid_audio_files(filename: str, tmp_path: Path):
-    """Test the function to check if a file is an audio file."""
+def test_rejects_unsupported_audio_extensions(filename: str, tmp_path: Path):
+    """Reject extensions outside the supported recording list."""
     file_path = tmp_path / filename
     file_path.touch()
-    assert not files.is_audio_file(file_path)
+    assert not files.is_supported_audio_extension(file_path)
 
 
 def test_get_audio_files_propagates_missing_root(tmp_path: Path) -> None:
