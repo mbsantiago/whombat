@@ -93,9 +93,15 @@ class UserManager(
         request: Request | None = None,
     ) -> models.User:
         """Create an account, making public signup's first account an admin."""
-        manager_user_create = UserCreateForManager(
-            **user_create.create_update_dict()
-        )
+        if isinstance(user_create, fastapi_users_schemas.BaseUserCreate):
+            user_data = (
+                user_create.create_update_dict()
+                if safe
+                else user_create.create_update_dict_superuser()
+            )
+        else:
+            user_data = user_create.create_update_dict()
+        manager_user_create = UserCreateForManager(**user_data)
 
         if safe:
             await self._lock_first_user_creation()

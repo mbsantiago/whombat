@@ -35,6 +35,7 @@ class TestCreateUser:
         assert isinstance(user, schemas.SimpleUser)
         assert user.username == "test"
         assert user.email == "foo@gmail.com"
+        assert user.is_superuser is True
 
     @pytest.mark.parametrize(
         ("username", "email"),
