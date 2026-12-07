@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from whombat.routes.dependencies.auth import get_users_api
 from whombat.routes.dependencies.settings import WhombatSettings
 from whombat.routes.dependencies.users import UserManager, get_user_manager
-from whombat.schemas.users import User, UserCreate, UserUpdate
+from whombat.schemas.users import (
+    User,
+    UserCreate,
+    UserCreateForManager,
+    UserUpdate,
+)
 
 __all__ = [
     "get_users_router",
@@ -40,9 +45,14 @@ def get_users_router(settings: WhombatSettings) -> APIRouter:
                 detail="A first user has already been created.",
             )
 
-        # This is the first user, so make them an admin
-        data.is_superuser = True
-
-        return await user_manager.create(data, safe=True)
+        user_create = UserCreateForManager(
+            username=data.username,
+            name=data.name,
+            email=data.email,
+            password=data.password,
+            is_active=True,
+            is_superuser=True,
+        )
+        return await user_manager.create(user_create, safe=False)
 
     return users_router

@@ -1,0 +1,86 @@
+"""Tests for user-account routes."""
+
+from fastapi.testclient import TestClient
+
+FIRST_USER_URL = "/api/v1/users/first/"
+
+
+def first_user_payload(username: str, email: str) -> dict[str, object]:
+    return {
+        "username": username,
+        "email": email,
+        "name": "Instance Administrator",
+        "password": "Password123",
+    }
+
+
+async def test_first_user_is_an_active_admin_who_can_access_admin_routes(
+    client: TestClient,
+):
+    response = client.post(
+        FIRST_USER_URL,
+        json=first_user_payload("first_admin", "first-admin@example.org"),
+    )
+
+    assert response.status_code == 200, response.text
+    created_user = response.json()
+    assert created_user["is_active"] is True
+    assert created_user["is_superuser"] is True
+
+    login = client.post(
+        "/api/v1/auth/login",
+        data={"username": "first_admin", "password": "Password123"},
+    )
+    assert login.status_code == 204, login.text
+    cookie_name, cookie_value = (
+        login.headers["set-cookie"]
+        .split(";", maxsplit=1)[0]
+        .split("=", maxsplit=1)
+    )
+
+    admin_users = client.get(
+        "/api/v1/admin/users/",
+        cookies={cookie_name: cookie_value},
+    )
+
+    assert admin_users.status_code == 200, admin_users.text
+    assert len(admin_users.json()) == 1
+    assert admin_users.json()[0]["is_superuser"] is True
+
+
+async def test_first_user_route_rejects_creation_after_a_user_exists(
+    client: TestClient,
+):
+    first_response = client.post(
+        FIRST_USER_URL,
+        json=first_user_payload("first_admin", "first-admin@example.org"),
+    )
+    assert first_response.status_code == 200, first_response.text
+
+    second_response = client.post(
+        FIRST_USER_URL,
+        json=first_user_payload("second_admin", "second-admin@example.org"),
+    )
+
+    assert second_response.status_code == 401
+    assert (
+        second_response.json()["detail"]
+        == "A first user has already been created."
+    )
+
+
+async def test_regular_registration_creates_an_active_non_admin_by_default(
+    client: TestClient,
+):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": "regular_user",
+            "email": "regular@example.org",
+            "password": "Password123",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["is_active"] is True
+    assert response.json()["is_superuser"] is False

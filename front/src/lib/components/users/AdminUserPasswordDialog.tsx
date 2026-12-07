@@ -59,7 +59,7 @@ export default function AdminUserPasswordDialog({
       <Button
         type="button"
         variant="secondary"
-        mode="outline"
+        mode="text"
         onClick={showDialog}
       >
         Set password

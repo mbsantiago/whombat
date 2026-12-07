@@ -22,7 +22,6 @@ export const UserCreateSchema = z
     password: z.string(),
     password_confirm: z.string(),
     name: z.string(),
-    is_superuser: z.boolean().optional(),
   })
   .refine((data) => data.password === data.password_confirm, {
     message: "Passwords do not match",

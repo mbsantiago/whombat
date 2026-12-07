@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import exceptions, models, schemas
 from whombat.api import common
 from whombat.api.common import BaseAPI
+from whombat.schemas.users import UserCreateForManager
 from whombat.system.users import UserDatabase, UserManager
 
 __all__ = []
@@ -157,7 +158,7 @@ class UserAPI(
         user_manager = _get_user_manager(session)
         try:
             db_user = await user_manager.create(
-                schemas.UserCreate(
+                UserCreateForManager(
                     username=username,
                     password=password,
                     email=email,

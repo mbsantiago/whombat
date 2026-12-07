@@ -2,10 +2,16 @@
 
 import datetime
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi_users import schemas
-from pydantic import ConfigDict, EmailStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    field_validator,
+    model_validator,
+)
 
 from whombat.schemas.base import BaseSchema
 
@@ -30,11 +36,26 @@ class User(schemas.BaseUser[uuid.UUID]):
     created_on: datetime.datetime
 
 
-class UserCreate(schemas.BaseUserCreate):
-    """Schema for User objects created by the user."""
+class UserCreateForManager(schemas.BaseUserCreate):
+    """User creation data passed internally to the FastAPI Users manager."""
 
     username: str
     name: str | None = None
+
+
+class UserCreate(BaseModel):
+    """Public schema for account creation without access-control fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str
+    email: EmailStr
+    password: str
+    name: str | None = None
+
+    def create_update_dict(self) -> dict[str, Any]:
+        """Return fields the public registration endpoint may create."""
+        return self.model_dump(exclude_unset=True)
 
 
 class UserUpdate(schemas.BaseUserUpdate):
@@ -59,17 +80,9 @@ class AdminUserCreate(UserCreate):
 
     @model_validator(mode="after")
     def validate_creation_request(self):
-        """Require matching passwords and active, non-admin defaults."""
+        """Require matching passwords for a new account."""
         if self.password != self.password_confirm:
             raise ValueError("Passwords do not match.")
-        if (
-            self.is_active is not True
-            or self.is_superuser is not False
-            or self.is_verified is not False
-        ):
-            raise ValueError(
-                "Admin-created accounts must be active, non-admin, and unverified."
-            )
         return self
 
 
