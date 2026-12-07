@@ -93,17 +93,23 @@ class UserManager(
         request: Request | None = None,
     ) -> models.User:
         """Create an account, making public signup's first account an admin."""
+        manager_user_create = UserCreateForManager(
+            **user_create.create_update_dict()
+        )
+
         if safe:
             await self._lock_first_user_creation()
             if not await self.user_db.has_user():
-                user_create = UserCreateForManager(
-                    **user_create.create_update_dict(),
-                    is_active=True,
-                    is_superuser=True,
-                )
+                user_data = manager_user_create.create_update_dict()
+                user_data.update(is_active=True, is_superuser=True)
+                manager_user_create = UserCreateForManager(**user_data)
                 safe = False
 
-        return await super().create(user_create, safe=safe, request=request)
+        return await super().create(
+            manager_user_create,
+            safe=safe,
+            request=request,
+        )
 
     async def create_first_user(
         self,
