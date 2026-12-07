@@ -43,9 +43,13 @@ A dataset's storage settings tell Whombat where to look for its audio. The stora
 
 ## Creating and registering backends
 
-[`build_storage`][whombat.core.storages.registry.build_storage] accepts backend configuration and optional secrets as separate inputs. When creating a dataset, [`DatasetStorageCreate`][whombat.schemas.datasets.DatasetStorageCreate] accepts a backend's Pydantic config and secrets models directly, or accepts mappings. For saved dataset credentials, use [`DatasetAPI.update_storage_secrets`][whombat.api.datasets.DatasetAPI.update_storage_secrets]; the dataset API encrypts credentials before saving them and does not include them in normal dataset responses.
+[`build_storage`][whombat.core.storages.registry.build_storage] accepts backend configuration and optional plaintext secrets. Use [`build_storage_with_encrypted_secrets`][whombat.core.storages.registry.build_storage_with_encrypted_secrets] for credentials encrypted in a stored dataset-storage row; it safely decrypts and validates them before passing them to the backend. When creating a dataset, [`DatasetStorageCreate`][whombat.schemas.datasets.DatasetStorageCreate] accepts a backend's Pydantic config and secrets models directly, or accepts mappings. For saved dataset credentials, use [`DatasetAPI.update_storage_secrets`][whombat.api.datasets.DatasetAPI.update_storage_secrets]; the dataset API encrypts credentials before saving them and does not include them in normal dataset responses.
 
 ::: whombat.core.storages.registry.build_storage
+    options:
+        heading_level: 3
+
+::: whombat.core.storages.registry.build_storage_with_encrypted_secrets
     options:
         heading_level: 3
 

@@ -50,15 +50,15 @@ Fernet supplies authenticated encryption for small credential payloads and keeps
 Use a dedicated encryption key distinct from application token-signing keys.
 
 Deployments can set `WHOMBAT_ENCRYPTION_KEYS` at runtime to a JSON array of Fernet key strings, with the active key first, or supply the key ring through a read-only mounted secret file.
-The local fallback is a dedicated key file in Whombat’s app data directory, honoring `WHOMBAT_DATA_DIR`, with access restricted to the Whombat account (for example, `0600` on POSIX when Whombat creates the file).
+The local fallback is a dedicated key file in Whombat’s app data directory, honoring `WHOMBAT_DATA_DIR`. On POSIX, Whombat creates it with owner-only permissions (for example, `0600`); on Windows, the key file inherits its parent directory’s ACL. Operators using a custom or shared `WHOMBAT_DATA_DIR` on Windows must restrict that ACL to the Whombat account.
 Create the local key on first use when encrypting new secrets.
 If the key is missing or incorrect when reading an existing token, report a configuration error and preserve the stored value.
 Protect key backups separately from database backups: a copy of the entire app data directory can contain both the local key and the database.
 
 [`MultiFernet`](https://cryptography.io/en/stable/fernet/#multifernet) encrypts with the first key and can decrypt with any configured key.
-To rotate, put the new key first, retain the old key while a maintenance command re-encrypts stored values, and retire the old key once the data has been migrated.
-For a rolling deployment, first deploy both keys with the old one active so every instance can read both before any instance writes with the new key.
-Keep recovery keys for backups that still need them.
+For a rolling rotation, first distribute both keys with the old key active; finish switching every running instance to the new key active before rotating stored credentials.
+Run the rotation in a maintenance window with no concurrent stored-credential updates.
+Retain the old key through migration and as long as retained backups may need it; the rotation command does not identify which key encrypted a row or prove that no old-key ciphertext remains.
 See [OWASP’s key management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Key_Management_Cheat_Sheet.html) for key separation and lifecycle guidance.
 
 ## Verification and developer guidance

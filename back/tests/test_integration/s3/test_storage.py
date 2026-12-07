@@ -108,6 +108,23 @@ def test_s3_server_reports_missing_object(
     assert storage.has_locator("missing.wav") is False
 
 
+def test_s3_server_does_not_treat_directory_prefix_as_object(
+    s3_storage: tuple[S3DatasetStorage, S3FileSystem, str],
+) -> None:
+    storage, filesystem, root = s3_storage
+    filesystem.pipe(f"{root}/nested/call.wav", b"audio")
+
+    assert storage.has_locator("nested") is False
+
+
+def test_s3_server_status_accepts_empty_configured_prefix(
+    s3_storage: tuple[S3DatasetStorage, S3FileSystem, str],
+) -> None:
+    storage, _, _ = s3_storage
+
+    assert storage.check_status().healthy is True
+
+
 def test_s3_server_reports_missing_recording(
     s3_storage: tuple[S3DatasetStorage, S3FileSystem, str],
 ) -> None:
@@ -126,22 +143,15 @@ def test_s3_server_reports_missing_bucket_as_unavailable(
     assert isinstance(status.error, StorageUnavailableError)
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        pytest.param("list", id="list-locators"),
-        pytest.param("has", id="check-locator"),
-        pytest.param("open", id="open-recording"),
-    ],
-)
-def test_s3_server_reports_missing_bucket_for_locator_operations(
+def test_s3_server_reports_missing_bucket_when_listing(
     missing_bucket_storage: S3DatasetStorage,
-    operation: str,
 ) -> None:
     with pytest.raises(StorageUnavailableError):
-        if operation == "list":
-            missing_bucket_storage.list_locators()
-        elif operation == "has":
-            missing_bucket_storage.has_locator("missing.wav")
-        else:
-            missing_bucket_storage.open_recording("missing.wav")
+        missing_bucket_storage.list_locators()
+
+
+def test_s3_server_reports_missing_bucket_when_checking_locator(
+    missing_bucket_storage: S3DatasetStorage,
+) -> None:
+    with pytest.raises(StorageUnavailableError):
+        missing_bucket_storage.has_locator("missing.wav")

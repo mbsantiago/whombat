@@ -7,8 +7,6 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
-from whombat.system.data import get_app_data_dir
-
 __all__ = [
     "EncryptionConfigurationError",
     "decrypt",
@@ -71,6 +69,8 @@ def _read_key_file(path: Path, *, key_ring: bool) -> list[Fernet]:
 
 def _load_keys(*, create_local: bool) -> list[Fernet]:
     """Load configured, mounted, or local keys in precedence order."""
+    from whombat.system.data import get_app_data_dir
+
     configured = os.environ.get("WHOMBAT_ENCRYPTION_KEYS")
     if configured is not None:
         return _keys_from_json(configured)

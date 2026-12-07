@@ -15,6 +15,7 @@ from whombat.core.storages.filesystem import (
 )
 from whombat.core.storages.registry import (
     build_storage,
+    build_storage_with_encrypted_secrets,
     get_dataset_storage_config_model,
     get_dataset_storage_type,
     register_dataset_storage_type,
@@ -63,6 +64,7 @@ __all__ = [
     "StorageStatus",
     "StorageUnavailableError",
     "build_storage",
+    "build_storage_with_encrypted_secrets",
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",
     "register_built_in_dataset_storage_types",

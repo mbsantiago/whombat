@@ -51,6 +51,7 @@ from whombat.core.storages import (
     StorageConfigurationError,
     StorageError,
     build_storage,
+    build_storage_with_encrypted_secrets,
 )
 from whombat.filters.base import Filter
 from whombat.filters.recordings import DatasetFilter
@@ -77,20 +78,6 @@ def _encrypt_storage_secrets(
         for key, value in values.items()
     }
     return encrypt(json.dumps(normalized, ensure_ascii=False).encode("utf-8"))
-
-
-def _decrypt_storage_secrets(ciphertext: str) -> dict[str, object]:
-    try:
-        secrets = json.loads(decrypt(ciphertext).decode("utf-8"))
-    except (ValueError, TypeError, UnicodeDecodeError):
-        raise StorageConfigurationError(
-            "Stored dataset storage secrets are invalid"
-        ) from None
-    if not isinstance(secrets, dict):
-        raise StorageConfigurationError(
-            "Stored dataset storage secrets are invalid"
-        )
-    return secrets
 
 
 class _DatasetAOEFObject(AOEFObject):
@@ -163,19 +150,6 @@ class DatasetAPI(
     _model = models.Dataset
     _schema = schemas.Dataset
 
-    @staticmethod
-    def _build_storage_from_row(row: models.DatasetStorage) -> StorageBackend:
-        if row.config.get("storage_type") != row.storage_type:
-            raise StorageConfigurationError(
-                "Stored dataset storage type does not match its config"
-            )
-        secrets = (
-            _decrypt_storage_secrets(row.secrets)
-            if row.secrets is not None
-            else None
-        )
-        return build_storage(row.config, secrets=secrets)
-
     async def rotate_storage_secrets(
         self, session: AsyncSession
     ) -> StorageSecretRotationReport:
@@ -224,7 +198,13 @@ class DatasetAPI(
             models.DatasetStorage,
             models.DatasetStorage.dataset_id == dataset.id,
         )
-        return self._build_storage_from_row(row)
+        if row.config.get("storage_type") != row.storage_type:
+            raise StorageConfigurationError(
+                "Stored dataset storage type does not match its config"
+            )
+        return build_storage_with_encrypted_secrets(
+            row.config, encrypted_secrets=row.secrets
+        )
 
     async def get_recording(
         self,
@@ -344,12 +324,9 @@ class DatasetAPI(
                 "Dataset storage type cannot be changed"
             )
 
-        active_secrets = (
-            _decrypt_storage_secrets(row.secrets)
-            if row.secrets is not None
-            else None
+        replacement = build_storage_with_encrypted_secrets(
+            config_data, encrypted_secrets=row.secrets
         )
-        replacement = build_storage(config_data, secrets=active_secrets)
         row.config = replacement.config.model_dump(mode="json")
         await session.flush()
         return replacement

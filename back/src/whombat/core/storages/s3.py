@@ -258,23 +258,41 @@ class S3DatasetStorage:
                 ) from error
             raise StorageUnavailableError("S3 listing failed") from error
         root = f"{self._root()}/"
-        return sorted(
-            key[len(root) :]
-            for key in keys
-            if key.startswith(root) and files.is_supported_audio_extension(key)
-        )
+        locators: list[str] = []
+        for key in keys:
+            if not key.startswith(
+                root
+            ) or not files.is_supported_audio_extension(key):
+                continue
+            locator = key[len(root) :]
+            try:
+                self.normalize_locator(locator)
+            except InvalidLocatorError:
+                continue
+            locators.append(locator)
+        return sorted(locators)
 
     def has_locator(self, locator: str) -> bool:
         """Check object existence before opening it.
 
         Later lazy read or seek failures propagate from the underlying stream.
         """
-        key = self._full_key(locator)
+        self._full_key(locator)
+        key = (
+            f"{self._config.prefix}/{locator}"
+            if self._config.prefix
+            else locator
+        )
         try:
-            exists = bool(self._filesystem.exists(key))
-            if exists:
-                return True
-            self._filesystem.find(self._root())
+            response = self._filesystem.call_s3(
+                "list_objects_v2",
+                Bucket=self._config.bucket,
+                Prefix=key,
+                MaxKeys=1,
+            )
+            return any(
+                item.get("Key") == key for item in response.get("Contents", [])
+            )
         except FileNotFoundError as error:
             if self._is_missing_bucket(error):
                 raise StorageUnavailableError("S3 lookup failed") from error
@@ -293,7 +311,14 @@ class S3DatasetStorage:
     def check_status(self) -> StorageStatus:
         """Probe access to the configured bucket or prefix."""
         try:
-            self._filesystem.find(self._root())
+            self._filesystem.call_s3(
+                "list_objects_v2",
+                Bucket=self._config.bucket,
+                Prefix=(
+                    f"{self._config.prefix}/" if self._config.prefix else ""
+                ),
+                MaxKeys=1,
+            )
         except FileNotFoundError as error:
             if self._is_missing_bucket(error) or not self._config.prefix:
                 unavailable = StorageUnavailableError("S3 status check failed")

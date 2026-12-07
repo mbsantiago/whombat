@@ -1,17 +1,20 @@
 """Registry and factory helpers for dataset storage implementations."""
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Generic, Type
 
 from pydantic import BaseModel
 
+from whombat.core.encryption import decrypt
 from whombat.core.storages.exceptions import StorageConfigurationError
 from whombat.core.storages.types import DatasetStorage, StorageConfig
 from whombat.core.validation import validate_schema_input
 
 __all__ = [
     "build_storage",
+    "build_storage_with_encrypted_secrets",
     "get_dataset_storage_config_model",
     "get_dataset_storage_type",
     "register_dataset_storage_type",
@@ -118,6 +121,20 @@ def get_dataset_storage_type(storage_type: str) -> type[DatasetStorage] | None:
     return registration.storage_type
 
 
+def _deserialize_encrypted_secrets(ciphertext: str) -> dict[str, object]:
+    try:
+        secrets = json.loads(decrypt(ciphertext).decode("utf-8"))
+    except (ValueError, TypeError, UnicodeDecodeError):
+        raise StorageConfigurationError(
+            "Stored dataset storage secrets are invalid"
+        ) from None
+    if not isinstance(secrets, dict):
+        raise StorageConfigurationError(
+            "Stored dataset storage secrets are invalid"
+        )
+    return secrets
+
+
 def build_storage(
     config: BaseModel | Mapping[str, object],
     secrets: BaseModel | Mapping[str, object] | None = None,
@@ -169,3 +186,37 @@ def build_storage(
     return registration.storage_type.from_config(
         validated, secrets=validated_secrets
     )
+
+
+def build_storage_with_encrypted_secrets(
+    config: BaseModel | Mapping[str, object],
+    encrypted_secrets: str | None,
+) -> DatasetStorage:
+    """Construct a backend using credentials encrypted for storage.
+
+    Parameters
+    ----------
+    config
+        Backend configuration containing ``storage_type`` and
+        ``schema_version``.
+    encrypted_secrets
+        Optional Fernet-encrypted JSON credentials from a stored dataset
+        storage row.
+
+    Returns
+    -------
+    DatasetStorage
+        Backend instance configured for the requested storage type.
+
+    Raises
+    ------
+    StorageConfigurationError
+        If the type is unknown, fields are missing, or stored credentials are
+        invalid.
+    """
+    secrets = (
+        _deserialize_encrypted_secrets(encrypted_secrets)
+        if encrypted_secrets is not None
+        else None
+    )
+    return build_storage(config, secrets=secrets)

@@ -32,6 +32,13 @@ class FakeS3FileSystem:
             raise self.failure
         return False
 
+    def call_s3(self, method: str, **_kwargs: object) -> dict[str, object]:
+        if self.failure is not None:
+            raise self.failure
+        if method == "head_object":
+            raise FileNotFoundError("object not found")
+        return {"Contents": []}
+
 
 @pytest.fixture
 def fake_filesystem(monkeypatch: pytest.MonkeyPatch) -> FakeS3FileSystem:
@@ -84,8 +91,15 @@ def test_s3_missing_prefix_uses_only_prefix_scoped_requests(
             assert path.startswith(f"{root}/")
             return False
 
-        def ls(self, path: str) -> list[str]:
-            raise AssertionError("Storage checks must stay within the prefix")
+        def call_s3(self, method: str, **kwargs: object) -> dict[str, object]:
+            assert method == "list_objects_v2"
+            assert kwargs["Bucket"] == "bird-audio"
+            assert kwargs["MaxKeys"] == 1
+            assert kwargs["Prefix"] in {
+                "surveys/missing.wav",
+                "surveys/",
+            }
+            return {"Contents": []}
 
     filesystem = PrefixOnlyFileSystem()
     monkeypatch.setattr(
@@ -107,7 +121,7 @@ def test_s3_missing_prefix_uses_only_prefix_scoped_requests(
     filesystem.find_calls.clear()
 
     assert storage.check_status().healthy is True
-    assert filesystem.find_calls == [root]
+    assert filesystem.find_calls == []
 
 
 def test_s3_has_locator_reports_permission_errors(
