@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 from soundevent import data
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,13 +51,31 @@ def dataset_base_path(dataset: schemas.Dataset) -> Path:
 
 
 def storage_create(config, secrets=None) -> schemas.DatasetStorageCreate:
-    return schemas.DatasetStorageCreate(
-        config=config.model_dump(mode="json"),
-        secrets=dict(secrets) if secrets is not None else None,
-    )
+    return schemas.DatasetStorageCreate(config=config, secrets=secrets)
 
 
 class TestDatasetStorageConfig:
+    def test_create_storage_config_accepts_backend_models(
+        self,
+        s3_config: S3DatasetStorageConfig,
+        s3_secrets: S3DatasetStorageSecrets,
+    ) -> None:
+        storage = schemas.DatasetStorageCreate(
+            config=s3_config,
+            secrets=s3_secrets,
+        )
+
+        assert storage.config == s3_config.model_dump(mode="json")
+        assert storage.secrets == dict(s3_secrets)
+
+    def test_create_storage_config_requires_config(self) -> None:
+        with pytest.raises(ValidationError):
+            schemas.DatasetStorageCreate.model_validate({})
+
+    def test_create_storage_config_rejects_null_config(self) -> None:
+        with pytest.raises(ValidationError):
+            schemas.DatasetStorageCreate.model_validate({"config": None})
+
     def test_create_storage_config_accepts_unavailable_absolute_root(
         self, tmp_path: Path
     ) -> None:
@@ -1214,8 +1232,8 @@ def s3_config() -> S3DatasetStorageConfig:
 @pytest.fixture
 def s3_secrets() -> S3DatasetStorageSecrets:
     return S3DatasetStorageSecrets(
-        access_key_id=SecretStr("test-access-key"),
-        secret_access_key=SecretStr("test-secret-key"),
+        access_key_id="test-access-key",
+        secret_access_key="test-secret-key",
     )
 
 
@@ -1320,6 +1338,7 @@ class TestRotateStorageSecrets:
 
         assert report.rotated == 1
         assert report.failures == []
+        assert row.secrets is not None
         assert (
             row.secrets
             != Fernet(old_key.encode()).encrypt(b'{"token":"secret"}').decode()

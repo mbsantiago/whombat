@@ -1,9 +1,17 @@
 """Schemas for handling datasets."""
 
+from collections.abc import Mapping
 from enum import Enum
+from typing import overload
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from whombat.core.storages import (
     StorageConfigurationError,
@@ -35,6 +43,48 @@ class DatasetStorageCreate(BaseModel):
 
     secrets: dict[str, object] | None = None
     """Optional backend credentials, validated but never returned."""
+
+    @overload
+    def __init__(
+        self,
+        *,
+        config: Mapping[str, object],
+        secrets: BaseModel | Mapping[str, object] | None = None,
+    ) -> None: ...
+
+    @overload
+    def __init__(
+        self,
+        *,
+        config: BaseModel,
+        secrets: BaseModel | Mapping[str, object] | None = None,
+    ) -> None: ...
+
+    def __init__(
+        self,
+        *,
+        config: BaseModel | Mapping[str, object] | None = None,
+        secrets: BaseModel | Mapping[str, object] | None = None,
+        **extra: object,
+    ) -> None:
+        """Accept backend models or mappings as construction inputs."""
+        super().__init__(config=config, secrets=secrets, **extra)
+
+    @field_validator("config", mode="before")
+    @classmethod
+    def normalize_config_model(cls, value: object) -> object:
+        """Convert a backend config model to the mapping this schema stores."""
+        if isinstance(value, BaseModel):
+            return value.model_dump(mode="json")
+        return value
+
+    @field_validator("secrets", mode="before")
+    @classmethod
+    def normalize_secrets_model(cls, value: object) -> object:
+        """Convert a backend secrets model to the mapping this schema stores."""
+        if isinstance(value, BaseModel):
+            return dict(value)
+        return value
 
     @model_validator(mode="after")
     def validate_backend_input(self) -> "DatasetStorageCreate":

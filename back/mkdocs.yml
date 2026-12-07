@@ -25,6 +25,8 @@ nav:
       - Guides:
           - developer_guide/guides/index.md
           - Implementing a Storage Type: developer_guide/guides/storage-type.md
+          - Using S3-Compatible Dataset Storage: developer_guide/guides/s3-storage.md
+          - Protecting Saved Storage Credentials: developer_guide/guides/storage-secrets.md
       - Contributing: CONTRIBUTING.md
       - Code of Conduct: CODE_OF_CONDUCT.md
   - Reference:

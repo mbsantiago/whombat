@@ -122,9 +122,11 @@ class TestConfiguration:
                     await session.get(models.DatasetStorage, dataset.id)
                     for dataset in datasets
                 ]
-                assert all(row is not None for row in rows)
-                rows[0].secrets = valid_ciphertext
-                rows[1].secrets = invalid_ciphertext
+                first_row, second_row = rows
+                assert first_row is not None
+                assert second_row is not None
+                first_row.secrets = valid_ciphertext
+                second_row.secrets = invalid_ciphertext
                 await session.commit()
                 return [dataset.id for dataset in datasets]
 
