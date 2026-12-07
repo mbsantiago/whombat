@@ -55,8 +55,7 @@ jobs:
       - name: Run tests
         run: |
           cd back
-          uv run pytest -m "not s3_integration" \
-            --cov=src/whombat --cov-report=xml -n auto
+          uv run pytest --cov=src/whombat --cov-report=xml -n auto
 
       - name: "Create cache key for documentation"
         if: ${{ matrix.os == 'ubuntu-latest' }}
@@ -69,25 +68,6 @@ jobs:
           files: back/coverage.xml
           fail_ci_if_error: true
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-
-  test-s3-integration:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.13"
-          working-directory: back
-
-      - name: Install the project and S3 integration dependencies
-        working-directory: back
-        run: uv sync --all-extras --dev --group s3-integration --locked
-
-      - name: Run Moto S3 integration tests
-        working-directory: back
-        run: uv run pytest -m s3_integration -q
 
   test-frontend:
     runs-on: "ubuntu-latest"

@@ -5277,11 +5277,9 @@ postgre = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "moto", extra = ["server"] },
     { name = "pytest-alembic" },
     { name = "ruff" },
-]
-s3-integration = [
-    { name = "moto", extra = ["server"] },
 ]
 
 [package.metadata]
@@ -5325,10 +5323,10 @@ provides-extras = ["postgre", "dev"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "moto", extras = ["server"], specifier = ">=5.2.6,<6" },
     { name = "pytest-alembic", specifier = ">=0.12.1" },
     { name = "ruff", specifier = ">=0.14.3" },
 ]
-s3-integration = [{ name = "moto", extras = ["server"], specifier = ">=5.2.6,<6" }]
 
 [[package]]
 name = "wrapt"

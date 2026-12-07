@@ -113,9 +113,4 @@ just docs
 just guide
 ```
 
-> [!NOTE]
-> `just test` and `just check` run the regular suite.
-> However there are additional/extra test such as the S3 storage integration tests that are a bit more involved and thus are run separately.
-> Check the full list in the justfile to see them all, they are all prefixed with test.
-
 If you are working across both backend and frontend, use the repository root workflows described in the main `README.md`.

@@ -22,21 +22,21 @@ typecheck:
     uv run ty check src tests
 
 test:
-    uv run pytest -m "not s3_integration" -n auto
+    uv run pytest -n auto
 
 # Run the Moto-backed S3 integration suite
 test-s3-integration:
-    uv sync --all-extras --dev --group s3-integration --locked
+    uv sync --all-extras --dev --locked
     uv run pytest -m s3_integration -q
 
 check:
     uv run ruff check src tests
     uv run ruff format --check src tests
     uv run ty check src tests
-    uv run pytest -m "not s3_integration" --cov=src/whombat --cov-report=xml -n auto
+    uv run pytest --cov=src/whombat --cov-report=xml -n auto
 
 coverage:
-    uv run coverage run --source whombat -m pytest -m "not s3_integration"
+    uv run coverage run --source whombat -m pytest
     uv run coverage report -m
     uv run coverage html
 

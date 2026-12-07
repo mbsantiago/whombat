@@ -112,5 +112,4 @@ asyncio_default_fixture_loop_scope = "session"
 markers = ["s3_integration: S3 HTTP integration tests using Moto"]
 
 [dependency-groups]
-dev = ["pytest-alembic>=0.12.1", "ruff>=0.14.3"]
-s3-integration = ["moto[server]>=5.2.6,<6"]
+dev = ["moto[server]>=5.2.6,<6", "pytest-alembic>=0.12.1", "ruff>=0.14.3"]
