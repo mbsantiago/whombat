@@ -1,77 +1,66 @@
-import { defineConfig, devices } from "@playwright/test";
+import os from "node:os";
+import path from "node:path";
 
-/**
- * Read environment variables from file.
- * https://github.com/motdotla/dotenv
- */
-// require('dotenv').config();
+import { defineConfig, devices } from "playwright/test";
 
-/**
- * See https://playwright.dev/docs/test-configuration.
- */
+const FRONTEND_HOST = "127.0.0.1";
+const FRONTEND_PORT = 3100;
+const BACKEND_HOST = "127.0.0.1";
+const BACKEND_PORT = 5555;
+const FRONTEND_URL = `http://${FRONTEND_HOST}:${FRONTEND_PORT}`;
+const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
+const databasePath = path.join(os.tmpdir(), "whombat-e2e-default.db");
+const backendEnvironment = {
+  WHOMBAT_DB_URL:
+    process.env.WHOMBAT_DB_URL ?? `sqlite+aiosqlite:///${databasePath}`,
+  WHOMBAT_DEV: "true",
+  WHOMBAT_HOST: BACKEND_HOST,
+  WHOMBAT_DOMAIN: BACKEND_HOST,
+  WHOMBAT_CORS_ORIGINS: JSON.stringify([FRONTEND_URL]),
+  WHOMBAT_PORT: String(BACKEND_PORT),
+  WHOMBAT_OPEN_ON_STARTUP: "false",
+  WHOMBAT_LOG_TO_FILE: "false",
+  WHOMBAT_LOG_TO_STDOUT: "true",
+};
+
 export default defineConfig({
-  testDir: "./tests",
-  /* Run tests in files in parallel */
-  fullyParallel: true,
-  /* Fail the build on CI if you accidentally left test.only in the source code. */
+  testDir: "./tests/e2e",
+  fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  /* Retry on CI only */
-  retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
-  /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: "html",
-  /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "playwright-report", open: "never" }],
+  ],
   use: {
-    /* Base URL to use in actions like `await page.goto('/')`. */
-    // baseURL: 'http://127.0.0.1:3000',
-
-    /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
+    baseURL: FRONTEND_URL,
     trace: "on-first-retry",
   },
-
-  /* Configure projects for major browsers */
   projects: [
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
-
-    {
-      name: "firefox",
-      use: { ...devices["Desktop Firefox"] },
-    },
-
-    // {
-    //   name: 'webkit',
-    //   use: { ...devices['Desktop Safari'] },
-    // },
-
-    /* Test against mobile viewports. */
-    // {
-    //   name: 'Mobile Chrome',
-    //   use: { ...devices['Pixel 5'] },
-    // },
-    // {
-    //   name: 'Mobile Safari',
-    //   use: { ...devices['iPhone 12'] },
-    // },
-
-    /* Test against branded browsers. */
-    // {
-    //   name: 'Microsoft Edge',
-    //   use: { ...devices['Desktop Edge'], channel: 'msedge' },
-    // },
-    // {
-    //   name: 'Google Chrome',
-    //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
-    // },
   ],
-
-  /* Run your local dev server before starting the tests */
-  webServer: {
-    command: "npm run dev",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env.CI,
-  },
+  webServer: [
+    {
+      command: "uv run python tests/e2e/seed_admin.py && uv run whombat",
+      cwd: "../back",
+      url: `${BACKEND_URL}/docs`,
+      env: backendEnvironment,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: `pnpm exec next dev --hostname ${FRONTEND_HOST} --port ${FRONTEND_PORT}`,
+      url: FRONTEND_URL,
+      env: {
+        NEXT_PUBLIC_BACKEND_HOST: BACKEND_URL,
+        WHOMBAT_E2E: "true",
+      },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });
