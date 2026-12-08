@@ -17,11 +17,57 @@ export const DatasetSchema = z.object({
   created_on: z.coerce.date(),
 });
 
+export const LocalDatasetStorageConfigSchema = z.strictObject({
+  storage_type: z.literal("local"),
+  schema_version: z.literal(1),
+  base_dir: z.string(),
+});
+
+export const S3DatasetStorageConfigSchema = z.strictObject({
+  storage_type: z.literal("s3"),
+  schema_version: z.literal(1),
+  bucket: z.string(),
+  prefix: z.string().optional(),
+  endpoint_url: z.string().optional(),
+  region: z.string().optional(),
+});
+
+export const LocalDatasetStorageSecretsSchema = z.null();
+
+export const S3AccessKeySecretsSchema = z.strictObject({
+  access_key_id: z.string(),
+  secret_access_key: z.string(),
+});
+
+export const S3ProfileSecretsSchema = z.strictObject({
+  profile: z.string(),
+});
+
+export const S3DatasetStorageSecretsSchema = z.union([
+  S3AccessKeySecretsSchema,
+  S3ProfileSecretsSchema,
+  z.null(),
+]);
+
+export const DatasetStorageCreateSchema = z.union([
+  z.strictObject({
+    config: LocalDatasetStorageConfigSchema,
+    secrets: LocalDatasetStorageSecretsSchema,
+  }),
+  z.strictObject({
+    config: S3DatasetStorageConfigSchema,
+    secrets: S3DatasetStorageSecretsSchema,
+  }),
+]);
+
+export const DatasetStorageCheckSchema = z.object({
+  healthy: z.boolean(),
+});
+
 export const DatasetCreateSchema = z.object({
-  uuid: z.string().uuid().optional(),
   name: z.string().min(1),
-  audio_dir: z.string(),
   description: z.string().optional(),
+  storage: DatasetStorageCreateSchema,
 });
 
 export const DatasetUpdateSchema = z.object({

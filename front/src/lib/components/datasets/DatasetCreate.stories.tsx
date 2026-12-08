@@ -15,5 +15,6 @@ type Story = StoryObj<typeof DatasetCreate>;
 export const Primary: Story = {
   args: {
     onCreateDataset: fn(),
+    onTestStorageConnection: fn().mockResolvedValue(true),
   },
 };

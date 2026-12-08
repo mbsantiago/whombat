@@ -42,6 +42,9 @@ const backendEnvironment = {
   WHOMBAT_OPEN_ON_STARTUP: "false",
   WHOMBAT_LOG_TO_FILE: "false",
   WHOMBAT_LOG_TO_STDOUT: "true",
+  WHOMBAT_ENCRYPTION_KEYS: '["5nuSYYw8YsVv8IgVycvqPjTHOEDjTLTN1x3GI3J5xt8="]',
+  AWS_ACCESS_KEY_ID: "test",
+  AWS_SECRET_ACCESS_KEY: "test",
 };
 
 export default defineConfig({
@@ -70,6 +73,13 @@ export default defineConfig({
       cwd: "../back",
       url: `${BACKEND_URL}/docs`,
       env: backendEnvironment,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: "uv run moto_server -H 127.0.0.1 -p 5556",
+      cwd: "../back",
+      url: "http://127.0.0.1:5556",
       reuseExistingServer: false,
       timeout: 120_000,
     },

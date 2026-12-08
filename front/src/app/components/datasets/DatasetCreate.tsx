@@ -22,7 +22,7 @@ export default function DatasetCreate({
 
   const handleCreateProject = useCallback(
     async (data: DatasetCreate) => {
-      toast.promise(mutateAsync(data), {
+      return toast.promise(mutateAsync(data), {
         loading:
           "Creating dataset. Scanning files and creating metadata, please wait...",
         success: "Dataset created",
@@ -32,5 +32,10 @@ export default function DatasetCreate({
     [mutateAsync],
   );
 
-  return <DatasetCreateBase onCreateDataset={handleCreateProject} />;
+  return (
+    <DatasetCreateBase
+      onCreateDataset={handleCreateProject}
+      onTestStorageConnection={api.datasets.testStorageConnection}
+    />
+  );
 }

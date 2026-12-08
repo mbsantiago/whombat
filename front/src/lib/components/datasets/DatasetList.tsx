@@ -40,6 +40,7 @@ export default function DatasetList({
           key="create"
           mode="text"
           title="Create Dataset"
+          width="w-full max-w-5xl"
           label={
             <>
               <AddIcon className="inline-block w-4 h-4 align-middle" /> Create
