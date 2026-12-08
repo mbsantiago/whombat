@@ -3,13 +3,30 @@ import { useFormContext } from "react-hook-form";
 import type { UseFormRegisterReturn } from "react-hook-form";
 
 import type { DatasetCreateFormValues } from "@/lib/components/datasets/datasetCreateForm";
-import { Group, Input } from "@/lib/components/inputs/index";
+import { CardOptions, Group, Input } from "@/lib/components/inputs/index";
 
-import S3AuthMethodSelector from "./S3AuthMethodSelector";
 import {
   createS3AuthenticationFormValues,
   type S3AuthMethod,
 } from "./s3StorageForm";
+
+const AUTH_METHODS = [
+  {
+    value: "accessKeys",
+    label: "Access keys",
+    description: "Enter an access key ID and secret access key.",
+  },
+  {
+    value: "profile",
+    label: "AWS profile",
+    description: "Use a named profile configured on the server.",
+  },
+  {
+    value: "ambient",
+    label: "Ambient credentials",
+    description: "Use the server's default AWS credential chain.",
+  },
+] as const;
 
 /** Fields, auth selection, and validation for S3-compatible storage. */
 export default function S3StorageCreate({
@@ -49,55 +66,66 @@ export default function S3StorageCreate({
         type="hidden"
         {...register("storage.authentication.method", { value: authMethod })}
       />
-      <Group
-        name="bucket"
-        label="Bucket"
-        help="S3 bucket name."
-        error={getFieldState("storage.config.bucket").error?.message}
-      >
-        <Input
-          id="bucket"
-          {...registerConnectionField(
-            register("storage.config.bucket", {
-              value: "",
-              required: "Bucket is required",
-            }),
-          )}
-        />
-      </Group>
-      <Group
-        name="prefix"
-        label="Prefix"
-        help="Optional path prefix within the bucket."
-      >
-        <Input
-          id="prefix"
-          {...registerConnectionField(
-            register("storage.config.prefix", { value: "" }),
-          )}
-        />
-      </Group>
-      <Group
-        name="endpointUrl"
-        label="Endpoint URL"
-        help="Optional S3-compatible endpoint."
-      >
-        <Input
-          id="endpointUrl"
-          {...registerConnectionField(
-            register("storage.config.endpointUrl", { value: "" }),
-          )}
-        />
-      </Group>
-      <Group name="region" label="Region" help="Optional AWS region.">
-        <Input
-          id="region"
-          {...registerConnectionField(
-            register("storage.config.region", { value: "" }),
-          )}
-        />
-      </Group>
-      <S3AuthMethodSelector value={authMethod} onChange={changeAuthMethod} />
+      <div className="grid grid-cols-1 gap-x-4 lg:grid-cols-2">
+        <Group
+          name="bucket"
+          label="Bucket"
+          help="S3 bucket name."
+          error={getFieldState("storage.config.bucket").error?.message}
+        >
+          <Input
+            id="bucket"
+            {...registerConnectionField(
+              register("storage.config.bucket", {
+                value: "",
+                required: "Bucket is required",
+              }),
+            )}
+          />
+        </Group>
+        <Group
+          name="prefix"
+          label="Prefix"
+          help="Only recordings under this path are included. Leave blank to include the whole bucket."
+        >
+          <Input
+            id="prefix"
+            {...registerConnectionField(
+              register("storage.config.prefix", { value: "" }),
+            )}
+          />
+        </Group>
+      </div>
+      <div className="grid grid-cols-1 gap-x-4 lg:grid-cols-2">
+        <Group name="region" label="Region" help="Optional AWS region.">
+          <Input
+            id="region"
+            {...registerConnectionField(
+              register("storage.config.region", { value: "" }),
+            )}
+          />
+        </Group>
+        <Group
+          name="endpointUrl"
+          label="Endpoint URL"
+          help="Use this URL for S3-compatible services that do not use the standard AWS endpoint, such as MinIO."
+        >
+          <Input
+            id="endpointUrl"
+            {...registerConnectionField(
+              register("storage.config.endpointUrl", { value: "" }),
+            )}
+          />
+        </Group>
+      </div>
+      <CardOptions
+        legend="Authentication"
+        name="s3-auth-method"
+        options={AUTH_METHODS}
+        value={authMethod}
+        onChange={changeAuthMethod}
+        columns={3}
+      />
       {authMethod === "ambient" ? null : authMethod === "profile" ? (
         <Group
           name="profile"
@@ -116,7 +144,7 @@ export default function S3StorageCreate({
           />
         </Group>
       ) : (
-        <>
+        <div className="grid grid-cols-1 gap-x-4 lg:grid-cols-2">
           <Group
             name="accessKeyId"
             label="Access Key ID"
@@ -156,7 +184,7 @@ export default function S3StorageCreate({
               )}
             />
           </Group>
-        </>
+        </div>
       )}
     </div>
   );

@@ -8,14 +8,35 @@ import {
   DatasetStorageFormSchema,
   type DatasetCreateFormValues,
 } from "@/lib/components/datasets/datasetCreateForm";
-import DatasetStorageSelector, {
-  type DatasetStorageType,
-} from "@/lib/components/datasets/storages/DatasetStorageSelector";
 import LocalStorageCreate from "@/lib/components/datasets/storages/LocalStorageCreate";
 import S3StorageCreate from "@/lib/components/datasets/storages/S3StorageCreate";
-import { Group, Input, Submit, TextArea } from "@/lib/components/inputs/index";
+import { DatasetIcon, LinkIcon } from "@/lib/components/icons";
+import {
+  CardOptions,
+  Group,
+  Input,
+  Submit,
+  TextArea,
+} from "@/lib/components/inputs/index";
 import Button from "@/lib/components/ui/Button";
 import type { DatasetCreate } from "@/lib/types";
+
+const STORAGE_OPTIONS = [
+  {
+    value: "local",
+    label: "Local",
+    description: "Use recordings from a folder on this computer.",
+    icon: DatasetIcon,
+  },
+  {
+    value: "s3",
+    label: "S3",
+    description: "Read recordings from an S3-compatible bucket.",
+    icon: LinkIcon,
+  },
+] as const;
+
+type DatasetStorageType = (typeof STORAGE_OPTIONS)[number]["value"];
 
 const DEFAULT_VALUES = {
   name: "",
@@ -132,13 +153,17 @@ export default function CreateDataset({
           <TextArea id="description" {...register("description")} />
         </Group>
         <input type="hidden" {...register("storage.type")} />
-        <DatasetStorageSelector
+        <CardOptions
+          legend="Storage backend"
+          name="dataset-storage-type"
+          options={STORAGE_OPTIONS}
           value={storageType}
           onChange={(value) => {
             onStorageChange();
             setStorageType(value);
             setValue("storage.type", value, { shouldValidate: true });
           }}
+          columns={2}
         />
         {selectedStorageForm}
         <div className="flex flex-col items-start gap-2">

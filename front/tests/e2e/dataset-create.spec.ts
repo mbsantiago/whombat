@@ -51,6 +51,17 @@ async function expectCreationResponse(page: Page) {
   );
 }
 
+async function expectSameRow(page: Page, first: string, second: string) {
+  const firstBox = await page.getByLabel(first, { exact: true }).boundingBox();
+  const secondBox = await page
+    .getByLabel(second, { exact: true })
+    .boundingBox();
+
+  expect(firstBox).not.toBeNull();
+  expect(secondBox).not.toBeNull();
+  expect(Math.abs(firstBox!.y - secondBox!.y)).toBeLessThan(8);
+}
+
 test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
@@ -82,6 +93,7 @@ test("creates a local dataset and registers its recordings", async ({
 });
 
 test("creates an S3 dataset and registers its recordings", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const name = uniqueName("S3");
   const bucket = `whombat-e2e-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const bucketResponse = await page.request.put(`${S3_ENDPOINT}/${bucket}`);
@@ -104,6 +116,22 @@ test("creates an S3 dataset and registers its recordings", async ({ page }) => {
     exact: true,
   });
   await expect(bucketInput).toBeVisible();
+  const dialogBox = await page.getByRole("dialog").boundingBox();
+  expect(dialogBox?.width).toBeGreaterThan(900);
+  await expectSameRow(page, "Bucket", "Prefix");
+  await expectSameRow(page, "Region", "Endpoint URL");
+  await expectSameRow(page, "Access Key ID", "Secret Access Key");
+
+  await page.setViewportSize({ width: 800, height: 900 });
+  const bucketBox = await page
+    .getByLabel("Bucket", { exact: true })
+    .boundingBox();
+  const prefixBox = await page
+    .getByLabel("Prefix", { exact: true })
+    .boundingBox();
+  expect(prefixBox!.y).toBeGreaterThan(bucketBox!.y);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await bucketInput.fill(bucket);
   await page.getByLabel("Endpoint URL").fill(S3_ENDPOINT);
   await page.getByLabel("Region").fill("us-east-1");
