@@ -1,6 +1,7 @@
-import { FC, FormEvent, useCallback, useMemo } from "react";
+import { FC, useCallback, useMemo } from "react";
 import toast from "react-hot-toast";
 
+import api from "@/app/api";
 import FilterBar from "@/lib/components/filters/FilterBar";
 import FilterButton from "@/lib/components/filters/FilterButton";
 import taskFilterDefs from "@/lib/components/filters/tasks";
@@ -65,11 +66,7 @@ const SHORTCUTS: Shortcut[] = [
   },
 ];
 
-function SearchTask({
-  onSubmit,
-}: {
-  onSubmit: (value: string | FormEvent<HTMLInputElement>) => void;
-}) {
+function SearchTask({ onSubmit }: { onSubmit: (value: string) => void }) {
   return (
     <Dialog
       mode="text"
@@ -82,11 +79,14 @@ function SearchTask({
         <div className="flex flex-col gap-2 w-full">
           <div className="space-y-1">
             <p className="text-sm leading-relaxed text-stone-500 dark:text-stone-400">
-              Search for a task by its UUID. Paste the UUID in the search bar
-              and press enter to navigate to the task.
+              Paste an annotation task UUID or sound event annotation UUID to
+              open its task.
             </p>
           </div>
-          <Search placeholder="Task UUID" onSubmit={onSubmit} />
+          <Search
+            placeholder="Task or sound event annotation UUID"
+            onSubmit={(value) => onSubmit(String(value))}
+          />
         </div>
       )}
     </Dialog>
@@ -168,15 +168,21 @@ export default function AnnotationProgress({
   } = useMemo(() => computeAnnotationTasksProgress(tasks), [tasks]);
 
   const handleSearch = useCallback(
-    (value: string | FormEvent<HTMLInputElement>) => {
-      let task = tasks.find((t) => t.uuid === value);
-
-      if (task == null) {
-        toast.error("Task not found");
-        return;
+    async (value: string) => {
+      const uuid = value.trim();
+      let task = tasks.find((item) => item.uuid === uuid);
+      try {
+        if (task == null) {
+          try {
+            task = await api.annotationTasks.get(uuid);
+          } catch {
+            task = await api.soundEventAnnotations.getAnnotationTask(uuid);
+          }
+        }
+        onGoToTask?.(task);
+      } catch {
+        toast.error("No task found for that UUID");
       }
-
-      onGoToTask?.(task);
     },
     [tasks, onGoToTask],
   );
