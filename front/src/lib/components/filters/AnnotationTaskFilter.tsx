@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 
 import * as input from "@/lib/components/inputs";
+import Search from "@/lib/components/inputs/Search";
 import * as ui from "@/lib/components/ui";
 import type * as types from "@/lib/types";
 
@@ -33,6 +34,23 @@ export default function AnnotationTaskFilter({
           onChangeField={onChangeField}
           TagSearchBar={TagSearchBar}
         />
+      </div>
+      <div className="flex flex-row flex-wrap">
+        <input.Group
+          name="recording_path"
+          label="Recording path"
+          help="Show tasks whose dataset recording path contains this text."
+        >
+          <Search
+            label="Recording path"
+            placeholder="Search recording paths..."
+            value={filter.search_recordings ?? ""}
+            onChange={(value) => {
+              if (value) onChangeField?.("search_recordings", value);
+              else onClearField?.("search_recordings");
+            }}
+          />
+        </input.Group>
       </div>
     </ui.Card>
   );
