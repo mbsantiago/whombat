@@ -4,9 +4,10 @@ import importlib
 import pkgutil
 import warnings
 from types import ModuleType
-from typing import Generator
+from typing import Generator, Sequence
 
 from fastapi import APIRouter, FastAPI
+from fastapi.params import Depends
 from fastapi.staticfiles import StaticFiles
 
 __all__ = [
@@ -49,7 +50,12 @@ def load_plugins() -> Generator[tuple[str, ModuleType], None, None]:
         yield name[8:], module
 
 
-def add_plugin_routes(app: FastAPI, name: str, plugin: ModuleType) -> None:
+def add_plugin_routes(
+    app: FastAPI,
+    name: str,
+    plugin: ModuleType,
+    dependencies: Sequence[Depends] | None = None,
+) -> None:
     """Add a plugin's route to the app.
 
     Parameters
@@ -60,6 +66,9 @@ def add_plugin_routes(app: FastAPI, name: str, plugin: ModuleType) -> None:
         The name of the plugin.
     plugin : ModuleType
         The plugin module.
+    dependencies : Sequence[Depends], optional
+        Dependencies applied to every route of the plugin, such as the
+        authentication requirement.
 
     Notes
     -----
@@ -71,7 +80,11 @@ def add_plugin_routes(app: FastAPI, name: str, plugin: ModuleType) -> None:
         plugin.module.router, APIRouter
     ):
         return
-    app.include_router(plugin.module.router, prefix=f"/plugins/routes/{name}")
+    app.include_router(
+        plugin.module.router,
+        prefix=f"/plugins/routes/{name}",
+        dependencies=dependencies,
+    )
 
 
 def get_plugin_page_url(name: str) -> str:

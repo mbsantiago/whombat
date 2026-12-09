@@ -12,6 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import api, schemas
 
 
+@pytest.fixture(autouse=True)
+def _signed_in(client: TestClient, cookies: dict[str, str]) -> None:
+    """Send the session cookie with every request in this module."""
+    client.cookies.update(cookies)
+
+
 def _audio_url(
     action: str, recording: schemas.Recording, dataset: schemas.Dataset | None
 ) -> str:
