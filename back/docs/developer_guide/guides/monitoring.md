@@ -14,8 +14,8 @@ Sentry shows unhandled errors with stack traces, slow requests, and the
 database queries inside each request.
 
 1. Create a project in Sentry (or your self-hosted Sentry) and copy its DSN.
-2. Make sure the `sentry` extra is installed. The Docker image already has it.
-   Otherwise run `pip install whombat[sentry]`.
+2. Make sure the `sentry` extra is installed. It installs Sentry SDK 3. The
+   Docker image already has it. Otherwise run `pip install whombat[sentry]`.
 3. Set the DSN before starting Whombat. With Docker Compose, add it to your
    `.env` file:
 
@@ -44,10 +44,10 @@ keeps running without Sentry.
 - Request routes, status codes, timings, and database query text with
   placeholders, such as `WHERE user.username = ?`.
 
-Query parameter values, request bodies, cookies, headers and user details are
-not sent. Values that appear inside an error message, such as a file path, are
-still included, so keep this in mind when choosing between Sentry's hosted
-service and your own instance.
+Query parameter values, request bodies, cookies, request headers, URL query
+string values and user details are not sent. Values that appear inside an error
+message, such as a file path, are still included, so keep this in mind when
+choosing between Sentry's hosted service and your own instance.
 
 ## Local query logging
 
@@ -63,7 +63,7 @@ Set the `WHOMBAT_QUERY_MONITORING` environment variable before starting
 Whombat:
 
 ```bash
-WHOMBAT_QUERY_MONITORING=true whombat run
+WHOMBAT_QUERY_MONITORING=true whombat
 ```
 
 You can also set `query_monitoring` to `true` in the Whombat settings file.
