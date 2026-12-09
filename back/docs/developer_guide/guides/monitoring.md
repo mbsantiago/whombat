@@ -43,11 +43,23 @@ keeps running without Sentry.
   Whombat version.
 - Request routes, status codes, timings, and database query text with
   placeholders, such as `WHERE user.username = ?`.
+- Log messages. Error logs (`logger.error` and `logger.exception`) are sent as
+  events. INFO and WARNING logs are kept as breadcrumbs, the trail of what
+  happened before an error. Debug logs are not sent. Output from local query
+  logging is never sent.
 
 Query parameter values, request bodies, cookies, request headers, URL query
 string values and user details are not sent. Values that appear inside an error
 message, such as a file path, are still included, so keep this in mind when
 choosing between Sentry's hosted service and your own instance.
+
+!!! warning "Keep user data out of log messages"
+
+    Log messages are sent to Sentry exactly as written, and Sentry's data
+    settings cannot filter them. When you add a `logger.info`, `logger.warning`
+    or `logger.error` call, never include user data in the message or its
+    arguments: usernames, email addresses, annotation content, file paths from
+    a user's data, or query values. Log identifiers or counts instead.
 
 ## Local query logging
 

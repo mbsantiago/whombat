@@ -38,6 +38,7 @@ def init_sentry(settings: Settings, **options: Any) -> bool:
     try:
         import sentry_sdk
         from sentry_sdk.integrations.logging import (
+            LoggingIntegration,
             ignore_logger,
             ignore_logger_for_events,
         )
@@ -51,7 +52,20 @@ def init_sentry(settings: Settings, **options: Any) -> bool:
 
     # NOTE: The FastAPI, Starlette and SQLAlchemy integrations are enabled
     # automatically by the SDK, so unhandled request errors are reported and
-    # slow queries show up in traces.
+    # slow queries show up in traces. Logging is not, so it is enabled here:
+    # error logs become events and INFO and WARNING logs are kept as
+    # breadcrumbs, the trail of what happened before an error. Logs are not
+    # sent to the separate Sentry Logs product (`level=None`).
+    # Log messages are sent as written, so they must not contain user data.
+    integrations = [
+        LoggingIntegration(
+            level=None,
+            event_level=logging.ERROR,
+            breadcrumb_level=logging.INFO,
+        ),
+        *options.pop("integrations", []),
+    ]
+
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         environment=settings.sentry_environment,
@@ -70,6 +84,7 @@ def init_sentry(settings: Settings, **options: Any) -> bool:
             "database_query_data": False,
             "stack_frame_variables": False,
         },
+        integrations=integrations,
         **options,
     )
 

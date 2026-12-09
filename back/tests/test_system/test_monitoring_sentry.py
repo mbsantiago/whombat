@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 import sentry_sdk
 from fastapi.testclient import TestClient
-from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.transport import Transport
 
 from whombat.system import create_app
@@ -145,11 +144,7 @@ def test_traces_include_queries_without_private_data(
 def test_local_query_monitoring_logs_are_not_sent_to_sentry(
     test_settings: Settings, transport: CapturingTransport
 ):
-    # The logging integration is off by default, but turning it on must not
-    # send local query monitoring output as breadcrumbs or events.
-    assert sentry.init_sentry(
-        sentry_settings(test_settings), integrations=[LoggingIntegration()]
-    )
+    assert sentry.init_sentry(sentry_settings(test_settings))
 
     monitoring_logger = logging.getLogger(local.LOGGER_NAME)
     monitoring_logger.warning("Slow query: SELECT private_column FROM t")
@@ -159,6 +154,38 @@ def test_local_query_monitoring_logs_are_not_sent_to_sentry(
     sentry_sdk.flush()
     (event,) = transport.events
     assert "private_column" not in str(event)
+
+
+def test_error_logs_are_reported_as_events(
+    test_settings: Settings, transport: CapturingTransport
+):
+    assert sentry.init_sentry(sentry_settings(test_settings))
+
+    logging.getLogger("whombat.test").error("Something failed")
+
+    sentry_sdk.flush()
+    (event,) = transport.events
+    assert event["logentry"]["message"] == "Something failed"
+
+
+def test_info_and_warning_logs_are_kept_as_breadcrumbs(
+    test_settings: Settings, transport: CapturingTransport
+):
+    assert sentry.init_sentry(sentry_settings(test_settings))
+
+    logging.getLogger("whombat.test").debug("not recorded")
+    logging.getLogger("whombat.test").info("first step")
+    logging.getLogger("whombat.test").warning("second step")
+    sentry_sdk.capture_exception(RuntimeError("boom"))
+
+    sentry_sdk.flush()
+    (event,) = transport.events
+    messages = [
+        crumb.get("message") for crumb in event["breadcrumbs"]["values"]
+    ]
+    assert "first step" in messages
+    assert "second step" in messages
+    assert "not recorded" not in messages
 
 
 def test_sample_rate_must_be_a_fraction():
