@@ -1,5 +1,15 @@
 # Use S3 dataset storage with encrypted credentials
 
+## Status
+
+Accepted
+
+## Date
+
+2026-12-05
+
+## Decision
+
 Whombat datasets can reference recordings that are already in an S3-compatible bucket.
 A built-in S3 backend will let the Python API discover and read those recordings using the same storage interface as local audio.
 Whombat will encrypt any credentials it saves so that a database-only disclosure does not reveal access keys.
