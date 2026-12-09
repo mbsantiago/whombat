@@ -4,11 +4,10 @@ repos:
   - repo: local
     hooks:
       - id: format-python
-        name: Format Python (uv format)
-        entry: uv --directory back format -- src tests
+        name: Format Python
+        entry: uv run --project back ruff format
         language: system
         files: ^back/.*\.py$
-        pass_filenames: false
       - id: format-typescript
         name: Format TypeScript (vp fmt)
         entry: pnpm --dir front run format

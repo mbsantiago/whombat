@@ -2,5 +2,7 @@
 just = "latest"
 node = "26"
 pnpm = "latest"
+pre-commit = "latest"
 python = "3.14"
+rumdl = "latest"
 uv = "latest"

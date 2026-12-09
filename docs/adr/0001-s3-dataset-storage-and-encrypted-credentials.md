@@ -8,6 +8,12 @@ Accepted
 
 2026-12-05
 
+## Context
+
+Researchers often keep recordings in S3-compatible buckets rather than on a local disk.
+Whombat needs to list and read that audio through the same interface it uses for local files.
+To reach private buckets, Whombat has to save access credentials, which must not be exposed if only the database leaks.
+
 ## Decision
 
 Whombat datasets can reference recordings that are already in an S3-compatible bucket.
@@ -79,3 +85,11 @@ Python API tests cover saving and reopening a dataset with explicit credentials,
 
 The Developer Guide will explain how to configure AWS S3 and a compatible service, scope bucket listing and object reads to the dataset prefix, select an authentication method, and manage the encryption key ring.
 Upload and other write operations are a separate storage-interface decision.
+
+## Consequences
+
+- Datasets can use S3-compatible storage, and `s3fs` becomes a dependency of the backend.
+- Saved credentials depend on an encryption key ring.
+  Operators must protect and back up keys separately from database backups, and rotate them in a maintenance window.
+- A missing or incorrect key makes stored credentials unreadable until it is restored, and Whombat preserves the stored value instead of discarding it.
+- Whombat reads from S3 only; uploading and other write operations need a separate storage-interface decision.

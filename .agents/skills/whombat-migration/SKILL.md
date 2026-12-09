@@ -11,16 +11,29 @@ Migrations live in `back/src/whombat/migrations/versions/` and run automatically
 ## Steps
 
 1. Change the model in `back/src/whombat/models/`.
-2. Create the revision from `back/`.
-   The database URL comes from Whombat settings, not `alembic.ini`, so point it at a scratch SQLite file that is already migrated to the current head (never at `back/whombat.db`): `WHOMBAT_DB_URL=sqlite+aiosqlite:////path/to/scratch.db uv run alembic revision --autogenerate -m "add thing"`.
-   If the scratch database is not at head, create it first with `uv run alembic upgrade head` using the same variable.
-   Confirm the URL format against `validate_database_url` in `whombat/system/database.py` if the command fails.
+
+2. Create the revision from `back/` against a scratch data directory.
+   Whombat reads its database URL from its settings, which it saves to `settings.json` in the data directory on first use.
+   Set `WHOMBAT_DATA_DIR` to an empty temporary directory so the settings file and database both stay out of your real data (and never use `back/whombat.db`).
+   Bring that database to the current head, then generate the revision:
+
+   ```bash
+   export WHOMBAT_DATA_DIR=$(mktemp -d)
+   uv run alembic upgrade head
+   uv run alembic revision --autogenerate -m "add thing"
+   ```
+
+   Delete the scratch directory when you are done.
+
 3. Read the generated file.
    Autogenerate misses data backfills, server defaults, and SQLite limitations, so edit it by hand.
    Use batch operations for SQLite-incompatible alterations, and write backfills for existing rows.
+
 4. Keep the docstring header (`Revision ID`, `Revises`) and write a real `downgrade()`.
+
 5. Make sure there is exactly one head: `uv run alembic heads`.
    After merging `dev`, two heads mean the later migration must be re-pointed at the other's revision.
+
 6. Never edit a migration already merged to `dev` or `main`; add a new one.
 
 ## Tests

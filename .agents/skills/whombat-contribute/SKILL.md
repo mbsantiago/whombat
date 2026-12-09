@@ -25,9 +25,10 @@ Following it keeps changes small, checked, and easy to review.
 
 ## 3. Set up once
 
+- Have the tools in `mise.toml` available: `just install-tools` installs them with [mise](https://mise.jdx.dev), or install them yourself by any other means.
 - Install dependencies with `just install`.
 - Install the pre-commit hook with `just install-hooks`.
-  On each commit it runs the Python formatter (`uv format`) and the TypeScript formatter (`vp fmt`).
+  On each commit it runs the Python formatter (Ruff) and the TypeScript formatter (`vp fmt`).
   If a hook reformats files, review the changes, stage them, and commit again.
 
 ## 4. Build the change

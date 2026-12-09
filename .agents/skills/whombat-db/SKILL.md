@@ -14,6 +14,9 @@ Following one set of conventions lets callers, routes, and tests predict how an 
   Never open a session inside an API method.
 - API methods flush so results and constraint errors surface immediately, and leave committing to the caller.
   Routes commit after a successful write.
+- The older `create_object` and `update_object` helpers in `api/common/utils.py` roll back the whole session when a write hits an integrity error.
+  Earlier uncommitted writes in that session are lost, so don't rely on partial progress surviving a failed create or update.
+  When migrating these helpers to `whombat.core.db`, decide whether to keep that behavior.
 
 ## Shared database code
 
@@ -49,10 +52,15 @@ Following one set of conventions lets callers, routes, and tests predict how an 
 | --- | --- |
 | `get`, `find`, `update`, or `delete` matches nothing | `whombat.exceptions.NotFoundError` |
 | `create` or `update` collides with a unique constraint | `whombat.core.db.exceptions.DuplicateObjectError` (`UserAlreadyExists` for users) |
-| A constraint stops an operation that is not a duplicate | `whombat.core.db.exceptions.DataIntegrityError` |
+| An operation checks a constraint itself and finds it violated, as in `api/recordings.py` | `whombat.core.db.exceptions.DataIntegrityError` |
+
+The current `create_object` and `update_object` helpers map every `IntegrityError` to `DuplicateObjectError`, including non-unique constraint failures, so treat `DuplicateObjectError` from them as "likely a duplicate".
 
 - `create` raises for duplicate identities.
-  `get_or_create` returns the existing object or creates one, and it also covers the race where another writer creates the object first: it creates inside a savepoint and re-reads after an integrity error.
+  `get_or_create` returns the existing object or creates one.
+  The `get_or_create_object` helper also covers the race where another writer creates the object first: it creates inside a savepoint and re-reads after an integrity error.
+  Not every API method uses it; `TagAPI.get_or_create` looks the tag up and then creates it, so a lost race raises `DuplicateObjectError`.
+  Build new `get_or_create` methods on the helper.
 - Define database exceptions in `whombat.core.db.exceptions`.
   Translate SQLAlchemy's `IntegrityError` into the Whombat exceptions above, so callers never need to import SQLAlchemy errors.
 - Routes map these exceptions to HTTP; see `whombat-rest-api`.

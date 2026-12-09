@@ -3,6 +3,10 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 default:
     @just --list
 
+# Install the tools pinned in mise.toml (optional: needs mise, https://mise.jdx.dev)
+install-tools:
+    mise install
+
 install-back:
     cd back && just install
 
@@ -12,9 +16,9 @@ install-front:
 install: install-back install-front
     @:
 
-# Install the git pre-commit hook that runs the formatters
+# Install the git pre-commit hook that runs the formatters (needs pre-commit on your PATH)
 install-hooks:
-    uvx pre-commit install
+    pre-commit install
 
 dev:
     docker-compose -f compose.dev.yaml up --watch --build frontend backend
