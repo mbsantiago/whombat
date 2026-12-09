@@ -12,6 +12,10 @@ install-front:
 install: install-back install-front
     @:
 
+# Install the git pre-commit hook that runs the formatters
+install-hooks:
+    uvx pre-commit install
+
 dev:
     docker-compose -f compose.dev.yaml up --watch --build frontend backend
 
