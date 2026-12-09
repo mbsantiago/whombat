@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from whombat.system.monitoring import add_monitoring_middleware
 from whombat.system.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,8 @@ async def debug_exception_handling_middleware(request: Request, call_next):
 
 
 def add_middlewares(app: FastAPI, settings: Settings):
+    add_monitoring_middleware(app, settings)
+
     if settings.debug:
         app.middleware("http")(debug_exception_handling_middleware)
 

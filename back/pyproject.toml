@@ -55,6 +55,9 @@ dev = [
   "black>=24.8.0",
   "griffe-fieldz>=0.2.0",
 ]
+sentry = [
+    "sentry-sdk>=3.0,<4",
+]
 
 [build-system]
 requires = ["hatchling"]
