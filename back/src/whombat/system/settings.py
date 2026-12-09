@@ -115,6 +115,22 @@ class Settings(BaseSettings):
     open_on_startup: bool = True
     """Open the application in the browser on startup."""
 
+    query_monitoring: bool = False
+    """Log database query statistics for every request.
+
+    When enabled, Whombat logs the number of queries each request ran, the
+    slowest queries, and queries repeated within one request. On shutdown it
+    logs the most used and slowest queries seen. Everything stays in the
+    local logs: nothing is sent elsewhere and query parameter values are
+    never recorded.
+    """
+
+    query_monitoring_slow_ms: float = 100.0
+    """Queries slower than this many milliseconds are logged as warnings."""
+
+    query_monitoring_repeat_threshold: int = 5
+    """Log a warning when a request runs the same statement this many times."""
+
     @classmethod
     def settings_customise_sources(
         cls,
