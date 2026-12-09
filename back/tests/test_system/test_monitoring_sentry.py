@@ -7,7 +7,8 @@ import sentry_sdk
 from fastapi.testclient import TestClient
 from sentry_sdk.transport import Transport
 
-from whombat.system import create_app, sentry
+from whombat.system import create_app
+from whombat.system.monitoring import sentry
 from whombat.system.settings import Settings, get_settings
 
 DSN = "https://public@sentry.invalid/1"

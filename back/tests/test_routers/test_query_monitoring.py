@@ -5,15 +5,16 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from whombat.system import create_app, query_monitor
+from whombat.system import create_app
+from whombat.system.monitoring import local
 from whombat.system.settings import Settings, get_settings
 
 
 @pytest.fixture(autouse=True)
 def reset_stats():
-    query_monitor.reset_query_stats()
+    local.reset_query_stats()
     yield
-    query_monitor.reset_query_stats()
+    local.reset_query_stats()
 
 
 @pytest.fixture

@@ -21,8 +21,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Engine, event
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from whombat.system.settings import Settings
 
 __all__ = [
+    "LOGGER_NAME",
+    "QueryMonitoringMiddleware",
     "QueryRecorder",
     "QueryStats",
     "get_query_stats",
@@ -33,7 +38,10 @@ __all__ = [
     "shorten",
 ]
 
-logger = logging.getLogger("whombat.query_monitor")
+LOGGER_NAME = "whombat.monitoring.local"
+"""Name of the logger used for all local monitoring output."""
+
+logger = logging.getLogger(LOGGER_NAME)
 
 MAX_TRACKED_STATEMENTS = 2000
 """Cap on distinct statements kept in the process-wide totals."""
@@ -201,3 +209,62 @@ def log_query_stats(n: int = 10) -> None:
             "%d queries were not tracked: too many distinct statements.",
             stats.dropped,
         )
+
+
+class QueryMonitoringMiddleware:
+    """Log database query statistics for each HTTP request."""
+
+    def __init__(self, app: ASGIApp, settings: Settings):
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        status = 500
+
+        async def send_wrapper(message: Message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        recorder, token = start_recording()
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            stop_recording(token)
+            self.report(scope, status, recorder)
+
+    def report(self, scope: Scope, status: int, recorder: QueryRecorder):
+        if recorder.count == 0:
+            return
+
+        slow_seconds = self.settings.query_monitoring_slow_ms / 1000
+        repeat_threshold = self.settings.query_monitoring_repeat_threshold
+
+        logger.info(
+            "%s %s -> %d: %d queries in %.1f ms (%d exact repeats)",
+            scope["method"],
+            scope["path"],
+            status,
+            recorder.count,
+            recorder.total_seconds * 1000,
+            recorder.identical_repeats(),
+        )
+
+        for seconds, statement in recorder.slowest:
+            if seconds < slow_seconds:
+                break
+            logger.warning(
+                "Slow query (%.1f ms): %s", seconds * 1000, shorten(statement)
+            )
+
+        for statement, count in recorder.repeated_statements(repeat_threshold):
+            logger.warning(
+                "Query run %d times in one request: %s",
+                count,
+                shorten(statement),
+            )
