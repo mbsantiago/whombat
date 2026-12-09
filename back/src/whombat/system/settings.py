@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Tuple, Type
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -114,6 +114,20 @@ class Settings(BaseSettings):
 
     open_on_startup: bool = True
     """Open the application in the browser on startup."""
+
+    sentry_dsn: str | None = None
+    """Sentry DSN. Sentry monitoring is disabled unless this is set.
+
+    When set, unhandled errors and performance traces (including database
+    queries, without parameter values) are sent to Sentry. Requires the
+    `sentry` extra.
+    """
+
+    sentry_environment: str | None = None
+    """Environment name reported to Sentry, such as `production`."""
+
+    sentry_traces_sample_rate: float = Field(default=0.1, ge=0, le=1)
+    """Fraction of requests traced by Sentry, from 0 (none) to 1 (all)."""
 
     query_monitoring: bool = False
     """Log database query statistics for every request.
