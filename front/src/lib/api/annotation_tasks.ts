@@ -65,9 +65,13 @@ export function registerAnnotationTasksAPI(
 
   async function getAnnotationTask(
     uuid: string,
+    annotationProjectUuid?: string,
   ): Promise<types.AnnotationTask> {
     const response = await instance.get(endpoints.get, {
-      params: { annotation_task_uuid: uuid },
+      params: {
+        annotation_task_uuid: uuid,
+        annotation_project_uuid: annotationProjectUuid,
+      },
     });
     return schemas.AnnotationTaskSchema.parse(response.data);
   }

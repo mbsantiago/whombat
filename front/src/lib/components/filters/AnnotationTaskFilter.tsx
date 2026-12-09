@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
 
 import * as input from "@/lib/components/inputs";
 import Search from "@/lib/components/inputs/Search";
@@ -36,21 +36,11 @@ export default function AnnotationTaskFilter({
         />
       </div>
       <div className="flex flex-row flex-wrap">
-        <input.Group
-          name="recording_path"
-          label="Recording path"
-          help="Show tasks whose dataset recording path contains this text."
-        >
-          <Search
-            label="Recording path"
-            placeholder="Search recording paths..."
-            value={filter.search_recordings ?? ""}
-            onChange={(value) => {
-              if (value) onChangeField?.("search_recordings", value);
-              else onClearField?.("search_recordings");
-            }}
-          />
-        </input.Group>
+        <RecordingPathFilter
+          value={filter.search_recordings ?? ""}
+          onChangeField={onChangeField}
+          onClearField={onClearField}
+        />
       </div>
     </ui.Card>
   );
@@ -119,5 +109,61 @@ function RecordingTagFilter({
         )}
       </input.Group>
     </div>
+  );
+}
+
+const PATH_SEARCH_DEBOUNCE_MS = 300;
+
+function RecordingPathFilter({
+  value,
+  onChangeField,
+  onClearField,
+}: {
+  value: string;
+  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
+  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
+}) {
+  // Show what the user types right away; only the filter is debounced.
+  const [text, setText] = useState(value);
+  const committed = useRef(value);
+
+  // Follow the filter when it changes elsewhere, e.g. a badge was removed.
+  useEffect(() => {
+    if (value !== committed.current) {
+      committed.current = value;
+      setText(value);
+    }
+  }, [value]);
+
+  useEffect(() => {
+    const next = text.trim();
+    if (next === committed.current) return;
+    const timer = setTimeout(() => {
+      committed.current = next;
+      if (next) onChangeField?.("search_recordings", next);
+      else onClearField?.("search_recordings");
+    }, PATH_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [text, onChangeField, onClearField]);
+
+  return (
+    <input.Group
+      name="recording_path"
+      label="Recording path"
+      help="Show tasks whose dataset recording path contains this text. Case is ignored."
+    >
+      <Search
+        label="Recording path"
+        placeholder="Search recording paths..."
+        value={text}
+        onChange={setText}
+        onClear={() => {
+          // Clearing applies at once.
+          committed.current = "";
+          setText("");
+          onClearField?.("search_recordings");
+        }}
+      />
+    </input.Group>
   );
 }

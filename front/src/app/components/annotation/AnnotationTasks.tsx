@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
+import api from "@/app/api";
 import useAudioSettings from "@/app/hooks/settings/useAudioSettings";
 import useSpectrogramSettings from "@/app/hooks/settings/useSpectrogramSettings";
 import useViewSettings from "@/app/hooks/settings/useViewSettings";
@@ -11,6 +12,7 @@ import AnnotationTaskFilter from "@/lib/components/filters/AnnotationTaskFilter"
 import useAnnotateTasks from "@/lib/hooks/annotation/useAnnotateTasks";
 import useAnnotationTagPallete from "@/lib/hooks/annotation/useAnnotationTagPalette";
 import type { AnnotationProject, AnnotationTask } from "@/lib/types";
+import type { GoToKind } from "@/lib/utils/goToTask";
 
 import ClipAnnotationNotes from "../clip_annotations/ClipAnnotationNotes";
 import ClipAnnotationTags from "../clip_annotations/ClipAnnotationTags";
@@ -46,6 +48,21 @@ export default function AnnotateTasks({
     filter,
     onChangeTask,
   });
+
+  const lookupTask = useCallback(
+    (kind: GoToKind, uuid: string) => {
+      const project = annotationProject.uuid;
+      switch (kind) {
+        case "task":
+          return api.annotationTasks.get(uuid, project);
+        case "clip_annotation":
+          return api.clipAnnotations.getAnnotationTask(uuid, project);
+        case "sound_event_annotation":
+          return api.soundEventAnnotations.getAnnotationTask(uuid, project);
+      }
+    },
+    [annotationProject.uuid],
+  );
 
   useHotkeys("n", tasks.nextTask, {
     description: "Go to next task",
@@ -95,6 +112,8 @@ export default function AnnotateTasks({
           fixedFilterFields={["annotation_project"]}
           onClearFilterField={tasks.clearFilter}
           onGoToTask={tasks.goToTask}
+          onLookupTask={lookupTask}
+          isLoading={tasks.isLoading}
           FilterMenu={() => (
             <AnnotationTaskFilter
               filter={tasks.filter}

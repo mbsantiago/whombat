@@ -9,6 +9,7 @@ import {
   DatasetIcon,
   EditIcon,
   NeedsReviewIcon,
+  SearchIcon,
   TagIcon,
   VerifiedIcon,
 } from "@/lib/components/icons";
@@ -122,6 +123,20 @@ const tasksFilterDefs: FilterDef<AnnotationTaskFilter>[] = [
     description: "Select task that come from a recording with a specific tag",
     icon: (
       <TagIcon className="inline-block mr-1 w-5 h-5 align-middle text-stone-500" />
+    ),
+  },
+
+  {
+    field: "search_recordings",
+    name: "Recording path",
+    render: ({ value, clear }) => (
+      <FilterBadge field="Recording path" value={value} onRemove={clear} />
+    ),
+    // Set from the text field in the filter card, not from this menu.
+    selector: () => null,
+    description: "Select tasks whose recording path contains some text",
+    icon: (
+      <SearchIcon className="inline-block mr-1 w-5 h-5 align-middle text-stone-500" />
     ),
   },
 ];

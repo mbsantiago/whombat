@@ -1,7 +1,6 @@
-import { FC, useCallback, useMemo } from "react";
+import { FC, useMemo } from "react";
 import toast from "react-hot-toast";
 
-import api from "@/app/api";
 import FilterBar from "@/lib/components/filters/FilterBar";
 import FilterButton from "@/lib/components/filters/FilterButton";
 import taskFilterDefs from "@/lib/components/filters/tasks";
@@ -18,9 +17,10 @@ import type {
   Shortcut,
 } from "@/lib/types";
 import { computeAnnotationTasksProgress } from "@/lib/utils/annotation_tasks";
+import type { GoToKind } from "@/lib/utils/goToTask";
 
 import AnnotationTaskBulletList from "../annotation_tasks/AnnotationTaskBulletList";
-import Search from "../inputs/Search";
+import GoToMenu from "./GoToMenu";
 
 const SHORTCUTS: Shortcut[] = [
   {
@@ -65,33 +65,6 @@ const SHORTCUTS: Shortcut[] = [
     description: "Toggle the play/pause of the audio",
   },
 ];
-
-function SearchTask({ onSubmit }: { onSubmit: (value: string) => void }) {
-  return (
-    <Dialog
-      mode="text"
-      variant="info"
-      title="Search Task"
-      label="Search"
-      width="max-w-prose"
-    >
-      {() => (
-        <div className="flex flex-col gap-2 w-full">
-          <div className="space-y-1">
-            <p className="text-sm leading-relaxed text-stone-500 dark:text-stone-400">
-              Paste an annotation task UUID or sound event annotation UUID to
-              open its task.
-            </p>
-          </div>
-          <Search
-            placeholder="Task or sound event annotation UUID"
-            onSubmit={(value) => onSubmit(String(value))}
-          />
-        </div>
-      )}
-    </Dialog>
-  );
-}
 
 function CurrentTask({ currentTask }: { currentTask?: AnnotationTask }) {
   return (
@@ -145,6 +118,8 @@ export default function AnnotationProgress({
   onPrevious,
   onClearFilterField,
   onGoToTask,
+  onLookupTask,
+  isLoading = false,
   FilterMenu,
 }: {
   currentTask?: AnnotationTask;
@@ -157,6 +132,10 @@ export default function AnnotationProgress({
   onNext?: () => void;
   onPrevious?: () => void;
   onGoToTask?: (task: AnnotationTask) => void;
+  /** Fetch the task for a UUID, scoped to the project. Enables the "Go to" menu. */
+  onLookupTask?: (kind: GoToKind, uuid: string) => Promise<AnnotationTask>;
+  /** Whether the task list is still loading. */
+  isLoading?: boolean;
   FilterMenu?: FC<{ close: () => void }>;
 }) {
   const {
@@ -167,25 +146,14 @@ export default function AnnotationProgress({
     total,
   } = useMemo(() => computeAnnotationTasksProgress(tasks), [tasks]);
 
-  const handleSearch = useCallback(
-    async (value: string) => {
-      const uuid = value.trim();
-      let task = tasks.find((item) => item.uuid === uuid);
-      try {
-        if (task == null) {
-          try {
-            task = await api.annotationTasks.get(uuid);
-          } catch {
-            task = await api.soundEventAnnotations.getAnnotationTask(uuid);
-          }
-        }
-        onGoToTask?.(task);
-      } catch {
-        toast.error("No task found for that UUID");
-      }
-    },
-    [tasks, onGoToTask],
+  const position = useMemo(
+    () =>
+      currentTask == null
+        ? -1
+        : tasks.findIndex((task) => task.uuid === currentTask.uuid),
+    [currentTask, tasks],
   );
+  const outsideFilters = currentTask != null && !isLoading && position === -1;
 
   return (
     <div className="inline-flex gap-1 items-center w-full h-full">
@@ -210,7 +178,7 @@ export default function AnnotationProgress({
           <span className="inline-flex gap-1 items-center text-sm whitespace-nowrap">
             <span className="text-stone-500">#:</span>
             <span className="font-bold text-blue-500">
-              {currentTask != null && tasks.indexOf(currentTask) + 1}
+              {position !== -1 && position + 1}
             </span>
           </span>
           <ShortcutHelper shortcuts={SHORTCUTS} />
@@ -242,7 +210,9 @@ export default function AnnotationProgress({
           <span>Remaining:</span>
           <span className="font-medium text-blue-500">{pending}</span>/{total}
         </span>
-        <SearchTask onSubmit={handleSearch} />
+        {onLookupTask != null && onGoToTask != null && (
+          <GoToMenu lookup={onLookupTask} onFound={onGoToTask} />
+        )}
         <Dialog
           mode="text"
           variant="info"
@@ -263,6 +233,14 @@ export default function AnnotationProgress({
             FilterMenu == null ? null : <FilterMenu close={close} />
           }
         </FilterButton>
+        {outsideFilters && (
+          <span
+            role="status"
+            className="text-sm whitespace-nowrap text-amber-600 dark:text-amber-400"
+          >
+            This task is outside the current filters.
+          </span>
+        )}
         <div className="overflow-x-auto">
           <FilterBar
             filter={filter}
