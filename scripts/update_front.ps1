@@ -12,10 +12,10 @@ if (Test-Path src/whombat/statics/*) {
 cd ../front
 
 # Install the dependencies
-npm ci
+pnpm install --frozen-lockfile
 
 # Run the build script
-npm run build
+pnpm run build
 
 # Make sure the statics folder exists
 if (-not (Test-Path "../back/src/whombat/statics")) {

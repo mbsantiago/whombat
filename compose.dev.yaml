@@ -31,7 +31,7 @@ services:
       args:
         - NODE_ENV=development
     container_name: whombat-frontend
-    command: ["npm", "run", "dev"]
+    command: ["pnpm", "run", "dev"]
     depends_on:
       - backend
     networks:
@@ -43,13 +43,16 @@ services:
         - action: sync
           path: front
           target: /code
+          ignore:
+            - node_modules/
+            - .next/
   storybook:
     build:
       context: front
       args:
         - NODE_ENV=development
     container_name: whombat-storybook
-    command: ["npm", "run", "storybook"]
+    command: ["pnpm", "run", "storybook"]
     ports:
       - 6006:6006
     develop:
@@ -57,6 +60,9 @@ services:
         - action: sync
           path: front
           target: /code
+          ignore:
+            - node_modules/
+            - .next/
   docs:
     build:
       context: back

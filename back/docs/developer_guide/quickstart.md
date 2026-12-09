@@ -29,8 +29,8 @@ Before setting up your Whombat development environment, ensure you have the foll
 2. **uv**: We use `uv` to manage Python dependencies for the backend.
        Install it by following the official instructions [here](https://docs.astral.sh/uv/#highlights).
 
-3. **Node.js**: We use Node.js to develop and bundle the frontend.
-       Install it using your preferred version manager or from the official website: https://nodejs.org/
+3. **Node.js and pnpm**: We use Node.js to develop and bundle the frontend, and `pnpm` to manage its dependencies.
+       Install Node.js using your preferred version manager or from the official website: https://nodejs.org/, then install pnpm by following the instructions [here](https://pnpm.io/installation).
 
 4. **just**: We use `just` to wrap the common development tasks for this repo.
        Install it by following the instructions [here](https://github.com/casey/just#installation).
