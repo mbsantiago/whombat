@@ -28,7 +28,6 @@ import { registerSoundEventPredictionsAPI } from "./sound_event_predictions";
 import { registerSoundEventAPI } from "./sound_events";
 import { registerSpectrogramAPI } from "./spectrograms";
 import { registerTagAPI } from "./tags";
-import { redirectToLoginOnUnauthorized } from "./unauthorized";
 import { registerUserAPI } from "./user";
 import { registerUserRunAPI } from "./user_runs";
 
@@ -47,7 +46,6 @@ const DEFAULT_CONFIG: APIConfig = {
  */
 export default function createAPI(config: APIConfig = DEFAULT_CONFIG) {
   let instance = axios.create(config);
-  redirectToLoginOnUnauthorized(instance);
   return {
     adminUsers: registerAdminUsersAPI(instance),
     annotationProjects: registerAnnotationProjectAPI(instance, {
