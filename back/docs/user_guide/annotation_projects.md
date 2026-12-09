@@ -236,9 +236,38 @@ This allows you to save the task ID for later reference or share it with others.
     Users with access to the same Whombat instance (e.g., on a shared server) or the same annotation project (e.g., via export/import synchronization) can open the link and navigate directly to the task.
 
 
-!!! tip "Go to a task"
+#### Finding a Task
 
-    If you know a task’s UUID, you can navigate directly to it by clicking **Search**, pasting the UUID into the search bar, and pressing Enter.
+In a large project, scrolling to a task takes time.
+Two tools on the bar help you reach a task directly, without leaving the annotation screen.
+
+**Search by recording path.**
+Click **Filter** and type part of a recording's path into the **Recording path** field.
+Only tasks whose recording path contains your text are kept, and the match ignores upper and lower case.
+The list updates shortly after you stop typing.
+The filter applies to ++n++ and ++p++ too, so you move only through the matching tasks.
+Clear the field, or remove the filter badge on the bar, to see all tasks again.
+
+**Go to a task by UUID.**
+Click **Go to** and choose what the UUID refers to:
+
+* **Task**: the UUID shown by the **Current** button.
+* **Clip annotation**: the UUID of the clip annotation of a task.
+* **Sound event annotation**: the UUID of a single sound event annotation.
+
+Paste the UUID, then press **Go**.
+The task opens even if it is not in the current list.
+Opening a sound event annotation takes you to its task, but does not select the annotation.
+
+A few things to know:
+
+* Whombat only looks in the current annotation project.
+  If the UUID belongs to another project, you see **Not found in this project**.
+* If the UUID is not valid, you see a message right away.
+  If Whombat cannot be reached, you see a different message, so you can try again.
+* Your filters stay on.
+  If the task you opened does not match them, the bar shows **This task is outside the current filters**.
+  Pressing ++n++ or ++p++ then moves you into the filtered list.
 
 #### Annotation Instructions
 
