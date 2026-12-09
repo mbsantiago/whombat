@@ -56,7 +56,7 @@ dev = [
   "griffe-fieldz>=0.2.0",
 ]
 sentry = [
-    "sentry-sdk[fastapi,sqlalchemy]>=2.0",
+    "sentry-sdk>=3.0,<4",
 ]
 
 [build-system]

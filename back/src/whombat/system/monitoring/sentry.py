@@ -2,13 +2,14 @@
 
 Sentry is disabled unless `sentry_dsn` is set. It needs the `sentry` extra
 (`pip install whombat[sentry]`), which is already included in the Docker
-image.
+image. This uses the configuration contract of Sentry SDK 3.
 """
 
 import logging
 from importlib import metadata
 from typing import Any
 
+from whombat.system.monitoring.local import LOGGER_NAME
 from whombat.system.settings import Settings
 
 __all__ = ["init_sentry"]
@@ -36,6 +37,10 @@ def init_sentry(settings: Settings, **options: Any) -> bool:
 
     try:
         import sentry_sdk
+        from sentry_sdk.integrations.logging import (
+            ignore_logger,
+            ignore_logger_for_events,
+        )
     except ImportError:
         logger.warning(
             "A Sentry DSN is set but sentry-sdk is not installed. "
@@ -46,19 +51,32 @@ def init_sentry(settings: Settings, **options: Any) -> bool:
 
     # NOTE: The FastAPI, Starlette and SQLAlchemy integrations are enabled
     # automatically by the SDK, so unhandled request errors are reported and
-    # slow queries show up in traces. SQL parameter values are not sent.
+    # slow queries show up in traces.
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         environment=settings.sentry_environment,
         release=get_release(),
         traces_sample_rate=settings.sentry_traces_sample_rate,
-        send_default_pii=False,
-        # NOTE: Request bodies can hold usernames, annotations and other
-        # user data, so they are never sent.
-        max_request_body_size="never",
-        # NOTE: Stack frames would otherwise include variable values.
-        include_local_variables=False,
+        # NOTE: Collect only what is needed to debug errors and slow
+        # requests. Anything that can hold user data stays out: user
+        # identity, cookies, request headers, request bodies, query string
+        # values, SQL parameter values and local variables in stack frames.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {"request": {"mode": "off"}},
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "database_query_data": False,
+            "stack_frame_variables": False,
+        },
         **options,
     )
+
+    # NOTE: Local query monitoring output contains SQL text and must stay
+    # local, so keep it out of breadcrumbs, events and Sentry logs.
+    ignore_logger_for_events(LOGGER_NAME)
+    ignore_logger(LOGGER_NAME)
+
     logger.info("Sentry monitoring is enabled.")
     return True

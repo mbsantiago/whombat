@@ -1,31 +1,50 @@
 """Test suite for optional Sentry monitoring."""
 
+import logging
 from typing import Any
 
 import pytest
 import sentry_sdk
 from fastapi.testclient import TestClient
+from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.transport import Transport
 
 from whombat.system import create_app
-from whombat.system.monitoring import sentry
+from whombat.system.monitoring import local, sentry
 from whombat.system.settings import Settings, get_settings
 
 DSN = "https://public@sentry.invalid/1"
+
+# Values that identify users or their data. None of them may reach Sentry.
+PRIVATE_USERNAME = "private-username"
+PRIVATE_HEADER = "private-header-value"
+PRIVATE_COOKIE = "private-cookie-value"
+PRIVATE_QUERY = "private-query-value"
+PRIVATE_VALUES = [
+    PRIVATE_USERNAME,
+    PRIVATE_HEADER,
+    PRIVATE_COOKIE,
+    PRIVATE_QUERY,
+]
 
 
 class CapturingTransport(Transport):
     def __init__(self, options: dict[str, Any] | None = None):
         super().__init__(options)
         self.events: list[dict[str, Any]] = []
-        self.transactions: list[dict[str, Any]] = []
+        self.spans: list[dict[str, Any]] = []
 
     def capture_envelope(self, envelope) -> None:
         for item in envelope.items:
-            if item.headers.get("type") == "event":
+            kind = item.headers.get("type")
+            if kind == "event":
                 self.events.append(item.payload.json)
-            if item.headers.get("type") == "transaction":
-                self.transactions.append(item.payload.json)
+            if kind == "span":
+                self.spans.extend(item.payload.json["items"])
+
+    @property
+    def payloads(self) -> str:
+        return str(self.events) + str(self.spans)
 
 
 @pytest.fixture
@@ -41,6 +60,19 @@ def transport(monkeypatch: pytest.MonkeyPatch):
     sentry_sdk.get_client().close()
 
 
+def sentry_settings(settings: Settings, **update: Any) -> Settings:
+    return settings.model_copy(update={"sentry_dsn": DSN, **update})
+
+
+def post_private_login(client: TestClient):
+    return client.post(
+        f"/api/v1/auth/login?q={PRIVATE_QUERY}",
+        data={"username": PRIVATE_USERNAME, "password": "password"},
+        headers={"X-Private-Note": PRIVATE_HEADER},
+        cookies={"private": PRIVATE_COOKIE},
+    )
+
+
 def test_sentry_is_disabled_without_dsn(test_settings: Settings):
     assert test_settings.sentry_dsn is None
     assert sentry.init_sentry(test_settings) is False
@@ -50,9 +82,7 @@ def test_sentry_is_disabled_without_dsn(test_settings: Settings):
 def test_unhandled_errors_are_reported_when_dsn_is_set(
     test_settings: Settings, transport: CapturingTransport
 ):
-    settings = test_settings.model_copy(
-        update={"sentry_dsn": DSN, "sentry_environment": "production"}
-    )
+    settings = sentry_settings(test_settings, sentry_environment="staging")
     app = create_app(settings)
 
     def broken_settings():
@@ -67,37 +97,70 @@ def test_unhandled_errors_are_reported_when_dsn_is_set(
     sentry_sdk.flush()
     (event,) = transport.events
     assert event["exception"]["values"][0]["type"] == "RuntimeError"
-    assert event["environment"] == "production"
+    assert event["environment"] == "staging"
     assert event["release"].startswith("whombat@")
+
+
+def test_error_events_do_not_include_request_data(
+    test_settings: Settings, transport: CapturingTransport
+):
+    settings = sentry_settings(test_settings)
+    app = create_app(settings)
+
+    def broken_settings():
+        raise RuntimeError("boom")
+
+    app.dependency_overrides[get_settings] = broken_settings
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert post_private_login(client).status_code == 500
+
+    sentry_sdk.flush()
+    assert transport.events
+    for value in PRIVATE_VALUES:
+        assert value not in transport.payloads
+
+
+def test_traces_include_queries_without_private_data(
+    test_settings: Settings, transport: CapturingTransport
+):
+    settings = sentry_settings(test_settings, sentry_traces_sample_rate=1.0)
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    with TestClient(app) as client:
+        post_private_login(client)
+
+    sentry_sdk.flush()
+    queries = [
+        span["attributes"]["db.query.text"]["value"]
+        for span in transport.spans
+        if "db.query.text" in span["attributes"]
+    ]
+    assert any("FROM user" in query for query in queries)
+    for value in PRIVATE_VALUES:
+        assert value not in transport.payloads
+
+
+def test_local_query_monitoring_logs_are_not_sent_to_sentry(
+    test_settings: Settings, transport: CapturingTransport
+):
+    # The logging integration is off by default, but turning it on must not
+    # send local query monitoring output as breadcrumbs or events.
+    assert sentry.init_sentry(
+        sentry_settings(test_settings), integrations=[LoggingIntegration()]
+    )
+
+    monitoring_logger = logging.getLogger(local.LOGGER_NAME)
+    monitoring_logger.warning("Slow query: SELECT private_column FROM t")
+    monitoring_logger.error("Query failed: SELECT private_column FROM t")
+    sentry_sdk.capture_exception(RuntimeError("boom"))
+
+    sentry_sdk.flush()
+    (event,) = transport.events
+    assert "private_column" not in str(event)
 
 
 def test_sample_rate_must_be_a_fraction():
     with pytest.raises(ValueError):
         Settings(sentry_traces_sample_rate=2)
-
-
-def test_traces_include_queries_without_parameter_values(
-    test_settings: Settings, transport: CapturingTransport
-):
-    secret = "very-secret-username"
-    settings = test_settings.model_copy(
-        update={"sentry_dsn": DSN, "sentry_traces_sample_rate": 1.0}
-    )
-    app = create_app(settings)
-    app.dependency_overrides[get_settings] = lambda: settings
-
-    with TestClient(app) as client:
-        client.post(
-            "/api/v1/auth/login",
-            data={"username": secret, "password": "password"},
-        )
-
-    sentry_sdk.flush()
-    spans = [
-        span
-        for transaction in transport.transactions
-        for span in transaction.get("spans", [])
-        if span.get("op") == "db"
-    ]
-    assert any("FROM user" in span["description"] for span in spans)
-    assert secret not in str(transport.transactions)
