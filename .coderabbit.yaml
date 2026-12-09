@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  sequence_diagrams: false
+
+  auto_review:
+    base_branches:
+      - dev
+      - main
+
+  path_filters:
+    - "!**/uv.lock"
+    - "!**/pnpm-lock.yaml"
+    - "!back/src/whombat/statics/**"
+    - "!back/src/whombat/user_guide/**"
+    - "!back/site/**"
+    - "!back/test_dataset.aoef"
+    - "!front/storybook-static/**"
+    - "!example_data/**"
+
+  path_instructions:
+    - path: "**"
+      instructions: |
+        Do not comment on formatting, import order, line length, or types; Ruff, ty, and the frontend linters in CI enforce them.
+        Focus on correctness, security, and violations of the guidelines in AGENTS.md.
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - "AGENTS.md"
+      - "*/AGENTS.md"
+      - "GLOSSARY.md"
+      - "docs/adr/*.md"

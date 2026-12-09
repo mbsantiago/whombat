@@ -1,16 +1,15 @@
-FROM node:lts
+FROM node:26-bookworm-slim
 
 ENV CI=true
 ENV PORT=3000
 
 WORKDIR /code
 
-COPY package.json /code/package.json
+RUN npm install --global pnpm@12
 
-COPY package-lock.json /code/package-lock.json
-
-RUN npm ci
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY . /code
 
-CMD [ "npm", "run", "dev" ]
+CMD [ "pnpm", "run", "dev" ]

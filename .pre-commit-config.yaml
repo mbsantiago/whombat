@@ -1,0 +1,16 @@
+# Runs the project formatters before each commit.
+# Install the hook once with `just install-hooks`.
+repos:
+  - repo: local
+    hooks:
+      - id: format-python
+        name: Format Python
+        entry: uv run --project back ruff format
+        language: system
+        files: ^back/.*\.py$
+      - id: format-typescript
+        name: Format TypeScript (vp fmt)
+        entry: pnpm --dir front run format
+        language: system
+        files: ^front/src/
+        pass_filenames: false

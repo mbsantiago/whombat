@@ -1,0 +1,35 @@
+---
+name: whombat-frontend
+description: Use when building or changing Whombat frontend UI under front/, including pages, forms, search fields, filters, tables, and asynchronous result lists.
+---
+
+# Whombat frontend
+
+The frontend is Next.js, React, TypeScript, Tailwind, TanStack Query, and zod, managed with `pnpm` from `front/`.
+
+## Find the existing pattern first
+
+- Inspect nearby pages, components, hooks, and stories before choosing an implementation.
+  Reuse existing form, input, search, filter, query, and loading utilities (look for `useFilter`, `useDebounce`, `useDebounceSubmit`) over adding a parallel pattern.
+- Keep page composition and data orchestration in `front/src/app`.
+  Keep reusable presentational components in `front/src/lib/components`, grouped by domain.
+- REST calls go through `front/src/lib/api/`; their types and zod schemas live in `front/src/lib/types/` and `front/src/lib/schemas/`.
+  Keep them in step with the backend schemas.
+- Add a Storybook story with mock data and no live API for each new reusable component.
+
+## Forms and search
+
+- A search field that triggers API requests is debounced by default (commonly 300 ms).
+  Show the typed value immediately; debounce only the query value.
+- Clear and reset actions respond immediately.
+- Distinguish the initial load from a background refresh: keep previous results visible and show a small accessible status while the new query is in flight.
+- Use the shared input components, keep keyboard and screen-reader support, and show validation errors at the user-facing boundary.
+
+## Tests and checks
+
+- Put `*.test.ts(x)` beside the code.
+  Test observable behavior (rapid typing sends only the final query, old results stay visible while loading, empty and error states), not internals.
+- Run `cd front && pnpm run format && pnpm run lint && pnpm run lint-tsc && pnpm run test`, or `just check-front` from the root.
+- For end-to-end flows use `pnpm run test:e2e` (needs Playwright Chromium and the backend; see `front/scripts/test-e2e.mjs`).
+- Check the layout against nearby pages at narrow and wide viewports.
+  To see it working, run `just dev-back` and `just dev-front`.

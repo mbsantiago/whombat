@@ -45,7 +45,7 @@ Head over to the [Contributions](https://mbsantiago.github.io/whombat/CONTRIBUTI
 This repository contains two apps:
 
 - `back/`: the Python backend, managed with `uv`
-- `front/`: the Next.js frontend, managed with `npm`
+- `front/`: the Next.js frontend, managed with `pnpm`
 
 Common development tasks are available from the repository root with `just`.
 

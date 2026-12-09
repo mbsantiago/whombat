@@ -1,48 +1,63 @@
-# Project principles
+# Whombat
 
-- The Python API and web app define Whombat's supported user behavior.
-- Test intended behavior through the Python API and web app, with assertions about observable results and meaningful failures. Don't test implementation details.
-- Keep operational logging in REST API routes, not in lower-level Python API registration methods; return structured results to Python callers instead.
-- Python API `create` raises for duplicate identities; `get_or_create` returns the existing object or creates one.
+Whombat is a web-based audio annotation tool for bioacoustics.
+It organizes recordings and supports annotating and evaluating ML models.
 
-## Documentation
+- `back/` is the Python backend and `front/` is the Next.js frontend; each has its own `AGENTS.md` with area rules.
+- Use the terms in `GLOSSARY.md`, and read the `docs/adr/` decisions that touch the area you change.
+  If a concept is missing from the glossary, note the gap instead of inventing a synonym.
 
-- Write for people. Open each page or major section with a few sentences that explain why the topic matters and what the reader will understand or be able to do.
-- Use plain, simple language. Choose higher-level explanations before implementation detail; use technical terms when they add precision, and explain them for readers who may not know them. Be precise without becoming pedantic or telegraphic. Keep prose concise while giving readers enough context to follow the idea.
-- Match the level of detail to the section's purpose. Keep section introductions broad enough to orient readers to the whole section; use specific examples to make ideas concrete without defining the section too narrowly.
-- Make each page self-contained. Introduce concepts and code names where they first matter: explain what they do, why they matter here, and who uses them when that affects the reader. Link to related pages for details.
-- Link mentions of functions, classes, and methods to their reference entries using mkdocstrings cross-references, such as `` [`Object`][full.path.Object] ``. When a name appears several times close together, such as in one paragraph, link the first mention.
-- Match the audience to the section:
-  - The User Guide serves Whombat users, especially bioacousticians preparing data for annotation. Explain how to complete their work without exposing internal implementation details.
-  - The Developer Guide serves computational ecologists who know some Python and want to use the Python API or contribute to Whombat. Assume they are new to the codebase and may have limited Python experience; explain the concepts and steps they need to get started.
-  - The Reference serves developers consuming the code. Keep it precise and simple, and explain concepts instead of compressing them into terse descriptions.
+## Project skills
 
-## Code style
+Skills in `.agents/skills/` hold the step-by-step guidance for recurring work.
+Load the matching one before you start:
 
-- Prefer guard clauses with early `return` or `continue` to keep the main path flat.
-- Use blank lines to separate logical steps within a function.
-- Extract a named helper when it makes a logical step clearer.
-- Use comments sparingly. A short comment can explain the purpose of a block that reads well inline.
-- Use NumPy-style (numpydoc) docstrings for Python code.
+- `whombat-contribute`: start here for any feature or fix, from branch to pull request.
+- `whombat-backend-architecture`, `whombat-frontend-architecture`: where code belongs.
+- `whombat-backend`: add or change a backend feature end to end.
+- `whombat-db`: database queries, method names, and exceptions.
+- `whombat-rest-api`: REST routes, authorization, and error mapping.
+- `whombat-logging`: operational logging.
+- `whombat-migration`: change the database schema with Alembic.
+- `whombat-storage`: dataset storage, credentials, and new storage types.
+- `whombat-frontend`: build or change UI, forms, search, and lists.
+- `whombat-code-style`: write or review Python or TypeScript code.
+- `whombat-testing`: add, change, or review tests.
+- `whombat-docs`: write or revise documentation pages, ADRs, and docstrings.
+- `whombat-pr`: self-review, run checks, and prepare a pull request.
 
-## Testing rules
+## Evolving this guidance
 
-- Test one behavior per test. If the test name joins two outcomes with “and,” split them into separate tests by default. Keep assertions together when they verify the same outcome.
-- Keep tests focused on the contracts users rely on. Add lower-level tests when a lower-level API is itself a supported contract.
-- Test behavior Whombat introduces, including its integration choices; rely on built-in and third-party libraries' own tests for their behavior.
-- Add tests that protect meaningful behavior or regressions; weigh their value against runtime and maintenance cost.
-- Keep operational logging in REST API routes, not in lower-level Python API registration methods; return structured results to Python callers instead.
+The `AGENTS.md` files and skills are not set in stone.
+If a rule is outdated, unclear, or gets in the way for a good reason, propose an amendment in the same pull request, and explain why the change is needed.
+Agents and contributors should follow the current guidance until it is changed, and flag what looks wrong rather than quietly working around it.
+
+## Workflow
+
+- Run `just check` (or `just check-back` / `just check-front`) before calling work done, and report the real result.
+  CI also runs on Windows and macOS, so avoid hard-coded POSIX paths.
+- `dev` is the integration branch and `main` the release branch.
+  Branch from `dev` and open pull requests against `dev`.
+- Use conventional commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`), one logical change each.
+- Fill in `.github/pull_request_template.md` completely, including Evidence and Merge Danger.
+  Say plainly when something was not run.
+- Never commit local or generated artifacts (`back/whombat.db`, `.env`, coverage and Playwright output) or hand-edit lockfiles; change dependencies with `uv` and `pnpm`.
+- Trust `pyproject.toml`, the `justfile`, and CI over older prose in `back/docs/`, and fix the doc when you notice it is stale.
 
 ## Agent skills
 
 ### Issue tracker
 
-Tasks for this repo live in GitHub Issues. Use the `gh` CLI to find, inspect, and update them. See `docs/agents/issue-tracker.md`.
+Tasks for this repo live in GitHub Issues.
+Use the `gh` CLI to find, inspect, and update them.
+See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Use `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+Use `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`.
+See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Use the single-context layout. See `docs/agents/domain.md`.
+Use the single-context layout.
+See `docs/agents/domain.md`.
