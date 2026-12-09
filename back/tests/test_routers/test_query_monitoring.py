@@ -1,6 +1,7 @@
 """Test suite for opt-in database query monitoring."""
 
 import logging
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,10 +28,10 @@ def get_tags(client: TestClient, cookies: dict[str, str]):
     assert response.status_code == 200
 
 
-def make_client(settings: Settings) -> TestClient:
+def make_client(settings: Settings, **kwargs) -> TestClient:
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
-    return TestClient(app)
+    return TestClient(app, **kwargs)
 
 
 def try_login(client: TestClient):
@@ -142,3 +143,28 @@ def test_monitoring_is_off_by_default(
     logged = "\n".join(record.getMessage() for record in caplog.records)
     assert "queries in" not in logged
     assert "Most used database queries" not in logged
+
+
+def test_failed_queries_are_reported(
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+):
+    settings.query_monitoring_slow_ms = 0
+    caplog.set_level(logging.INFO)
+
+    with make_client(settings, raise_server_exceptions=False) as client:
+        with sqlite3.connect(settings.db_name) as database:
+            database.execute('DROP TABLE "user"')
+
+        caplog.clear()
+        response = client.post(
+            "/api/v1/auth/login",
+            data={"username": "nobody", "password": "password"},
+        )
+        assert response.status_code == 500
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "Slow query" in message and "FROM user" in message
+        for message in messages
+    )

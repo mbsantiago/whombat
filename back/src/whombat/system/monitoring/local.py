@@ -180,6 +180,26 @@ def _stop_timer(conn, cursor, statement, parameters, context, executemany):
     _stats.add(_normalize(statement), seconds)
 
 
+@event.listens_for(Engine, "handle_error")
+def _record_failed_query(exception_context):
+    # NOTE: SQLAlchemy does not emit `after_cursor_execute` when a statement
+    # raises, so failed queries (for example after waiting on a database
+    # lock) are finished here. Each execution ends in exactly one of the two.
+    recorder = _current.get()
+    connection = exception_context.connection
+    statement = exception_context.statement
+    if recorder is None or connection is None or statement is None:
+        return
+
+    starts = connection.info.get("whombat_query_start")
+    if not starts:
+        return
+
+    seconds = time.perf_counter() - starts.pop()
+    recorder.add(statement, exception_context.parameters, seconds)
+    _stats.add(_normalize(statement), seconds)
+
+
 def log_query_stats(n: int = 10) -> None:
     """Log the most used and slowest statements seen by this process."""
     stats = get_query_stats()
