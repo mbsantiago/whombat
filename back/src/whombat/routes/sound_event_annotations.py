@@ -90,15 +90,26 @@ def get_sound_event_annotations_router(settings: WhombatSettings) -> APIRouter:
     async def get_annotation_task(
         session: Session,
         sound_event_annotation_uuid: UUID,
+        annotation_project_uuid: UUID | None = None,
     ) -> schemas.AnnotationTask:
-        """Get an annotation annotation."""
+        """Get the annotation task of this annotation.
+
+        When `annotation_project_uuid` is given, the task must belong to that
+        project, otherwise the response is 404.
+        """
         sound_event_annotation = await api.sound_event_annotations.get(
             session,
             sound_event_annotation_uuid,
         )
+        annotation_project = (
+            await api.annotation_projects.get(session, annotation_project_uuid)
+            if annotation_project_uuid is not None
+            else None
+        )
         return await api.sound_event_annotations.get_annotation_task(
             session,
             sound_event_annotation,
+            annotation_project=annotation_project,
         )
 
     @sound_event_annotations_router.get(

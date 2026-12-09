@@ -126,9 +126,23 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
     async def get_task(
         session: Session,
         annotation_task_uuid: UUID,
+        annotation_project_uuid: UUID | None = None,
     ):
-        """Get an annotation task."""
-        return await api.annotation_tasks.get(session, annotation_task_uuid)
+        """Get an annotation task.
+
+        When `annotation_project_uuid` is given, the task must belong to that
+        project, otherwise the response is 404.
+        """
+        if annotation_project_uuid is None:
+            return await api.annotation_tasks.get(
+                session, annotation_task_uuid
+            )
+        annotation_project = await api.annotation_projects.get(
+            session, annotation_project_uuid
+        )
+        return await api.annotation_tasks.get_in_project(
+            session, annotation_task_uuid, annotation_project
+        )
 
     @annotation_tasks_router.get(
         "/detail/clip_annotation/",

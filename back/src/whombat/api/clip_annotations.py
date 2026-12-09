@@ -319,6 +319,7 @@ class ClipAnnotationAPI(
         self,
         session: AsyncSession,
         data: schemas.ClipAnnotation,
+        annotation_project: schemas.AnnotationProject | None = None,
     ) -> schemas.AnnotationTask:
         """Get the annotation task where the clip is the target.
 
@@ -328,6 +329,8 @@ class ClipAnnotationAPI(
             The database session.
         data : schemas.ClipAnnotation
             The clip annotation to get the task for.
+        annotation_project : schemas.AnnotationProject, optional
+            When given, only a task in this project is returned.
 
         Returns
         -------
@@ -343,6 +346,11 @@ class ClipAnnotationAPI(
             )
             .filter(models.ClipAnnotation.uuid == data.uuid)
         )
+        if annotation_project is not None:
+            stmt = stmt.filter(
+                models.AnnotationTask.annotation_project_id
+                == annotation_project.id
+            )
         result = await session.execute(stmt)
         obj = result.scalars().first()
 
