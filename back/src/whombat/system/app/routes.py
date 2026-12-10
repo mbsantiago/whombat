@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from whombat.plugins import add_plugin_pages, add_plugin_routes, load_plugins
@@ -15,6 +15,7 @@ __all__ = ["add_routes"]
 def add_routes(app: FastAPI, settings: Settings):
     # NOTE: Import routes here to avoid circular imports
     from whombat.routes import get_main_router
+    from whombat.routes.dependencies import get_current_user_dependency
 
     # Add default routes.
     main_router = get_main_router(settings)
@@ -22,7 +23,12 @@ def add_routes(app: FastAPI, settings: Settings):
 
     # Load plugins.
     for name, plugin in load_plugins():
-        add_plugin_routes(app, name, plugin)
+        add_plugin_routes(
+            app,
+            name,
+            plugin,
+            dependencies=[Depends(get_current_user_dependency(settings))],
+        )
         add_plugin_pages(app, name, plugin)
 
     # Make sure the user guide directory exists.
