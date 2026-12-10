@@ -33,32 +33,29 @@ describe("AnnotationProgress filters", () => {
         {...base}
         filter={{ search_recordings: "south" }}
         fixedFilterFields={["annotation_project"]}
+        FilterMenu={() => null}
       />,
     );
     expect(screen.getByLabelText("1 applied")).toBeTruthy();
   });
 
   it("leaves the count out when no filter is applied", () => {
-    render(<AnnotationProgress {...base} filter={{}} />);
+    render(
+      <AnnotationProgress {...base} filter={{}} FilterMenu={() => null} />,
+    );
     expect(screen.queryByLabelText(/applied$/)).toBeNull();
   });
 
-  it("lists applied filters in the filter pop-up, where they can be removed", async () => {
-    const onClear = vi.fn();
+  it("shows the filter menu in the pop-up", async () => {
     render(
       <AnnotationProgress
         {...base}
-        filter={{ search_recordings: "south" }}
-        onClearFilterField={onClear}
+        filter={{}}
+        FilterMenu={() => <p>the menu</p>}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /Filter/ }));
-    expect(await screen.findByText("Applied filters")).toBeTruthy();
-    expect(screen.getByText("south")).toBeTruthy();
-    fireEvent.click(
-      screen.getByText("south").parentElement!.querySelector("button")!,
-    );
-    expect(onClear).toHaveBeenCalledWith("search_recordings");
+    expect(await screen.findByText("the menu")).toBeTruthy();
   });
 
   it("tells the user when a task opened by UUID is outside the filters", async () => {

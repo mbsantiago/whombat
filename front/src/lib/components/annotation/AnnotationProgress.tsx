@@ -1,9 +1,8 @@
 import { FC, useMemo } from "react";
 import toast from "react-hot-toast";
 
-import FilterBar from "@/lib/components/filters/FilterBar";
+import { TASK_FILTER_FIELDS } from "@/lib/components/filters/AnnotationTaskFilter";
 import FilterButton from "@/lib/components/filters/FilterButton";
-import taskFilterDefs from "@/lib/components/filters/tasks";
 import { NextIcon, PreviousIcon } from "@/lib/components/icons";
 import ShortcutHelper from "@/lib/components/ShortcutHelper";
 import Button from "@/lib/components/ui/Button";
@@ -68,9 +67,7 @@ const SHORTCUTS: Shortcut[] = [
   },
 ];
 
-const FILTER_FIELDS = new Set<string>(
-  taskFilterDefs.map((def) => def.field as string),
-);
+const FILTER_FIELDS = new Set<string>(TASK_FILTER_FIELDS);
 
 /** Count the filters the user applied, leaving out the fixed ones. */
 function countActiveFilters(
@@ -83,39 +80,6 @@ function countActiveFilters(
       FILTER_FIELDS.has(key) &&
       !fixedFilterFields.includes(key as keyof AnnotationTaskFilter),
   ).length;
-}
-
-function AppliedFilters({
-  filter,
-  fixedFilterFields,
-  count,
-  onClearFilterField,
-}: {
-  filter?: AnnotationTaskFilter;
-  fixedFilterFields?: (keyof AnnotationTaskFilter)[];
-  count: number;
-  onClearFilterField?: (field: keyof AnnotationTaskFilter) => void;
-}) {
-  return (
-    <section aria-label="Applied filters" className="flex flex-col gap-2">
-      <h4 className="text-sm font-medium text-stone-500 dark:text-stone-400">
-        Applied filters
-      </h4>
-      {count === 0 ? (
-        <p className="text-sm text-stone-500 dark:text-stone-400">
-          No filters applied.
-        </p>
-      ) : (
-        <FilterBar
-          filter={filter}
-          withLabel={false}
-          filterDef={taskFilterDefs}
-          fixedFilterFields={fixedFilterFields ?? []}
-          onClearFilterField={onClearFilterField}
-        />
-      )}
-    </section>
-  );
 }
 
 function CurrentTask({ currentTask }: { currentTask?: AnnotationTask }) {
@@ -168,7 +132,6 @@ export default function AnnotationProgress({
   fixedFilterFields,
   onNext,
   onPrevious,
-  onClearFilterField,
   onGoToTask,
   onLookupTask,
   sort,
@@ -181,7 +144,6 @@ export default function AnnotationProgress({
   tasks: AnnotationTask[];
   filter?: AnnotationTaskFilter;
   fixedFilterFields?: (keyof AnnotationTaskFilter)[];
-  onClearFilterField?: (field: keyof AnnotationTaskFilter) => void;
   current?: number | null;
   onNext?: () => void;
   onPrevious?: () => void;
@@ -193,6 +155,7 @@ export default function AnnotationProgress({
   onChangeSort?: (sort: TaskSort) => void;
   /** Whether the task list is still loading. */
   isLoading?: boolean;
+  /** The filter menu, shown in a pop-up. Without it the Filter button is hidden. */
   FilterMenu?: FC<{ close: () => void }>;
 }) {
   const {
@@ -310,19 +273,11 @@ export default function AnnotationProgress({
         {sort != null && onChangeSort != null && (
           <SortButton sort={sort} onChange={onChangeSort} />
         )}
-        <FilterButton title="Filter Tasks" count={activeFilters}>
-          {({ close }) => (
-            <div className="flex flex-col gap-4">
-              <AppliedFilters
-                filter={filter}
-                fixedFilterFields={fixedFilterFields}
-                count={activeFilters}
-                onClearFilterField={onClearFilterField}
-              />
-              {FilterMenu != null && <FilterMenu close={close} />}
-            </div>
-          )}
-        </FilterButton>
+        {FilterMenu != null && (
+          <FilterButton title="Filter Tasks" count={activeFilters}>
+            {({ close }) => <FilterMenu close={close} />}
+          </FilterButton>
+        )}
       </div>
       <Tooltip
         tooltip={

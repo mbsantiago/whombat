@@ -1,251 +1,252 @@
-import { type JSX, useState } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 
-import { NextIcon } from "@/lib/components/icons";
-import * as input from "@/lib/components/inputs";
+import { BooleanFilter } from "@/lib/components/filters/Filters";
+import {
+  AddIcon,
+  CloseIcon,
+  DateIcon,
+  NeedsReviewIcon,
+  NextIcon,
+  SearchIcon,
+  TagIcon,
+  TimeIcon,
+  VerifiedIcon,
+  CompleteIcon,
+} from "@/lib/components/icons";
 import DateRangeInput from "@/lib/components/inputs/DateRangeInput";
 import Search from "@/lib/components/inputs/Search";
 import TimeRangeInput from "@/lib/components/inputs/TimeRangeInput";
-import * as ui from "@/lib/components/ui";
+import Button from "@/lib/components/ui/Button";
+import Popover from "@/lib/components/ui/Popover";
 import type * as types from "@/lib/types";
+import {
+  DATE_PRESETS,
+  TIME_OF_DAY_PRESETS,
+  describeRange,
+  lastDays,
+} from "@/lib/utils/ranges";
 
 import { TagSearchBarProps } from "../tags/TagSearchBar";
 
-export default function AnnotationTaskFilter({
-  filter,
+type Filter = types.AnnotationTaskFilter;
+type FieldKey =
+  | "completed"
+  | "rejected"
+  | "verified"
+  | "recording_tag"
+  | "clip_annotation_tag"
+  | "sound_event_annotation_tag"
+  | "recording_date"
+  | "recording_time"
+  | "search_recordings";
+
+type EditorProps = {
+  filter: Filter;
+  onChangeField?: types.FilterFieldSet<Filter>;
+  onClearField?: types.FilterFieldClear<Filter>;
+  TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
+  /** Close the pop-up that holds the editor. */
+  close: () => void;
+};
+
+type Section = "Task status" | "Tags" | "Recording";
+
+type FieldDef = {
+  key: FieldKey;
+  /** The group the filter belongs to in the "Add filter" list. */
+  section: Section;
+  /** What the filter is called, in the "Add filter" list and on its chip. */
+  label: string;
+  /** A one-line description shown in the "Add filter" list. */
+  description: string;
+  icon: ReactNode;
+  /** The value as text for the chip, or `null` when the filter is not set. */
+  summary: (filter: Filter) => string | null;
+  Editor: (props: EditorProps) => JSX.Element;
+};
+
+const iconClass = "w-5 h-5 shrink-0 text-stone-500";
+
+function tagSummary(tag?: { key: string; value: string } | null) {
+  return tag == null ? null : `${tag.key}: ${tag.value}`;
+}
+
+function YesNoEditor({
+  field,
+  value,
   onChangeField,
   onClearField,
-  TagSearchBar,
+  close,
 }: {
-  filter: types.AnnotationTaskFilter;
-  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
-  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
-  TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
+  field: "completed" | "rejected" | "verified";
+  value?: boolean;
+  onChangeField?: EditorProps["onChangeField"];
+  onClearField?: EditorProps["onClearField"];
+  close: () => void;
 }) {
   return (
-    <ui.Card>
-      <div className="flex flex-row flex-wrap">
-        <TaskStatusFilters
-          filter={filter}
-          onClearField={onClearField}
-          onChangeField={onChangeField}
-        />
-      </div>
-      <div className="flex flex-row flex-wrap gap-x-4">
-        <TagFilterGroup
-          field="recording_tag"
-          label="Recording Tag"
-          help="Select a tag to select annotation tasks that were sourced from a recording with the provided tag."
-          onClearField={onClearField}
-          onChangeField={onChangeField}
-          TagSearchBar={TagSearchBar}
-        />
-      </div>
-      <div className="flex flex-row flex-wrap gap-x-4">
-        <TagFilterGroup
-          field="clip_annotation_tag"
-          label="Clip Tag"
-          help="Select tasks whose clip annotation has the provided tag."
-          onClearField={onClearField}
-          onChangeField={onChangeField}
-          TagSearchBar={TagSearchBar}
-        />
-        <TagFilterGroup
-          field="sound_event_annotation_tag"
-          label="Sound Event Tag"
-          help="Select tasks that have a sound event annotated with the provided tag."
-          onClearField={onClearField}
-          onChangeField={onChangeField}
-          TagSearchBar={TagSearchBar}
-        />
-      </div>
-      <div className="flex flex-row flex-wrap gap-x-4">
-        <RecordingDateTimeFilters
-          filter={filter}
-          onChangeField={onChangeField}
-          onClearField={onClearField}
-        />
-      </div>
-      <div className="flex flex-row flex-wrap">
-        <RecordingPathFilter
-          value={filter.search_recordings ?? ""}
-          onChangeField={onChangeField}
-          onClearField={onClearField}
-        />
-      </div>
-    </ui.Card>
+    <BooleanFilter
+      value={value}
+      onChange={(option) => {
+        if (value === option) onClearField?.(field);
+        else onChangeField?.(field, option);
+        close();
+      }}
+    />
   );
 }
 
-function TaskStatusFilters({
-  filter,
+function TagEditor({
+  field,
   onChangeField,
-  onClearField,
+  TagSearchBar,
+  close,
 }: {
-  filter: types.AnnotationTaskFilter;
-  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
-  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
+  field: "recording_tag" | "clip_annotation_tag" | "sound_event_annotation_tag";
+} & EditorProps) {
+  if (TagSearchBar == null) return <p>Tags are not available.</p>;
+  return (
+    <TagSearchBar
+      onSelectTag={(tag) => {
+        onChangeField?.(field, tag);
+        close();
+      }}
+    />
+  );
+}
+
+function PresetButtons({
+  presets,
+}: {
+  presets: { label: string; hint?: string; onPick: () => void }[];
 }) {
   return (
-    <div className="flex flex-row gap-4">
-      <input.Group name="complete" label="Completed">
-        <input.ToggleButton
-          checked={filter.completed}
-          onChange={(complete) => onChangeField?.("completed", complete)}
-          onClear={() => onClearField?.("completed")}
-        />
-      </input.Group>
-      <input.Group name="issues" label="Has issues">
-        <input.ToggleButton
-          checked={filter.rejected}
-          onChange={(complete) => onChangeField?.("rejected", complete)}
-          onClear={() => onClearField?.("rejected")}
-        />
-      </input.Group>
-      <input.Group name="verified" label="Is verified">
-        <input.ToggleButton
-          checked={filter.verified}
-          onChange={(complete) => onChangeField?.("verified", complete)}
-          onClear={() => onClearField?.("verified")}
-        />
-      </input.Group>
+    <div className="flex flex-row flex-wrap gap-2">
+      {presets.map((preset) => (
+        <Button
+          key={preset.label}
+          type="button"
+          variant="secondary"
+          mode="outline"
+          padding="py-1 px-2.5"
+          onClick={preset.onPick}
+        >
+          <span className="text-sm">
+            {preset.label}
+            {preset.hint && (
+              <span className="ml-1 text-xs text-stone-500 dark:text-stone-300">
+                {preset.hint}
+              </span>
+            )}
+          </span>
+        </Button>
+      ))}
     </div>
   );
 }
 
-type TagFilterField =
-  | "recording_tag"
-  | "clip_annotation_tag"
-  | "sound_event_annotation_tag";
-
-function TagFilterGroup({
-  field,
-  label,
-  help,
-  onChangeField,
-  TagSearchBar,
-}: {
-  field: TagFilterField;
-  label: string;
-  help: string;
-  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
-  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
-  TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
-}) {
-  return (
-    <input.Group name={field} label={label} help={help}>
-      {TagSearchBar && (
-        <TagSearchBar onSelectTag={(tag) => onChangeField?.(field, tag)} />
-      )}
-    </input.Group>
-  );
-}
-
-function RecordingDateTimeFilters({
+function DateEditor({
   filter,
   onChangeField,
   onClearField,
-}: {
-  filter: types.AnnotationTaskFilter;
-  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
-  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
-}) {
+  close,
+}: EditorProps) {
+  const apply = (range: { ge?: string; le?: string }) => {
+    if (!range.ge && !range.le) onClearField?.("recording_date");
+    else onChangeField?.("recording_date", range);
+  };
   return (
-    <>
-      <div className="w-fit [&_p]:w-0 [&_p]:min-w-full">
-        <input.Group
-          name="recording_date"
-          label="Recording date"
-          help="Select tasks whose recording was made within these dates. Either end can be left empty."
-        >
-          <DateRangeInput
-            label="Recording date"
-            value={{
-              from: filter.recording_date?.ge,
-              to: filter.recording_date?.le,
-            }}
-            onChange={({ from, to }) => {
-              if (!from && !to) return onClearField?.("recording_date");
-              onChangeField?.("recording_date", {
-                ge: from || undefined,
-                le: to || undefined,
-              });
-            }}
-          />
-        </input.Group>
-      </div>
-      <div className="w-fit [&_p]:w-0 [&_p]:min-w-full">
-        <input.Group
-          name="recording_time"
-          label="Recording time of day"
-          help="Select tasks whose recording was made within these hours."
-        >
-          <TimeRangeInput
-            label="Recording time of day"
-            value={{
-              from: filter.recording_time?.ge,
-              to: filter.recording_time?.le,
-            }}
-            onChange={({ from, to }) => {
-              if (!from && !to) return onClearField?.("recording_time");
-              onChangeField?.("recording_time", {
-                ge: from || undefined,
-                le: to || undefined,
-              });
-            }}
-          />
-        </input.Group>
-      </div>
-    </>
+    <div className="flex flex-col gap-3">
+      <PresetButtons
+        presets={DATE_PRESETS.map((preset) => ({
+          label: preset.label,
+          onPick: () => {
+            apply(lastDays(preset.days));
+            close();
+          },
+        }))}
+      />
+      <DateRangeInput
+        label="Recording date"
+        value={{
+          from: filter.recording_date?.ge,
+          to: filter.recording_date?.le,
+        }}
+        onChange={({ from, to }) =>
+          apply({ ge: from || undefined, le: to || undefined })
+        }
+      />
+      <p className="text-xs text-stone-500 dark:text-stone-300">
+        Either end can be left empty.
+      </p>
+    </div>
   );
 }
 
-function RecordingPathFilter({
-  value,
+function TimeEditor({
+  filter,
   onChangeField,
   onClearField,
-}: {
-  value: string;
-  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
-  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
-}) {
-  const [text, setText] = useState(value);
+  close,
+}: EditorProps) {
+  const apply = (range: { ge?: string; le?: string }) => {
+    if (!range.ge && !range.le) onClearField?.("recording_time");
+    else onChangeField?.("recording_time", range);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <PresetButtons
+        presets={TIME_OF_DAY_PRESETS.map((preset) => ({
+          label: preset.label,
+          hint: `${preset.ge.slice(0, 5)}–${preset.le.slice(0, 5)}`,
+          onPick: () => {
+            apply({ ge: preset.ge, le: preset.le });
+            close();
+          },
+        }))}
+      />
+      <TimeRangeInput
+        label="Recording time of day"
+        value={{
+          from: filter.recording_time?.ge,
+          to: filter.recording_time?.le,
+        }}
+        onChange={({ from, to }) =>
+          apply({ ge: from || undefined, le: to || undefined })
+        }
+      />
+    </div>
+  );
+}
 
-  // Follow the filter when it changes elsewhere, e.g. a badge was removed.
-  const [seen, setSeen] = useState(value);
-  if (value !== seen) {
-    setSeen(value);
-    setText(value);
-  }
-
-  // The filter only changes on an explicit submit (Enter or the Go button).
+function PathEditor({
+  filter,
+  onChangeField,
+  onClearField,
+  close,
+}: EditorProps) {
+  const [text, setText] = useState(filter.search_recordings ?? "");
+  // Nothing is applied while typing: only Enter or the arrow button submit.
   const submit = () => {
     const next = text.trim();
     if (next) onChangeField?.("search_recordings", next);
     else onClearField?.("search_recordings");
+    close();
   };
-
   return (
-    <input.Group
-      name="recording_path"
-      label="Recording path"
-      help="Show tasks whose dataset recording path contains this text. Case is ignored. Press Enter or the arrow button to apply."
-    >
+    <div className="flex flex-col gap-2">
       <div className="flex flex-row items-stretch">
         <div className="grow [&_input]:rounded-r-none">
           <Search
             label="Recording path"
-            placeholder="Search recording paths..."
+            placeholder="Part of a recording path..."
             value={text}
             onChange={setText}
             onSubmit={submit}
-            onClear={() => {
-              // Clearing applies at once.
-              setText("");
-              onClearField?.("search_recordings");
-            }}
+            onClear={() => setText("")}
           />
         </div>
-        <ui.Button
+        <Button
           type="button"
           variant="primary"
           className="-ml-px rounded-l-none"
@@ -254,8 +255,313 @@ function RecordingPathFilter({
           onClick={submit}
         >
           <NextIcon className="w-5 h-5" />
-        </ui.Button>
+        </Button>
       </div>
-    </input.Group>
+      <p className="text-xs text-stone-500 dark:text-stone-300">
+        Case is ignored. Press Enter or the arrow to apply.
+      </p>
+    </div>
+  );
+}
+
+const FIELDS: FieldDef[] = [
+  {
+    key: "completed",
+    section: "Task status",
+    label: "Completed",
+    description: "Whether the task was marked as completed",
+    icon: <CompleteIcon className={iconClass} />,
+    summary: (f) => (f.completed == null ? null : f.completed ? "Yes" : "No"),
+    Editor: (props) => (
+      <YesNoEditor
+        {...props}
+        field="completed"
+        value={props.filter.completed}
+      />
+    ),
+  },
+  {
+    key: "rejected",
+    section: "Task status",
+    label: "Has issues",
+    description: "Tasks marked as having issues that need review",
+    icon: <NeedsReviewIcon className={iconClass} />,
+    summary: (f) => (f.rejected == null ? null : f.rejected ? "Yes" : "No"),
+    Editor: (props) => (
+      <YesNoEditor {...props} field="rejected" value={props.filter.rejected} />
+    ),
+  },
+  {
+    key: "verified",
+    section: "Task status",
+    label: "Verified",
+    description: "Whether the task was verified by a reviewer",
+    icon: <VerifiedIcon className={iconClass} />,
+    summary: (f) => (f.verified == null ? null : f.verified ? "Yes" : "No"),
+    Editor: (props) => (
+      <YesNoEditor {...props} field="verified" value={props.filter.verified} />
+    ),
+  },
+  {
+    key: "recording_tag",
+    section: "Tags",
+    label: "Recording tag",
+    description: "Tags on the recording the clip comes from",
+    icon: <TagIcon className={iconClass} />,
+    summary: (f) => tagSummary(f.recording_tag),
+    Editor: (props) => <TagEditor {...props} field="recording_tag" />,
+  },
+  {
+    key: "clip_annotation_tag",
+    section: "Tags",
+    label: "Clip tag",
+    description: "Tags added to the clip annotation of the task",
+    icon: <TagIcon className={iconClass} />,
+    summary: (f) => tagSummary(f.clip_annotation_tag),
+    Editor: (props) => <TagEditor {...props} field="clip_annotation_tag" />,
+  },
+  {
+    key: "sound_event_annotation_tag",
+    section: "Tags",
+    label: "Sound event tag",
+    description: "Tags on any sound event annotated in the task",
+    icon: <TagIcon className={iconClass} />,
+    summary: (f) => tagSummary(f.sound_event_annotation_tag),
+    Editor: (props) => (
+      <TagEditor {...props} field="sound_event_annotation_tag" />
+    ),
+  },
+  {
+    key: "recording_date",
+    section: "Recording",
+    label: "Recording date",
+    description: "When the recording was made",
+    icon: <DateIcon className={iconClass} />,
+    summary: (f) => describeRange(f.recording_date),
+    Editor: DateEditor,
+  },
+  {
+    key: "recording_time",
+    section: "Recording",
+    label: "Time of day",
+    description: "The hours the recording was made, e.g. night",
+    icon: <TimeIcon className={iconClass} />,
+    summary: (f) => {
+      const range = describeRange(f.recording_time, { time: true });
+      const preset = TIME_OF_DAY_PRESETS.find(
+        (p) => p.ge === f.recording_time?.ge && p.le === f.recording_time?.le,
+      );
+      return preset == null
+        ? range
+        : `${preset.label} (${range?.replace(" (past midnight)", "")})`;
+    },
+    Editor: TimeEditor,
+  },
+  {
+    key: "search_recordings",
+    section: "Recording",
+    label: "Recording path",
+    description: "Recordings whose path contains some text",
+    icon: <SearchIcon className={iconClass} />,
+    summary: (f) => f.search_recordings || null,
+    Editor: PathEditor,
+  },
+];
+
+/** The filters the menu can set, in the order they are listed. */
+export const TASK_FILTER_FIELDS: string[] = FIELDS.map((field) => field.key);
+
+const SECTIONS: Section[] = ["Task status", "Tags", "Recording"];
+
+const panelCard =
+  "p-4 rounded-lg shadow-lg bg-stone-50 text-stone-700 ring-1 ring-stone-900/10 dark:bg-stone-700 dark:text-stone-300 dark:ring-stone-600";
+
+function EditorPanel({
+  field,
+  back,
+  ...props
+}: EditorProps & { field: FieldDef; back?: () => void }) {
+  return (
+    <div className={`${panelCard} flex flex-col gap-3`}>
+      <div className="flex flex-row gap-2 items-center">
+        {back && (
+          <button
+            type="button"
+            className="text-sm text-stone-500 hover:underline"
+            onClick={back}
+          >
+            ← Back
+          </button>
+        )}
+        <h4 className="font-medium text-stone-900 dark:text-stone-100">
+          {field.label}
+        </h4>
+      </div>
+      <field.Editor {...props} />
+    </div>
+  );
+}
+
+function FilterChip({
+  field,
+  summary,
+  onClear,
+  ...props
+}: EditorProps & {
+  field: FieldDef;
+  summary: string;
+  onClear: () => void;
+}) {
+  return (
+    <span className="inline-flex items-center rounded-full ring-1 ring-inset bg-emerald-50 text-emerald-900 ring-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-100">
+      <Popover
+        placement="bottom-start"
+        panelClassName="w-96 max-w-[90vw]"
+        button={
+          <button
+            type="button"
+            className="inline-flex gap-1.5 items-center py-1 pr-1 pl-3 text-sm rounded-l-full hover:bg-emerald-100 dark:hover:bg-emerald-900"
+            aria-label={`Edit ${field.label} filter`}
+          >
+            <span className="font-medium">{field.label}:</span>
+            <span>{summary}</span>
+          </button>
+        }
+      >
+        {({ close }) => <EditorPanel field={field} {...props} close={close} />}
+      </Popover>
+      <button
+        type="button"
+        className="p-1.5 mr-1 rounded-full hover:bg-emerald-200 dark:hover:bg-emerald-800"
+        aria-label={`Remove ${field.label} filter`}
+        onClick={onClear}
+      >
+        <CloseIcon className="w-3.5 h-3.5" />
+      </button>
+    </span>
+  );
+}
+
+function AddFilter({
+  available,
+  ...props
+}: EditorProps & { available: FieldDef[] }) {
+  const [picked, setPicked] = useState<FieldDef | null>(null);
+  return (
+    <Popover
+      placement="bottom-start"
+      panelClassName="w-96 max-w-[90vw]"
+      button={
+        <Button
+          type="button"
+          variant="secondary"
+          mode="outline"
+          padding="py-1 px-3"
+          disabled={available.length === 0}
+        >
+          <span className="inline-flex gap-1.5 items-center text-sm">
+            <AddIcon className="w-4 h-4" />
+            Add filter
+          </span>
+        </Button>
+      }
+    >
+      {({ close }) =>
+        picked != null ? (
+          <EditorPanel
+            field={picked}
+            {...props}
+            back={() => setPicked(null)}
+            close={() => {
+              setPicked(null);
+              close();
+            }}
+          />
+        ) : (
+          <div className={`${panelCard} flex flex-col gap-1 p-2`}>
+            {SECTIONS.map((section) => {
+              const fields = available.filter((f) => f.section === section);
+              if (fields.length === 0) return null;
+              return (
+                <div key={section} role="group" aria-label={section}>
+                  <h4 className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase text-stone-500 dark:text-stone-300">
+                    {section}
+                  </h4>
+                  {fields.map((field) => (
+                    <button
+                      key={field.key}
+                      type="button"
+                      className="flex flex-row gap-3 items-center py-2 px-3 w-full text-left rounded-md hover:bg-stone-200 dark:hover:bg-stone-600"
+                      onClick={() => setPicked(field)}
+                    >
+                      {field.icon}
+                      <span className="flex flex-col">
+                        <span className="font-medium text-stone-900 dark:text-stone-100">
+                          {field.label}
+                        </span>
+                        <span className="text-xs text-stone-500 dark:text-stone-300">
+                          {field.description}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )
+      }
+    </Popover>
+  );
+}
+
+/**
+ * The filters of the annotation tasks. Only the filters in use are shown, as
+ * chips that can be edited or removed, and new ones are added from a list.
+ */
+export default function AnnotationTaskFilter({
+  filter,
+  onChangeField,
+  onClearField,
+  TagSearchBar,
+}: {
+  filter: Filter;
+  onChangeField?: types.FilterFieldSet<Filter>;
+  onClearField?: types.FilterFieldClear<Filter>;
+  TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
+}) {
+  const active = FIELDS.map((field) => ({
+    field,
+    summary: field.summary(filter),
+  })).filter((item) => item.summary != null);
+  const available = FIELDS.filter((field) => field.summary(filter) == null);
+  const shared = {
+    filter,
+    onChangeField,
+    onClearField,
+    TagSearchBar,
+    close: () => {},
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-row flex-wrap gap-2 items-center">
+        {active.map(({ field, summary }) => (
+          <FilterChip
+            key={field.key}
+            field={field}
+            summary={summary as string}
+            onClear={() => onClearField?.(field.key)}
+            {...shared}
+          />
+        ))}
+        <AddFilter available={available} {...shared} />
+      </div>
+      {active.length === 0 && (
+        <p className="text-sm text-stone-500 dark:text-stone-400">
+          No filters yet. Add one to narrow down the tasks.
+        </p>
+      )}
+    </div>
   );
 }

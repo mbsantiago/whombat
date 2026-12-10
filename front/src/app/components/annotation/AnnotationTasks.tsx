@@ -132,7 +132,6 @@ export default function AnnotateTasks({
           current={tasks.current}
           filter={tasks.filter}
           fixedFilterFields={["annotation_project"]}
-          onClearFilterField={tasks.clearFilter}
           onGoToTask={tasks.goToTask}
           onLookupTask={lookupTask}
           sort={tasks.sort}
