@@ -13,6 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import api, schemas
 
 
+@pytest.fixture(autouse=True)
+def _signed_in(client: TestClient, cookies: dict[str, str]) -> None:
+    """Send the session cookie with every request in this module."""
+    client.cookies.update(cookies)
+
+
 class TestGetSpectrogram:
     @pytest.mark.parametrize(
         "scoped", [False, True], ids=["global", "dataset"]
