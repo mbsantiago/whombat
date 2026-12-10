@@ -90,7 +90,12 @@ export default function GoToMenu({
   return (
     <>
       <Menu as="div" className="relative inline-block text-left">
-        <MenuButton as={Button} mode="text" variant="info">
+        <MenuButton
+          as={Button}
+          mode="text"
+          variant="info"
+          className="whitespace-nowrap"
+        >
           Go to
         </MenuButton>
         <MenuItems
