@@ -44,24 +44,26 @@ export default function GoToTask({
   return (
     <form className="flex flex-col gap-2" onSubmit={handleSubmit}>
       <div className="flex flex-row gap-2 items-center">
-        <div className="w-56 shrink-0">
-          <Select
-            label="Go to"
-            selected={OPTIONS.find((option) => option.value === kind)!}
-            onChange={setKind}
-            options={OPTIONS}
-            placement="bottom-start"
+        <div className="flex flex-row flex-1 items-center min-w-0">
+          <div className="w-72 shrink-0 [&_button]:rounded-r-none [&_button]:ring-0">
+            <Select
+              label="Go to"
+              selected={OPTIONS.find((option) => option.value === kind)!}
+              onChange={setKind}
+              options={OPTIONS}
+              placement="bottom-start"
+            />
+          </div>
+          <Input
+            aria-label={`${GO_TO_LABELS[kind]} UUID`}
+            className="-ml-px font-mono rounded-l-none focus:z-10"
+            placeholder="00000000-0000-0000-0000-000000000000"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            aria-invalid={error != null}
+            aria-describedby={error != null ? "go-to-error" : undefined}
           />
         </div>
-        <Input
-          aria-label={`${GO_TO_LABELS[kind]} UUID`}
-          className="font-mono"
-          placeholder="00000000-0000-0000-0000-000000000000"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          aria-invalid={error != null}
-          aria-describedby={error != null ? "go-to-error" : undefined}
-        />
         <Button type="submit" variant="primary" disabled={isLoading}>
           {isLoading ? "Searching..." : "Go"}
         </Button>

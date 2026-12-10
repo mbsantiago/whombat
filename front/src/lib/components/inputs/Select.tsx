@@ -40,7 +40,7 @@ export default function Select<T>({
               </Listbox.Label>
             </div>
           ) : null}
-          <Submit className="w-full cursor-default border pl-3 pr-10 text-left">
+          <Submit className="w-full min-w-0 cursor-default border pl-3 pr-10 text-left">
             <span className="block truncate">{selected.label}</span>
             <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
               <ExpandIcon
