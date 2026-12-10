@@ -6,7 +6,22 @@ import useClipAnnotation from "@/app/hooks/api/useClipAnnotation";
 import ClipAnnotationNotesBase from "@/lib/components/clip_annotations/ClipAnnotationNotes";
 import type { ClipAnnotation } from "@/lib/types";
 
+/**
+ * Clip notes panel. While `clipAnnotation` is not available (e.g. the next
+ * task is loading) the panel stays on screen in a loading state.
+ */
 export default function ClipAnnotationNotes({
+  clipAnnotation,
+}: {
+  clipAnnotation?: ClipAnnotation;
+}) {
+  if (clipAnnotation == null) {
+    return <ClipAnnotationNotesBase notes={[]} isLoading />;
+  }
+  return <LoadedClipAnnotationNotes clipAnnotation={clipAnnotation} />;
+}
+
+function LoadedClipAnnotationNotes({
   clipAnnotation,
 }: {
   clipAnnotation: ClipAnnotation;

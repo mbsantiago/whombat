@@ -9,7 +9,22 @@ import type { ClipAnnotation } from "@/lib/types";
 
 import ProjectTagSearch from "../tags/ProjectTagsSearch";
 
+/**
+ * Clip tags panel. While `clipAnnotation` is not available (e.g. the next
+ * task is loading) the panel stays on screen in a loading state.
+ */
 export default function ClipAnnotationTags({
+  clipAnnotation,
+}: {
+  clipAnnotation?: ClipAnnotation;
+}) {
+  if (clipAnnotation == null) {
+    return <ClipAnnotationTagsBase tags={[]} isLoading />;
+  }
+  return <LoadedClipAnnotationTags clipAnnotation={clipAnnotation} />;
+}
+
+function LoadedClipAnnotationTags({
   clipAnnotation,
 }: {
   clipAnnotation: ClipAnnotation;

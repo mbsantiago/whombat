@@ -163,12 +163,12 @@ export default function AnnotateTasks({
         />
       }
       ClipTags={
-        clipAnnotation != null ? (
+        tasks.task != null ? (
           <ClipAnnotationTags clipAnnotation={clipAnnotation} />
         ) : undefined
       }
       ClipNotes={
-        clipAnnotation != null ? (
+        tasks.task != null ? (
           <ClipAnnotationNotes clipAnnotation={clipAnnotation} />
         ) : undefined
       }
