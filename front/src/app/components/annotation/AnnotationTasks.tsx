@@ -135,6 +135,8 @@ export default function AnnotateTasks({
           onClearFilterField={tasks.clearFilter}
           onGoToTask={tasks.goToTask}
           onLookupTask={lookupTask}
+          sort={tasks.sort}
+          onChangeSort={tasks.setSort}
           isLoading={tasks.isLoading}
           FilterMenu={FilterMenu}
         />

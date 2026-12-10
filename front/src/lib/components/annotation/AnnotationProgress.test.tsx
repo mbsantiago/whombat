@@ -83,3 +83,33 @@ describe("AnnotationProgress filters", () => {
     );
   });
 });
+
+describe("AnnotationProgress sorting", () => {
+  const sort = { key: "created_on", descending: true, seed: 0 } as const;
+
+  it("has no Sort button when the order cannot be changed", () => {
+    render(<AnnotationProgress {...base} />);
+    expect(screen.queryByRole("button", { name: /Sort/ })).toBeNull();
+  });
+
+  it("shows the current order on the Sort button", () => {
+    render(<AnnotationProgress {...base} sort={sort} onChangeSort={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /Sort/ }).textContent).toContain(
+      "Creation date",
+    );
+  });
+
+  it("changes the order from the Sort pop-up", async () => {
+    const onChangeSort = vi.fn();
+    render(
+      <AnnotationProgress {...base} sort={sort} onChangeSort={onChangeSort} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Sort/ }));
+    fireEvent.click(await screen.findByLabelText(/Recording date/));
+    expect(onChangeSort).toHaveBeenCalledWith({
+      key: "recording_date",
+      descending: true,
+      seed: 0,
+    });
+  });
+});

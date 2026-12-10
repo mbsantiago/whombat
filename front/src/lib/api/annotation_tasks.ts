@@ -36,14 +36,19 @@ export function registerAnnotationTasksAPI(
   }
 
   async function getMany(
-    query: types.GetMany & types.AnnotationTaskFilter,
+    query: types.GetMany & types.AnnotationTaskFilter & { seed?: number },
   ): Promise<types.Page<types.AnnotationTask>> {
-    const params = GetMany(schemas.AnnotationTaskFilterSchema).parse(query);
+    const params = GetMany(
+      schemas.AnnotationTaskFilterSchema.extend({
+        seed: z.number().int().optional(),
+      }),
+    ).parse(query);
     const response = await instance.get(endpoints.getMany, {
       params: {
         limit: params.limit,
         offset: params.offset,
         sort_by: params.sort_by,
+        seed: params.seed,
         dataset__eq: params.dataset?.uuid,
         annotation_project__eq: params.annotation_project?.uuid,
         recording_tag__key: params.recording_tag?.key,

@@ -18,9 +18,11 @@ import type {
 } from "@/lib/types";
 import { computeAnnotationTasksProgress } from "@/lib/utils/annotation_tasks";
 import type { GoToKind } from "@/lib/utils/goToTask";
+import type { TaskSort } from "@/lib/utils/taskSort";
 
 import AnnotationTaskBulletList from "../annotation_tasks/AnnotationTaskBulletList";
 import GoToTask from "./GoToTask";
+import SortButton from "./SortButton";
 
 const SHORTCUTS: Shortcut[] = [
   {
@@ -169,6 +171,8 @@ export default function AnnotationProgress({
   onClearFilterField,
   onGoToTask,
   onLookupTask,
+  sort,
+  onChangeSort,
   isLoading = false,
   FilterMenu,
 }: {
@@ -184,6 +188,9 @@ export default function AnnotationProgress({
   onGoToTask?: (task: AnnotationTask) => void;
   /** Fetch the task for a UUID, scoped to the project. Enables the "Go to" menu. */
   onLookupTask?: (kind: GoToKind, uuid: string) => Promise<AnnotationTask>;
+  /** The order of the tasks. Together with `onChangeSort` it enables the "Sort" menu. */
+  sort?: TaskSort;
+  onChangeSort?: (sort: TaskSort) => void;
   /** Whether the task list is still loading. */
   isLoading?: boolean;
   FilterMenu?: FC<{ close: () => void }>;
@@ -300,6 +307,9 @@ export default function AnnotationProgress({
             </div>
           )}
         </Dialog>
+        {sort != null && onChangeSort != null && (
+          <SortButton sort={sort} onChange={onChangeSort} />
+        )}
         <FilterButton title="Filter Tasks" count={activeFilters}>
           {({ close }) => (
             <div className="flex flex-col gap-4">
