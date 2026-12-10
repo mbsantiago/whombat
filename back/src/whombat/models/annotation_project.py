@@ -28,7 +28,7 @@ essential, including outlier detection.
 from uuid import UUID, uuid4
 
 import sqlalchemy.orm as orm
-from sqlalchemy import ForeignKey, UniqueConstraint
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, UniqueConstraint
 
 from whombat.models.annotation_task import AnnotationTask
 from whombat.models.base import Base
@@ -37,6 +37,7 @@ from whombat.models.tag import Tag
 __all__ = [
     "AnnotationProject",
     "AnnotationProjectTag",
+    "AnnotationProjectRecordingSource",
 ]
 
 
@@ -82,6 +83,16 @@ class AnnotationProject(Base):
         default_factory=list,
         cascade="all, delete-orphan",
     )
+
+    recording_sources: orm.Mapped[list["AnnotationProjectRecordingSource"]] = (
+        orm.relationship(
+            default_factory=list,
+            cascade="all, delete-orphan",
+            passive_deletes=True,
+            repr=False,
+        )
+    )
+    """The dataset bindings pinned for the project's recordings."""
 
     # Secondary relationships
     annotation_project_tags: orm.Mapped[list["AnnotationProjectTag"]] = (
@@ -135,3 +146,38 @@ class AnnotationProjectTag(Base):
         repr=False,
     )
     """The tag associated with the annotation project."""
+
+
+class AnnotationProjectRecordingSource(Base):
+    """Recording source pinned by an annotation project.
+
+    The row selects the dataset binding that supplies a recording's audio
+    while the project uses the recording. The binding cannot be deleted while
+    the row exists.
+    """
+
+    __tablename__ = "annotation_project_recording_source"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["dataset_id", "recording_id"],
+            ["dataset_recording.dataset_id", "dataset_recording.recording_id"],
+            ondelete="RESTRICT",
+            name="fk_annotation_project_recording_source_dataset_recording",
+        ),
+    )
+
+    annotation_project_id: orm.Mapped[int] = orm.mapped_column(
+        ForeignKey("annotation_project.id", ondelete="CASCADE"),
+        nullable=False,
+        primary_key=True,
+    )
+    """The database id of the annotation project."""
+
+    recording_id: orm.Mapped[int] = orm.mapped_column(
+        nullable=False,
+        primary_key=True,
+    )
+    """The database id of the recording."""
+
+    dataset_id: orm.Mapped[int] = orm.mapped_column(nullable=False)
+    """The database id of the dataset that supplies the recording."""
