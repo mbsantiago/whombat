@@ -58,3 +58,107 @@ describe("AnnotationTaskFilter recording path", () => {
     expect(onClearField).toHaveBeenCalledWith("search_recordings");
   });
 });
+
+describe("AnnotationTaskFilter tag filters", () => {
+  const TagSearchBar = ({
+    onSelectTag,
+  }: {
+    onSelectTag: (tag: { key: string; value: string }) => void;
+  }) => (
+    <button onClick={() => onSelectTag({ key: "species", value: "owl" })}>
+      pick tag
+    </button>
+  );
+
+  it("sets each tag filter on its own field", () => {
+    const onChangeField = vi.fn();
+    render(
+      <AnnotationTaskFilter
+        filter={{}}
+        onChangeField={onChangeField}
+        TagSearchBar={TagSearchBar as any}
+      />,
+    );
+    const buttons = screen.getAllByRole("button", { name: "pick tag" });
+    expect(buttons).toHaveLength(3);
+    buttons.forEach((button) => fireEvent.click(button));
+    expect(onChangeField.mock.calls.map((call) => call[0])).toEqual([
+      "recording_tag",
+      "clip_annotation_tag",
+      "sound_event_annotation_tag",
+    ]);
+  });
+});
+
+describe("AnnotationTaskFilter recording date and time", () => {
+  it("shows the date range of the filter", () => {
+    render(
+      <AnnotationTaskFilter
+        filter={{ recording_date: { ge: "2024-10-01", le: "2024-10-31" } }}
+      />,
+    );
+    expect(
+      screen.getByRole("group", { name: "Recording date from" }).textContent,
+    ).toContain("2024");
+  });
+
+  it("sets the date filter from the calendar", async () => {
+    const onChangeField = vi.fn();
+    render(
+      <AnnotationTaskFilter
+        filter={{ recording_date: { ge: "2024-10-05", le: "2024-10-06" } }}
+        onChangeField={onChangeField}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /pick recording date/i }),
+    );
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: /October 10, 2024/ }))[0],
+    );
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: /October 12, 2024/ }))[0],
+    );
+    expect(onChangeField).toHaveBeenLastCalledWith("recording_date", {
+      ge: "2024-10-10",
+      le: "2024-10-12",
+    });
+  });
+
+  it("clears the date filter when both ends are cleared", () => {
+    const onClearField = vi.fn();
+    render(
+      <AnnotationTaskFilter
+        filter={{ recording_date: { ge: "2024-10-01", le: "2024-10-31" } }}
+        onClearField={onClearField}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear recording date" }),
+    );
+    expect(onClearField).toHaveBeenCalledWith("recording_date");
+  });
+
+  it("clears the time filter when both ends are cleared", () => {
+    const onClearField = vi.fn();
+    render(
+      <AnnotationTaskFilter
+        filter={{ recording_time: { ge: "22:00:00", le: "04:00:00" } }}
+        onClearField={onClearField}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear recording time of day" }),
+    );
+    expect(onClearField).toHaveBeenCalledWith("recording_time");
+  });
+
+  it("explains a time range that wraps past midnight", () => {
+    render(
+      <AnnotationTaskFilter
+        filter={{ recording_time: { ge: "22:00:00", le: "04:00:00" } }}
+      />,
+    );
+    expect(screen.getByText("This range wraps past midnight.")).toBeTruthy();
+  });
+});

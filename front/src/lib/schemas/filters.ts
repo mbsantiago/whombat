@@ -196,11 +196,21 @@ export const ClipEvaluationFilterSchema = z.object({
   annotation_tag: TagSchema.optional(),
 });
 
+const InclusiveRangeSchema = z.object({
+  ge: z.string().optional(),
+  le: z.string().optional(),
+});
+
 export const AnnotationTaskFilterSchema = z.object({
   dataset: DatasetSchema.optional(),
   annotation_project: AnnotationProjectSchema.optional(),
   recording_tag: TagSchema.optional(),
   sound_event_annotation_tag: TagSchema.optional(),
+  clip_annotation_tag: TagSchema.optional(),
+  /** Inclusive bounds as `YYYY-MM-DD`. */
+  recording_date: InclusiveRangeSchema.optional(),
+  /** Inclusive bounds as `HH:MM:SS`. From later than to wraps past midnight. */
+  recording_time: InclusiveRangeSchema.optional(),
   pending: z.boolean().optional(),
   assigned: z.boolean().optional(),
   verified: z.boolean().optional(),

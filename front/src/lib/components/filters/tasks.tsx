@@ -7,13 +7,16 @@ import {
 } from "@/lib/components/filters/Filters";
 import {
   DatasetIcon,
+  DateIcon,
   EditIcon,
   NeedsReviewIcon,
   SearchIcon,
   TagIcon,
+  TimeIcon,
   VerifiedIcon,
 } from "@/lib/components/icons";
 import type { AnnotationTaskFilter } from "@/lib/types";
+import { describeRange } from "@/lib/utils/ranges";
 
 const tasksFilterDefs: FilterDef<AnnotationTaskFilter>[] = [
   {
@@ -89,6 +92,61 @@ const tasksFilterDefs: FilterDef<AnnotationTaskFilter>[] = [
     description: "Select task that contain a sound event with a specific tag",
     icon: (
       <TagIcon className="inline-block mr-1 w-5 h-5 align-middle text-stone-500" />
+    ),
+  },
+
+  {
+    field: "clip_annotation_tag",
+    name: "Clip Tag",
+    render: ({ value, clear }) => (
+      <FilterBadge
+        field="Clip Tag"
+        value={`${value.key}: ${value.value}`}
+        onRemove={clear}
+      />
+    ),
+    selector: ({ setFilter }) => (
+      <TagFilter onChange={(val) => setFilter("clip_annotation_tag", val)} />
+    ),
+    description: "Select tasks whose clip annotation has a specific tag",
+    icon: (
+      <TagIcon className="inline-block mr-1 w-5 h-5 align-middle text-stone-500" />
+    ),
+  },
+
+  {
+    field: "recording_date",
+    name: "Recording date",
+    render: ({ value, clear }) => (
+      <FilterBadge
+        field="Recording date"
+        value={describeRange(value) ?? ""}
+        onRemove={clear}
+      />
+    ),
+    // Set from the date range field in the filter card, not from this menu.
+    selector: () => null,
+    description: "Select tasks by the date their recording was made",
+    icon: (
+      <DateIcon className="inline-block mr-1 w-5 h-5 align-middle text-stone-500" />
+    ),
+  },
+
+  {
+    field: "recording_time",
+    name: "Recording time",
+    render: ({ value, clear }) => (
+      <FilterBadge
+        field="Recording time"
+        value={describeRange(value, { time: true }) ?? ""}
+        onRemove={clear}
+      />
+    ),
+    // Set from the time range field in the filter card, not from this menu.
+    selector: () => null,
+    description: "Select tasks by the time of day their recording was made",
+    icon: (
+      <TimeIcon className="inline-block mr-1 w-5 h-5 align-middle text-stone-500" />
     ),
   },
 

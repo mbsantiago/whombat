@@ -2,7 +2,9 @@ import { type JSX, useEffect, useState } from "react";
 
 import { NextIcon } from "@/lib/components/icons";
 import * as input from "@/lib/components/inputs";
+import DateRangeInput from "@/lib/components/inputs/DateRangeInput";
 import Search from "@/lib/components/inputs/Search";
+import TimeRangeInput from "@/lib/components/inputs/TimeRangeInput";
 import * as ui from "@/lib/components/ui";
 import type * as types from "@/lib/types";
 
@@ -28,12 +30,39 @@ export default function AnnotationTaskFilter({
           onChangeField={onChangeField}
         />
       </div>
-      <div className="flex flex-row flex-wrap">
-        <RecordingTagFilter
-          filter={filter}
+      <div className="flex flex-row flex-wrap gap-x-4">
+        <TagFilterGroup
+          field="recording_tag"
+          label="Recording Tag"
+          help="Select a tag to select annotation tasks that were sourced from a recording with the provided tag."
           onClearField={onClearField}
           onChangeField={onChangeField}
           TagSearchBar={TagSearchBar}
+        />
+      </div>
+      <div className="flex flex-row flex-wrap gap-x-4">
+        <TagFilterGroup
+          field="clip_annotation_tag"
+          label="Clip Tag"
+          help="Select tasks whose clip annotation has the provided tag."
+          onClearField={onClearField}
+          onChangeField={onChangeField}
+          TagSearchBar={TagSearchBar}
+        />
+        <TagFilterGroup
+          field="sound_event_annotation_tag"
+          label="Sound Event Tag"
+          help="Select tasks that have a sound event annotated with the provided tag."
+          onClearField={onClearField}
+          onChangeField={onChangeField}
+          TagSearchBar={TagSearchBar}
+        />
+      </div>
+      <div className="flex flex-row flex-wrap gap-x-4">
+        <RecordingDateTimeFilters
+          filter={filter}
+          onChangeField={onChangeField}
+          onClearField={onClearField}
         />
       </div>
       <div className="flex flex-row flex-wrap">
@@ -83,33 +112,86 @@ function TaskStatusFilters({
   );
 }
 
-function RecordingTagFilter({
+type TagFilterField =
+  | "recording_tag"
+  | "clip_annotation_tag"
+  | "sound_event_annotation_tag";
+
+function TagFilterGroup({
+  field,
+  label,
+  help,
+  onChangeField,
+  TagSearchBar,
+}: {
+  field: TagFilterField;
+  label: string;
+  help: string;
+  onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
+  onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
+  TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
+}) {
+  return (
+    <input.Group name={field} label={label} help={help}>
+      {TagSearchBar && (
+        <TagSearchBar onSelectTag={(tag) => onChangeField?.(field, tag)} />
+      )}
+    </input.Group>
+  );
+}
+
+function RecordingDateTimeFilters({
   filter,
   onChangeField,
   onClearField,
-  TagSearchBar,
-  ...props
 }: {
   filter: types.AnnotationTaskFilter;
   onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
   onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
-  TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
-} & Omit<TagSearchBarProps, "onSelectTag">) {
+}) {
   return (
-    <div className="flex flex-row gap-4">
+    <>
       <input.Group
-        name="recording_tag"
-        label="Recording Tag"
-        help="Select a tag to select annotation tasks that were sourced from a recording with the provided tag."
+        name="recording_date"
+        label="Recording date"
+        help="Select tasks whose recording was made within these dates. Either end can be left empty."
       >
-        {TagSearchBar && (
-          <TagSearchBar
-            onSelectTag={(tag) => onChangeField?.("recording_tag", tag)}
-            {...props}
-          />
-        )}
+        <DateRangeInput
+          label="Recording date"
+          value={{
+            from: filter.recording_date?.ge,
+            to: filter.recording_date?.le,
+          }}
+          onChange={({ from, to }) => {
+            if (!from && !to) return onClearField?.("recording_date");
+            onChangeField?.("recording_date", {
+              ge: from || undefined,
+              le: to || undefined,
+            });
+          }}
+        />
       </input.Group>
-    </div>
+      <input.Group
+        name="recording_time"
+        label="Recording time of day"
+        help="Select tasks whose recording was made within these hours."
+      >
+        <TimeRangeInput
+          label="Recording time of day"
+          value={{
+            from: filter.recording_time?.ge,
+            to: filter.recording_time?.le,
+          }}
+          onChange={({ from, to }) => {
+            if (!from && !to) return onClearField?.("recording_time");
+            onChangeField?.("recording_time", {
+              ge: from || undefined,
+              le: to || undefined,
+            });
+          }}
+        />
+      </input.Group>
+    </>
   );
 }
 

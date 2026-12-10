@@ -51,6 +51,12 @@ export function registerAnnotationTasksAPI(
         sound_event_annotation_tag__key: params.sound_event_annotation_tag?.key,
         sound_event_annotation_tag__value:
           params.sound_event_annotation_tag?.value,
+        clip_annotation_tag__key: params.clip_annotation_tag?.key,
+        clip_annotation_tag__value: params.clip_annotation_tag?.value,
+        recording_date__ge: params.recording_date?.ge,
+        recording_date__le: params.recording_date?.le,
+        recording_time__ge: params.recording_time?.ge,
+        recording_time__le: params.recording_time?.le,
         pending__eq: params.pending,
         assigned__eq: params.assigned,
         verified__eq: params.verified,
