@@ -151,46 +151,50 @@ function RecordingDateTimeFilters({
 }) {
   return (
     <>
-      <input.Group
-        name="recording_date"
-        label="Recording date"
-        help="Select tasks whose recording was made within these dates. Either end can be left empty."
-      >
-        <DateRangeInput
+      <div className="w-fit [&_p]:w-0 [&_p]:min-w-full">
+        <input.Group
+          name="recording_date"
           label="Recording date"
-          value={{
-            from: filter.recording_date?.ge,
-            to: filter.recording_date?.le,
-          }}
-          onChange={({ from, to }) => {
-            if (!from && !to) return onClearField?.("recording_date");
-            onChangeField?.("recording_date", {
-              ge: from || undefined,
-              le: to || undefined,
-            });
-          }}
-        />
-      </input.Group>
-      <input.Group
-        name="recording_time"
-        label="Recording time of day"
-        help="Select tasks whose recording was made within these hours."
-      >
-        <TimeRangeInput
+          help="Select tasks whose recording was made within these dates. Either end can be left empty."
+        >
+          <DateRangeInput
+            label="Recording date"
+            value={{
+              from: filter.recording_date?.ge,
+              to: filter.recording_date?.le,
+            }}
+            onChange={({ from, to }) => {
+              if (!from && !to) return onClearField?.("recording_date");
+              onChangeField?.("recording_date", {
+                ge: from || undefined,
+                le: to || undefined,
+              });
+            }}
+          />
+        </input.Group>
+      </div>
+      <div className="w-fit [&_p]:w-0 [&_p]:min-w-full">
+        <input.Group
+          name="recording_time"
           label="Recording time of day"
-          value={{
-            from: filter.recording_time?.ge,
-            to: filter.recording_time?.le,
-          }}
-          onChange={({ from, to }) => {
-            if (!from && !to) return onClearField?.("recording_time");
-            onChangeField?.("recording_time", {
-              ge: from || undefined,
-              le: to || undefined,
-            });
-          }}
-        />
-      </input.Group>
+          help="Select tasks whose recording was made within these hours."
+        >
+          <TimeRangeInput
+            label="Recording time of day"
+            value={{
+              from: filter.recording_time?.ge,
+              to: filter.recording_time?.le,
+            }}
+            onChange={({ from, to }) => {
+              if (!from && !to) return onClearField?.("recording_time");
+              onChangeField?.("recording_time", {
+                ge: from || undefined,
+                le: to || undefined,
+              });
+            }}
+          />
+        </input.Group>
+      </div>
     </>
   );
 }
