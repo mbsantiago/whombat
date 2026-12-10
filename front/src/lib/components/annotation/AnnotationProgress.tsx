@@ -204,7 +204,7 @@ export default function AnnotationProgress({
         </Button>
       </Tooltip>
       <div className="inline-flex gap-4 items-center px-2 h-full rounded-lg border grow dark:border-stone-800">
-        <div className="inline-flex gap-3 items-center">
+        <div className="inline-flex gap-3 items-center grow min-w-0">
           <CurrentTask currentTask={currentTask} />
           <span className="inline-flex gap-1 items-center text-sm whitespace-nowrap">
             <span className="text-stone-500">#:</span>
@@ -224,9 +224,10 @@ export default function AnnotationProgress({
               <p className="max-w-prose whitespace-pre-wrap">{instructions}</p>
             )}
           </Dialog>
-          <span className="inline-flex gap-1 items-center text-sm whitespace-nowrap">
+          <span className="inline-flex grow gap-1 items-center text-sm whitespace-nowrap">
             <span className="text-stone-500">Progress:</span>
-            <div className="w-36">
+            {/* The bar takes the space left in the bar, down to a minimum width. */}
+            <div className="grow min-w-36">
               <ProgressBar
                 error={needReview}
                 verified={verified}
