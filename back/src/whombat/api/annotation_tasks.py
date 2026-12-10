@@ -9,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.clips import clips
 from whombat.api.common import BaseAPI
 from whombat.api.users import users
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -186,7 +187,7 @@ class AnnotationTaskAPI(
                     f"Status badge {b} already exists in task {obj.id}"
                 )
 
-        badge = await common.create_object(
+        badge = await create_object(
             session,
             models.AnnotationStatusBadge,
             state=state,
@@ -235,7 +236,7 @@ class AnnotationTaskAPI(
                 f"Status badge with state {state} not found in task {obj.id}"
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.AnnotationStatusBadge,
             and_(

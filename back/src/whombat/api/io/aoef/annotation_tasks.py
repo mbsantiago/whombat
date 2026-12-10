@@ -8,9 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models
-from whombat.api.common import create_objects_without_duplicates
 from whombat.api.io.aoef.common import get_mapping
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_missing_objects
 
 
 async def get_annotation_tasks(
@@ -182,7 +182,7 @@ async def _create_annotation_badges(
                 }
             )
 
-    await create_objects_without_duplicates(
+    await create_missing_objects(
         session,
         models.AnnotationStatusBadge,
         values,

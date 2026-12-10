@@ -20,11 +20,13 @@ from whombat.core.db.utils import get_sort_by_col_from_str
 from whombat.filters.base import Filter
 
 __all__ = [
+    "find_object",
     "get_object",
     "get_objects",
     "get_objects_by_keys_batched",
     "get_objects_from_query",
     "get_count",
+    "select_batched",
 ]
 
 
@@ -241,3 +243,48 @@ async def get_objects_by_keys_batched(
         result = await session.execute(query)
         created.extend(result.unique().scalars().all())
     return created
+
+
+async def find_object[A: DatabaseModel](
+    session: AsyncSession,
+    model: type[A],
+    filters: Sequence[Filter | ColumnExpressionArgument],
+) -> A:
+    """Find an object by some filters.
+
+    Raises
+    ------
+    exceptions.NotFoundError
+        If the object was not found.
+    """
+    query = select(model)
+    for filter_ in filters or []:
+        if isinstance(filter_, Filter):
+            query = filter_.filter(query)
+        else:
+            query = query.where(filter_)
+
+    result = await session.execute(query)
+    obj = result.unique().scalar_one_or_none()
+
+    if obj is None:
+        raise exceptions.NotFoundError(
+            f"A {model.__name__} with the specified condition was not found"
+        )
+
+    return obj
+
+
+async def select_batched(
+    session: AsyncSession,
+    statement: Select,
+    values: Sequence,
+    parameter: str = "values",
+    batch_size: int = 200,
+) -> list[Any]:
+    """Run a statement once per batch of values and collect all rows."""
+    rows = []
+    for batch in batched(values, n=batch_size):
+        results = await session.execute(statement, {parameter: batch})
+        rows.extend(results.all())
+    return rows

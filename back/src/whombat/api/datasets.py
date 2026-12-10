@@ -24,7 +24,6 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.io.aoef import datasets as aoef_datasets
 from whombat.api.recordings import recordings
@@ -35,6 +34,7 @@ from whombat.core.db.create import (
     get_or_create_object,
 )
 from whombat.core.db.delete import delete_object
+from whombat.core.db.getters import get_object, get_objects
 from whombat.core.encryption import (
     EncryptionConfigurationError,
     decrypt,
@@ -193,7 +193,7 @@ class DatasetAPI(
         self, session: AsyncSession, dataset: schemas.Dataset
     ) -> StorageBackend:
         """Load the dataset's configured backend from the database."""
-        row = await common.get_object(
+        row = await get_object(
             session,
             models.DatasetStorage,
             models.DatasetStorage.dataset_id == dataset.id,
@@ -309,7 +309,7 @@ class DatasetAPI(
         config while regular storage reads report the inconsistency. Existing
         encrypted credentials are preserved unchanged.
         """
-        row = await common.get_object(
+        row = await get_object(
             session,
             models.DatasetStorage,
             models.DatasetStorage.dataset_id == dataset.id,
@@ -342,7 +342,7 @@ class DatasetAPI(
         Passing ``None`` clears stored credentials. Backends may then use their
         normal ambient authentication mechanism.
         """
-        row = await common.get_object(
+        row = await get_object(
             session,
             models.DatasetStorage,
             models.DatasetStorage.dataset_id == dataset.id,
@@ -409,7 +409,7 @@ class DatasetAPI(
         whombat.exceptions.NotFoundError
             If no dataset with the given name exists.
         """
-        dataset = await common.get_object(
+        dataset = await get_object(
             session,
             models.Dataset,
             models.Dataset.name == name,
@@ -740,7 +740,7 @@ class DatasetAPI(
         count : int
             The total number of recordings in the dataset.
         """
-        database_recordings, count = await common.get_objects(
+        database_recordings, count = await get_objects(
             session,
             models.Recording,
             limit=limit,

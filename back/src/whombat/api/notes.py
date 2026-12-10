@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from whombat import exceptions, models, schemas
 from whombat.api import common
 from whombat.api.users import users
+from whombat.core.db.getters import get_objects
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -154,7 +155,7 @@ class NoteAPI(
         filters: Sequence[Filter] | None = None,
         sort_by: str | None = "-created_on",
     ) -> tuple[list[schemas.RecordingNote], int]:
-        objs, count = await common.get_objects(
+        objs, count = await get_objects(
             session,
             models.RecordingNote,
             limit=limit,
@@ -185,7 +186,7 @@ class NoteAPI(
         filters: Sequence[Filter] | None = None,
         sort_by: str | None = "-created_on",
     ) -> tuple[list[schemas.ClipAnnotationNote], int]:
-        objs, count = await common.get_objects(
+        objs, count = await get_objects(
             session,
             models.ClipAnnotationNote,
             limit=limit,
@@ -216,7 +217,7 @@ class NoteAPI(
         filters: Sequence[Filter] | None = None,
         sort_by: str | None = "-created_on",
     ) -> tuple[list[schemas.SoundEventAnnotationNote], int]:
-        objs, count = await common.get_objects(
+        objs, count = await get_objects(
             session,
             models.SoundEventAnnotationNote,
             limit=limit,

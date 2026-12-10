@@ -8,13 +8,14 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.notes import notes
 from whombat.api.sound_events import sound_events
 from whombat.api.tags import tags
 from whombat.api.users import users
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
 
 __all__ = [
     "SoundEventAnnotationAPI",
@@ -169,7 +170,7 @@ class SoundEventAnnotationAPI(
                     f"Tag {tag} already exists in annotation {obj}."
                 )
 
-        await common.create_object(
+        await create_object(
             session,
             models.SoundEventAnnotationTag,
             sound_event_annotation_id=obj.id,
@@ -201,7 +202,7 @@ class SoundEventAnnotationAPI(
                     f"Note {note} already exists in annotation {obj}."
                 )
 
-        await common.create_object(
+        await create_object(
             session,
             models.SoundEventAnnotationNote,
             sound_event_annotation_id=obj.id,
@@ -234,7 +235,7 @@ class SoundEventAnnotationAPI(
                 f"Tag {tag} does not exist in annotation {obj}."
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.SoundEventAnnotationTag,
             and_(
@@ -271,7 +272,7 @@ class SoundEventAnnotationAPI(
                 f"Note {note} does not exist in annotation {obj}."
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.SoundEventAnnotationNote,
             and_(

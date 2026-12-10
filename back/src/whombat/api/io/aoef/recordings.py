@@ -14,10 +14,10 @@ from sqlalchemy import or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api.common import create_objects_without_duplicates
 from whombat.api.io.aoef.common import get_mapping
 from whombat.api.io.aoef.notes import import_notes
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_missing_objects
 from whombat.core.metadata import verify_hash
 from whombat.core.storages import StorageError, build_storage
 from whombat.schemas.dataset_import import DatasetImportReport
@@ -468,7 +468,7 @@ async def _create_recordings(
         }
         for rec in recordings
     ]
-    recs = await create_objects_without_duplicates(
+    recs = await create_missing_objects(
         session,
         models.Recording,
         values,
@@ -505,7 +505,7 @@ async def _create_recording_tags(
 
             values.append({"recording_id": rec_db_id, "tag_id": tag_db_id})
 
-    await create_objects_without_duplicates(
+    await create_missing_objects(
         session,
         models.RecordingTag,
         values,
@@ -549,7 +549,7 @@ async def _create_recording_notes(
 
             values.append({"recording_id": rec_db_id, "note_id": note_db_id})
 
-    await create_objects_without_duplicates(
+    await create_missing_objects(
         session,
         models.RecordingNote,
         values,
@@ -593,7 +593,7 @@ async def _create_recording_features(
                 }
             )
 
-    await create_objects_without_duplicates(
+    await create_missing_objects(
         session,
         models.RecordingFeature,
         values,

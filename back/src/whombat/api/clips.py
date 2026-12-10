@@ -9,11 +9,13 @@ from sqlalchemy import and_, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.recordings import recordings
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_missing_objects, create_object
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.update import update_object
 
 __all__ = [
     "ClipAPI",
@@ -152,7 +154,7 @@ class ClipAPI(
 
         feature_name = await features.get_or_create(session, name=feature.name)
 
-        await common.create_object(
+        await create_object(
             session,
             models.ClipFeature,
             clip_id=obj.id,
@@ -204,7 +206,7 @@ class ClipAPI(
 
         feature_name = await features.get(session, feature.name)
 
-        await common.update_object(
+        await update_object(
             session,
             models.ClipFeature,
             and_(
@@ -263,7 +265,7 @@ class ClipAPI(
 
         feature_name = await features.get(session, feature.name)
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.ClipFeature,
             and_(
@@ -330,7 +332,7 @@ class ClipAPI(
             for clip_id, name, value in create_values
         ]
 
-        await common.create_objects_without_duplicates(
+        await create_missing_objects(
             session,
             models.ClipFeature,
             data,

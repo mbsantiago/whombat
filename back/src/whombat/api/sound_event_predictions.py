@@ -8,11 +8,13 @@ from sqlalchemy import and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.sound_events import sound_events
 from whombat.api.tags import tags
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.getters import get_object
 
 __all__ = [
     "SoundEventPredictionAPI",
@@ -101,7 +103,7 @@ class SoundEventPredictionAPI(
                     f"prediction {obj.id}"
                 )
 
-        db_tag = await common.create_object(
+        db_tag = await create_object(
             session,
             models.SoundEventPredictionTag,
             sound_event_prediction_id=obj.id,
@@ -150,7 +152,7 @@ class SoundEventPredictionAPI(
                 f"Tag {tag} does not exist in sound event prediction {obj.id}"
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.SoundEventPredictionTag,
             and_(
@@ -282,7 +284,7 @@ class SoundEventPredictionAPI(
         sound_event_prediction : schemas.SoundEventPrediction
             The created sound event prediction.
         """
-        db_clip_prediction = await common.get_object(
+        db_clip_prediction = await get_object(
             session,
             models.ClipPrediction,
             models.ClipPrediction.id == clip_prediction.id,

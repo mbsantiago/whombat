@@ -11,15 +11,13 @@ from sqlalchemy.sql.expression import ColumnElement
 from whombat import models, schemas
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.clip_predictions import clip_predictions
-from whombat.api.common import (
-    BaseAPI,
-    create_object,
-    delete_object,
-    update_object,
-)
+from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.sound_event_evaluations import sound_event_evaluations
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.update import update_object
 from whombat.filters.base import Filter
 from whombat.filters.sound_event_evaluations import ClipEvaluationFilter
 
@@ -165,7 +163,7 @@ class ClipEvaluationAPI(
 
         feature_name = await features.get(session, metric.name)
 
-        await delete_object(
+        await delete_existing_object(
             session,
             models.ClipEvaluationMetric,
             and_(

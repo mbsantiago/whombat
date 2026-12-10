@@ -9,8 +9,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
+from whombat.core.db.getters import get_object
 from whombat.schemas.users import UserCreateForManager
 from whombat.system.users import UserDatabase, UserManager
 
@@ -53,7 +53,7 @@ class UserAPI(
         ------
         whombat.exceptions.NotFoundError
         """
-        obj = await common.get_object(
+        obj = await get_object(
             session, models.User, models.User.username == username
         )
         return schemas.SimpleUser.model_validate(obj)
@@ -80,7 +80,7 @@ class UserAPI(
         ------
         whombat.exceptions.NotFoundError
         """
-        obj = await common.get_object(
+        obj = await get_object(
             session, models.User, models.User.email == email
         )
         return schemas.SimpleUser.model_validate(obj)

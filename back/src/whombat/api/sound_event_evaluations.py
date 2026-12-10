@@ -9,15 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.expression import ColumnElement
 
 from whombat import models, schemas
-from whombat.api.common import (
-    BaseAPI,
-    create_object,
-    delete_object,
-    update_object,
-)
+from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.sound_event_annotations import sound_event_annotations
 from whombat.api.sound_event_predictions import sound_event_predictions
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.update import update_object
 
 
 class SoundEventEvaluationAPI(
@@ -170,7 +168,7 @@ class SoundEventEvaluationAPI(
 
         feature_name = await features.get(session, metric.name)
 
-        await delete_object(
+        await delete_existing_object(
             session,
             models.SoundEventEvaluationMetric,
             and_(
