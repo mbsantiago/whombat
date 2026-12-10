@@ -11,7 +11,6 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.notes import notes
@@ -19,11 +18,14 @@ from whombat.api.tags import tags
 from whombat.api.users import users
 from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.create import (
+    create_object,
     create_objects_without_duplicates,
     get_or_create_object,
 )
-from whombat.core.db.getters import get_objects_by_keys_batched
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.getters import get_object, get_objects_by_keys_batched
 from whombat.core.db.types import CreateManyReport, CreateOutcome
+from whombat.core.db.update import update_object
 from whombat.core.metadata import scan_recording_metadata
 from whombat.core.storages import (
     DatasetStorage,
@@ -74,7 +76,7 @@ class RecordingAPI(
         NotFoundError
             If a recording with the given hash does not exist.
         """
-        recording = await common.get_object(
+        recording = await get_object(
             session,
             models.Recording,
             models.Recording.hash == recording_hash,
@@ -304,7 +306,7 @@ class RecordingAPI(
         duration = obj.duration / factor
         samplerate = int(obj.samplerate * factor)
 
-        await common.update_object(
+        await update_object(
             session,
             models.Recording,
             models.Recording.id == obj.id,
@@ -345,7 +347,7 @@ class RecordingAPI(
                     f"Recording already has a note with UUID {note.uuid}"
                 )
 
-        await common.create_object(
+        await create_object(
             session,
             models.RecordingNote,
             recording_id=obj.id,
@@ -383,7 +385,7 @@ class RecordingAPI(
                 f"Recording already has the tag {tag}"
             )
 
-        await common.create_object(
+        await create_object(
             session,
             models.RecordingTag,
             recording_id=obj.id,
@@ -427,7 +429,7 @@ class RecordingAPI(
             feature.name,
         )
 
-        await common.create_object(
+        await create_object(
             session,
             models.RecordingFeature,
             recording_id=obj.id,
@@ -467,7 +469,7 @@ class RecordingAPI(
                     f"Recording already has an owner with ID {owner.id}"
                 )
 
-        await common.create_object(
+        await create_object(
             session,
             models.RecordingOwner,
             recording_id=obj.id,
@@ -510,7 +512,7 @@ class RecordingAPI(
 
         feature_name = await features.get(session, feature.name)
 
-        await common.update_object(
+        await update_object(
             session,
             models.RecordingFeature,
             and_(
@@ -561,7 +563,7 @@ class RecordingAPI(
                 f"Recording does not have a note with UUID {note.uuid}"
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.RecordingNote,
             and_(
@@ -603,7 +605,7 @@ class RecordingAPI(
                 f"Recording does not have the tag {tag}"
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.RecordingTag,
             and_(
@@ -648,7 +650,7 @@ class RecordingAPI(
                 f"Recording does not have an owner with ID {owner.id}"
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.RecordingOwner,
             and_(
@@ -695,7 +697,7 @@ class RecordingAPI(
 
         feature_name = await features.get(session, feature.name)
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.RecordingFeature,
             and_(

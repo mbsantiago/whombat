@@ -9,13 +9,15 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.clips import clips
 from whombat.api.common import BaseAPI
 from whombat.api.notes import notes
 from whombat.api.sound_event_annotations import sound_event_annotations
 from whombat.api.tags import tags
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.getters import get_objects
 
 __all__ = [
     "ClipAnnotationAPI",
@@ -91,7 +93,7 @@ class ClipAnnotationAPI(
             db_clip_annotations.append(ann)
 
         await session.flush()
-        ret, _ = await common.get_objects(
+        ret, _ = await get_objects(
             session,
             self._model,
             limit=None,
@@ -141,7 +143,7 @@ class ClipAnnotationAPI(
                     f"Tag {tag.id} already exists in clip annotation {obj.id}."
                 )
 
-        await common.create_object(
+        await create_object(
             session=session,
             model=models.ClipAnnotationTag,
             clip_annotation_id=obj.id,
@@ -190,7 +192,7 @@ class ClipAnnotationAPI(
                     f"Note {note} already exists in clip annotation {obj}."
                 )
 
-        await common.create_object(
+        await create_object(
             session=session,
             model=models.ClipAnnotationNote,
             clip_annotation_id=obj.id,
@@ -243,7 +245,7 @@ class ClipAnnotationAPI(
                 f"Tag {tag.id} does not exist in clip annotation {obj.id}."
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session=session,
             model=models.ClipAnnotationTag,
             condition=and_(
@@ -299,7 +301,7 @@ class ClipAnnotationAPI(
                 f"Note {note.id} does not exist in clip annotation {obj.id}."
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session=session,
             model=models.ClipAnnotationNote,
             condition=and_(

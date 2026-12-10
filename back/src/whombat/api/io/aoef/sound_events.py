@@ -12,8 +12,9 @@ from sqlalchemy import bindparam, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models
-from whombat.api import common
 from whombat.api.io.aoef.common import get_mapping
+from whombat.core.db.create import create_missing_objects, insert_batched
+from whombat.core.db.getters import select_batched
 
 
 async def get_sound_events(
@@ -70,7 +71,7 @@ async def import_sound_events(
         if sound_events.recording in recordings
     ]
 
-    await common.create_objects_without_duplicates(
+    await create_missing_objects(
         session=session,
         model=models.SoundEvent,
         data=values,
@@ -79,7 +80,7 @@ async def import_sound_events(
     )
 
     # Get existing sound events by UUID
-    result = await common.select_batched(
+    result = await select_batched(
         session,
         statement=select(models.SoundEvent.id, models.SoundEvent.uuid).where(
             models.SoundEvent.uuid.in_(bindparam("uuid"))
@@ -141,7 +142,7 @@ async def _create_sound_event_features(
                 }
             )
 
-    result = await common.select_batched(
+    result = await select_batched(
         session,
         statement=select(
             models.SoundEventFeature.sound_event_id,
@@ -165,7 +166,7 @@ async def _create_sound_event_features(
     if not missing:
         return
 
-    await common.insert_batched(
+    await insert_batched(
         session,
         model=models.SoundEventFeature,
         values=missing,

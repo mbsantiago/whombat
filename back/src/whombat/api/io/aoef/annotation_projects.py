@@ -7,7 +7,6 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api.common import utils
 from whombat.api.io.aoef.annotation_tasks import get_annotation_tasks
 from whombat.api.io.aoef.clip_annotations import get_clip_annotations
 from whombat.api.io.aoef.clips import get_clips
@@ -20,6 +19,7 @@ from whombat.api.io.aoef.sound_event_annotations import (
 from whombat.api.io.aoef.sound_events import get_sound_events
 from whombat.api.io.aoef.tags import import_tags
 from whombat.api.io.aoef.users import import_users
+from whombat.core.db.create import create_missing_objects
 from whombat.schemas.dataset_import import DatasetImportReport
 from whombat.schemas.users import SimpleUser
 
@@ -171,7 +171,7 @@ async def add_annotation_tags(
     if not values:
         return []
 
-    return await utils.create_objects_without_duplicates(
+    return await create_missing_objects(
         session,
         models.AnnotationProjectTag,
         values,
