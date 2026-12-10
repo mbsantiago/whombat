@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { CheckIcon, ExpandIcon } from "@/lib/components/icons";
 import { Submit } from "@/lib/components/inputs/index";
+import { FLOATING_SURFACE } from "@/lib/components/ui/surfaces";
 
 export type Option<T> = {
   id: string | number;
@@ -61,7 +62,7 @@ export default function Select<T>({
             gap: 4,
           }}
           transition
-          className="max-h-60 w-(--button-width) overflow-auto rounded-lg bg-stone-50 dark:bg-stone-700 py-1 text-base shadow-lg ring-1 ring-stone-900 dark:ring-stone-600 ring-opacity-5 focus:outline-hidden sm:text-sm transition duration-100 ease-in data-closed:opacity-0"
+          className={`max-h-60 w-(--button-width) overflow-auto py-1 text-base focus:outline-hidden sm:text-sm transition duration-100 ease-in data-closed:opacity-0 ${FLOATING_SURFACE}`}
         >
           {options.map((option) => (
             <Listbox.Option
