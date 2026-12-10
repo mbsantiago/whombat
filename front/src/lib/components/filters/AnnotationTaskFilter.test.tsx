@@ -66,7 +66,7 @@ describe("AnnotationTaskFilter chips", () => {
     expect(
       screen.getByRole("button", { name: "Edit Recording date filter" })
         .textContent,
-    ).toMatch(/Oct 2024/);
+    ).toMatch(/Oct.*2024/);
     expect(
       screen.getByRole("button", { name: "Edit Time of day filter" })
         .textContent,

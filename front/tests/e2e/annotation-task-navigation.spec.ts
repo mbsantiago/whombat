@@ -221,7 +221,11 @@ test("recording path search narrows n and p to the matching tasks", async ({
 }) => {
   await openAnnotationScreen(page, seeded);
   await page.getByRole("button", { name: "Filter" }).click();
+  await page.getByRole("button", { name: "Add filter" }).click();
+  await page.getByRole("button", { name: /^Recording path/ }).click();
+  // The filter is only applied once the search is submitted.
   await page.getByRole("searchbox", { name: "Recording path" }).fill("SOUTH");
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /Filter/ })).toContainText("1");
 
