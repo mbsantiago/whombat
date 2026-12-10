@@ -1,9 +1,10 @@
 """Filters for Annotation Tasks."""
 
+import datetime
 from uuid import UUID
 
 from soundevent import data
-from sqlalchemy import Select
+from sqlalchemy import Select, and_, or_
 
 from whombat import models
 from whombat.filters import base
@@ -11,6 +12,9 @@ from whombat.filters.recordings import matching_recording_ids
 
 __all__ = [
     "AnnotationProjectFilter",
+    "ClipAnnotationTagFilter",
+    "RecordingDateFilter",
+    "RecordingTimeFilter",
     "DatasetFilter",
     "AnnotationTaskFilter",
     "SearchRecordingsFilter",
@@ -248,6 +252,101 @@ class SearchRecordingsFilter(base.Filter):
         )
 
 
+class ClipAnnotationTagFilter(base.Filter):
+    """Filter for tasks by a tag on their clip annotation."""
+
+    key: str | None = None
+    value: str | None = None
+
+    def filter(self, query: Select) -> Select:
+        """Filter the query."""
+        if self.key is None and self.value is None:
+            return query
+
+        conditions = []
+        if self.key is not None:
+            conditions.append(models.Tag.key == self.key)
+        if self.value is not None:
+            conditions.append(models.Tag.value == self.value)
+
+        return query.where(
+            models.AnnotationTask.clip_annotation.has(
+                models.ClipAnnotation.clip_annotation_tags.any(
+                    models.ClipAnnotationTag.tag.has(and_(*conditions))
+                )
+            )
+        )
+
+
+class RecordingDateFilter(base.Filter):
+    """Filter for tasks by the date of their recording.
+
+    Both bounds are inclusive and optional. Tasks whose recording has no date
+    are excluded when either bound is set.
+    """
+
+    ge: datetime.date | None = None
+    le: datetime.date | None = None
+
+    def filter(self, query: Select) -> Select:
+        """Filter the query."""
+        conditions = []
+        if self.ge is not None:
+            conditions.append(models.Recording.date >= self.ge)
+        if self.le is not None:
+            conditions.append(models.Recording.date <= self.le)
+
+        if not conditions:
+            return query
+
+        return query.where(
+            models.AnnotationTask.clip.has(
+                models.Clip.recording.has(and_(*conditions))
+            )
+        )
+
+
+class RecordingTimeFilter(base.Filter):
+    """Filter for tasks by the time of day of their recording.
+
+    Both bounds are inclusive and optional. When `ge` is later than `le` the
+    range wraps past midnight, e.g. 22:00 to 04:00 matches both 23:30 and
+    02:00. Tasks whose recording has no time are excluded when either bound is
+    set.
+    """
+
+    ge: datetime.time | None = None
+    le: datetime.time | None = None
+
+    def filter(self, query: Select) -> Select:
+        """Filter the query."""
+        if self.ge is None and self.le is None:
+            return query
+
+        if self.ge is not None and self.le is not None and self.ge > self.le:
+            condition = or_(
+                models.Recording.time >= self.ge,
+                models.Recording.time <= self.le,
+            )
+            return query.where(
+                models.AnnotationTask.clip.has(
+                    models.Clip.recording.has(condition)
+                )
+            )
+
+        conditions = []
+        if self.ge is not None:
+            conditions.append(models.Recording.time >= self.ge)
+        if self.le is not None:
+            conditions.append(models.Recording.time <= self.le)
+
+        return query.where(
+            models.AnnotationTask.clip.has(
+                models.Clip.recording.has(and_(*conditions))
+            )
+        )
+
+
 class SoundEventAnnotationTagFilter(base.Filter):
     """Filter for tasks by sound event annotation tag."""
 
@@ -310,4 +409,7 @@ AnnotationTaskFilter = base.combine(
     annotation_project=AnnotationProjectFilter,
     recording_tag=RecordingTagFilter,
     sound_event_annotation_tag=SoundEventAnnotationTagFilter,
+    clip_annotation_tag=ClipAnnotationTagFilter,
+    recording_date=RecordingDateFilter,
+    recording_time=RecordingTimeFilter,
 )

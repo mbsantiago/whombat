@@ -241,3 +241,49 @@ class TestTaskLookups:
                 url, params={name: self.UNKNOWN}, cookies=cookies
             )
             assert response.status_code == 404, (url, response.text)
+
+
+class TestRecordingRangeParams:
+    """The listing route accepts the clip tag, date and time filters."""
+
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"clip_annotation_tag__key": "none"},
+            {
+                "recording_date__ge": "2024-10-01",
+                "recording_date__le": "2024-10-31",
+            },
+            {
+                "recording_time__ge": "22:00:00",
+                "recording_time__le": "04:00:00",
+            },
+        ],
+    )
+    def test_filters_are_accepted(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        params: dict[str, str],
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/", params=params, cookies=cookies
+        )
+
+        assert response.status_code == 200, response.text
+        # The test recording has no date or time, and no clip tags.
+        assert response.json()["items"] == []
+
+    def test_malformed_date_is_rejected(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={"recording_date__ge": "not-a-date"},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 422
