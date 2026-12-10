@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useContext, useRef } from "react";
+import { useCallback, useContext } from "react";
 
 import AnnotateTasks from "@/app/components/annotation/AnnotationTasks";
 import useAnnotationTask from "@/app/hooks/api/useAnnotationTask";
@@ -23,9 +23,6 @@ export default function Page() {
     enabled: taskUUID != null,
   });
 
-  const hasLoadedOnce = useRef(false);
-  if (!isLoading) hasLoadedOnce.current = true;
-
   const handleChangeTask = useCallback(
     (task: AnnotationTask) => {
       const params = new URLSearchParams(searchParams);
@@ -35,9 +32,7 @@ export default function Page() {
     [router, pathname, searchParams],
   );
 
-  // Only block the whole interface on the very first load. When switching
-  // tasks, AnnotateTasks stays mounted and only the spectrogram reloads.
-  if (isLoading && taskUUID != null && !hasLoadedOnce.current) {
+  if (isLoading && taskUUID != null) {
     return <Loading />;
   }
 
