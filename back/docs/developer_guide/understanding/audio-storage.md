@@ -20,6 +20,14 @@ When Whombat reads a recording for a particular dataset, it uses that dataset's 
 
 Sometimes a workflow has a `Recording` but no specific dataset to use. In that case, Whombat looks for a dataset binding whose storage can access the file and reads from that storage. Passing a dataset to the audio API selects that dataset's copy explicitly.
 
+## Recording sources in annotation projects
+
+The same recording can be bound in several datasets, possibly with identical bytes. An annotation project therefore pins one binding for each recording it uses, called its recording source. The project's choice decides which dataset supplied the audio for its work, so it does not change when another copy becomes available.
+
+Adding a task through [`add_task`][whombat.api.annotation_projects.AnnotationProjectAPI.add_task] reuses the project's source for the recording or pins one: the dataset you pass, or otherwise the lowest dataset ID that binds the recording. Exports through [`to_soundevent`][whombat.api.annotation_projects.AnnotationProjectAPI.to_soundevent] use the pinned binding, and report recordings that have no source. [`get_recording_sources`][whombat.api.annotation_projects.AnnotationProjectAPI.get_recording_sources] lists what a project has pinned, and [`assign_recording_source`][whombat.api.annotation_projects.AnnotationProjectAPI.assign_recording_source] fills a missing source for existing work.
+
+A pinned binding cannot be removed, and its dataset cannot be deleted, while a project uses it. The source is released when the project's last task for the recording is removed, or when the project is deleted. Moving a file within its dataset updates the binding's locator, and the source follows.
+
 Here is an example using the Python API. Open a database session with [`api.create_session`][whombat.api.create_session], then use [`api.datasets.get`][whombat.api.datasets.DatasetAPI.get] to find the dataset and [`api.datasets.get_recording`][whombat.api.datasets.DatasetAPI.get_recording] to find the recording by its locator. Replace the example UUID and locator with values from your dataset:
 
 ```python
