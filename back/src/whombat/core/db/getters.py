@@ -20,11 +20,13 @@ from whombat.core.db.utils import get_sort_by_col_from_str
 from whombat.filters.base import Filter
 
 __all__ = [
+    "find_object",
     "get_object",
     "get_objects",
     "get_objects_by_keys_batched",
     "get_objects_from_query",
     "get_count",
+    "select_batched",
 ]
 
 
@@ -99,7 +101,12 @@ async def get_objects_from_query(
     offset: int | None = 0,
     options: Sequence[ExecutableOption] | None = None,
     filters: Sequence[Filter | ColumnExpressionArgument] | None = None,
-    sort_by: ColumnExpressionArgument | str | None = None,
+    sort_by: (
+        ColumnExpressionArgument
+        | str
+        | Sequence[ColumnExpressionArgument]
+        | None
+    ) = None,
     group_by: ColumnExpressionArgument | None = None,
 ) -> tuple[Result[Any], int]:
     """Get a list of objects from a query.
@@ -119,7 +126,8 @@ async def get_objects_from_query(
     filters
         A list of filters to apply, by default None
     sort_by
-        The column to sort by, by default None
+        The column to sort by, by default None. A sequence of column
+        expressions sorts by each one in turn.
 
     Returns
     -------
@@ -147,7 +155,10 @@ async def get_objects_from_query(
     if sort_by is not None:
         if isinstance(sort_by, str):
             sort_by = get_sort_by_col_from_str(model, sort_by)
-        query = query.order_by(sort_by)
+        if isinstance(sort_by, Sequence):
+            query = query.order_by(*sort_by)
+        else:
+            query = query.order_by(sort_by)
 
     if limit is not None and limit >= 0:
         query = query.limit(limit)
@@ -167,7 +178,12 @@ async def get_objects(
     offset: int | None = 0,
     filters: Sequence[Filter | ColumnExpressionArgument] | None = None,
     options: Sequence[ExecutableOption] | None = None,
-    sort_by: ColumnExpressionArgument | str | None = None,
+    sort_by: (
+        ColumnExpressionArgument
+        | str
+        | Sequence[ColumnExpressionArgument]
+        | None
+    ) = None,
 ) -> tuple[Sequence[A], int]:
     """Get all objects.
 
@@ -184,7 +200,8 @@ async def get_objects(
     filters
         A list of filters to apply, by default None
     sort_by
-        The column to sort by, by default None
+        The column to sort by, by default None. A sequence of column
+        expressions sorts by each one in turn.
 
     Returns
     -------
@@ -241,3 +258,48 @@ async def get_objects_by_keys_batched(
         result = await session.execute(query)
         created.extend(result.unique().scalars().all())
     return created
+
+
+async def find_object[A: DatabaseModel](
+    session: AsyncSession,
+    model: type[A],
+    filters: Sequence[Filter | ColumnExpressionArgument],
+) -> A:
+    """Find an object by some filters.
+
+    Raises
+    ------
+    exceptions.NotFoundError
+        If the object was not found.
+    """
+    query = select(model)
+    for filter_ in filters or []:
+        if isinstance(filter_, Filter):
+            query = filter_.filter(query)
+        else:
+            query = query.where(filter_)
+
+    result = await session.execute(query)
+    obj = result.unique().scalar_one_or_none()
+
+    if obj is None:
+        raise exceptions.NotFoundError(
+            f"A {model.__name__} with the specified condition was not found"
+        )
+
+    return obj
+
+
+async def select_batched(
+    session: AsyncSession,
+    statement: Select,
+    values: Sequence,
+    parameter: str = "values",
+    batch_size: int = 200,
+) -> list[Any]:
+    """Run a statement once per batch of values and collect all rows."""
+    rows = []
+    for batch in batched(values, n=batch_size):
+        results = await session.execute(statement, {parameter: batch})
+        rows.extend(results.all())
+    return rows

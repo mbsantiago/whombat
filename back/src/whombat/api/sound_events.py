@@ -10,10 +10,12 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.common import BaseAPI
 from whombat.api.features import features
 from whombat.api.recordings import recordings
+from whombat.core.db.create import create_object, create_objects
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.update import update_object
 
 __all__ = [
     "SoundEventAPI",
@@ -135,7 +137,7 @@ class SoundEventAPI(
 
         feature_name = await features.get_or_create(session, name=feature.name)
 
-        await common.create_object(
+        await create_object(
             session,
             models.SoundEventFeature,
             value=feature.value,
@@ -191,7 +193,7 @@ class SoundEventAPI(
 
         feature_name = await features.get(session, feature.name)
 
-        await common.update_object(
+        await update_object(
             session,
             models.SoundEventFeature,
             condition=and_(
@@ -249,7 +251,7 @@ class SoundEventAPI(
 
         feature_name = await features.get(session, feature.name)
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.SoundEventFeature,
             and_(
@@ -303,7 +305,7 @@ class SoundEventAPI(
             for sound_event_id, feature_name, value in all_features
         ]
 
-        await common.create_objects(
+        await create_objects(
             session,
             models.SoundEventFeature,
             data=data,

@@ -11,17 +11,15 @@ from sqlalchemy.sql import ColumnExpressionArgument
 from sqlalchemy.sql.expression import ColumnElement
 
 from whombat import models
-from whombat.api.common.utils import (
+from whombat.core.db.create import (
+    create_missing_objects,
     create_object,
     create_objects,
-    create_objects_without_duplicates,
-    delete_object,
-    find_object,
-    get_object,
-    get_objects,
-    update_object,
 )
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.getters import find_object, get_object, get_objects
 from whombat.core.db.types import CreateManyReport
+from whombat.core.db.update import update_object
 from whombat.filters.base import Filter
 
 WhombatModel = TypeVar("WhombatModel", bound=models.Base)
@@ -233,7 +231,7 @@ class BaseAPI(
             Will only return the created objects, not the existing ones.
         """
         key_column = self._get_key_column()
-        objs = await create_objects_without_duplicates(
+        objs = await create_missing_objects(
             session,
             self._model,
             data,
@@ -263,7 +261,7 @@ class BaseAPI(
             The deleted object.
         """
         pk = self._get_pk_from_obj(obj)
-        deleted = await delete_object(
+        deleted = await delete_existing_object(
             session,
             self._model,
             self._get_pk_condition(pk),

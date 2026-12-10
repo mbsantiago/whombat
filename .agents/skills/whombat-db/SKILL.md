@@ -14,17 +14,21 @@ Following one set of conventions lets callers, routes, and tests predict how an 
   Never open a session inside an API method.
 - API methods flush so results and constraint errors surface immediately, and leave committing to the caller.
   Routes commit after a successful write.
-- The older `create_object` and `update_object` helpers in `api/common/utils.py` roll back the whole session when a write hits an integrity error.
-  Earlier uncommitted writes in that session are lost, so don't rely on partial progress surviving a failed create or update.
-  When migrating these helpers to `whombat.core.db`, decide whether to keep that behavior.
+- `create_object` and `update_object` in `whombat.core.db` flush inside a savepoint.
+  A constraint violation rolls back only that write, so earlier uncommitted work in the session survives and the session stays usable.
+  Nothing in `whombat.core.db` commits or rolls back the caller's transaction.
 
 ## Shared database code
 
 `whombat.core.db` centralizes the behavior common to all database access: getters, create and delete helpers, sorting and value utilities, types, and the database exceptions.
 
-- Write new shared database functions in `whombat.core.db`, not in `api/common/utils.py`.
-- The functions in `api/common/utils.py` are being moved to `whombat.core.db`.
-  When you work on code that still uses them, flag it and decide with the maintainers whether to migrate it as part of the change.
+- Write new shared database functions in `whombat.core.db`, never in the API layer.
+  The modules are `getters`, `create`, `update`, `delete`, `utils`, `types`, and `exceptions`.
+- Helpers tied to specific models, such as `add_tag_to_object` in `api/common/associations.py`, stay in the API layer.
+- `delete_object` removes rows with one statement and returns whether any matched.
+  `delete_existing_object` loads the object, deletes it through the ORM so cascades run, and raises `NotFoundError` when it is missing.
+- `create_missing_objects` inserts rows whose key is not present yet, using a select first, so it works without a unique constraint on the key.
+  Prefer `create_objects_without_duplicates` when the key is backed by a unique constraint and concurrent writers matter.
 - Subclass `api.common.BaseAPI` for an object type.
   It provides `get`, `find`, `get_many`, `create_from_data`, `create_many`, `update`, and `delete`.
 - Build queries with the existing helpers (`get_object`, `get_objects`, `get_or_create_object`, and the like) before writing raw `select` statements.
@@ -54,7 +58,7 @@ Following one set of conventions lets callers, routes, and tests predict how an 
 | `create` or `update` collides with a unique constraint | `whombat.core.db.exceptions.DuplicateObjectError` (`UserAlreadyExists` for users) |
 | An operation checks a constraint itself and finds it violated, as in `api/recordings.py` | `whombat.core.db.exceptions.DataIntegrityError` |
 
-The current `create_object` and `update_object` helpers map every `IntegrityError` to `DuplicateObjectError`, including non-unique constraint failures, so treat `DuplicateObjectError` from them as "likely a duplicate".
+`create_object` and `update_object` map every `IntegrityError` to `DuplicateObjectError`, including non-unique constraint failures, so treat `DuplicateObjectError` from them as "likely a duplicate".
 
 - `create` raises for duplicate identities.
   `get_or_create` returns the existing object or creates one.

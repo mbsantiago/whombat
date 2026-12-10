@@ -8,13 +8,14 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
-from whombat.api import common
 from whombat.api.annotation_tasks import annotation_tasks
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.common import BaseAPI
 from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.tags import tags
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
 from whombat.filters.annotation_tasks import (
     AnnotationProjectFilter as AnnotationTaskAnnotationProjectFilter,
 )
@@ -110,7 +111,7 @@ class AnnotationProjectAPI(
                     f"project {obj.id}"
                 )
 
-        await common.create_object(
+        await create_object(
             session,
             models.AnnotationProjectTag,
             annotation_project_id=obj.id,
@@ -155,7 +156,7 @@ class AnnotationProjectAPI(
                 f"Tag {tag.id} does not exist in annotation project {obj.id}"
             )
 
-        await common.delete_object(
+        await delete_existing_object(
             session,
             models.AnnotationProjectTag,
             and_(

@@ -10,9 +10,10 @@ from sqlalchemy import bindparam, insert, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models
-from whombat.api import common
 from whombat.api.io.aoef.common import get_mapping
 from whombat.api.io.aoef.notes import import_notes
+from whombat.core.db.create import insert_batched
+from whombat.core.db.getters import select_batched
 from whombat.schemas.users import SimpleUser
 
 
@@ -285,7 +286,7 @@ async def _create_sound_event_annotation_tags(
     if not values:
         return
 
-    result = await common.select_batched(
+    result = await select_batched(
         session,
         statement=select(
             models.SoundEventAnnotationTag.sound_event_annotation_id,
@@ -307,7 +308,7 @@ async def _create_sound_event_annotation_tags(
     if not missing:
         return
 
-    await common.insert_batched(
+    await insert_batched(
         session,
         model=models.SoundEventAnnotationTag,
         values=missing,

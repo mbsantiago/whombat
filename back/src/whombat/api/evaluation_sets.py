@@ -9,16 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
 from whombat.api.clip_annotations import clip_annotations
-from whombat.api.common import (
-    BaseAPI,
-    create_object,
-    create_objects_without_duplicates,
-    delete_object,
-)
+from whombat.api.common import BaseAPI
 from whombat.api.io.aoef.recordings import get_export_recording_paths
 from whombat.api.model_runs import model_runs
 from whombat.api.tags import tags
 from whombat.api.user_runs import user_runs
+from whombat.core.db.create import create_missing_objects, create_object
+from whombat.core.db.delete import delete_existing_object
 from whombat.filters.base import Filter
 from whombat.filters.clip_annotations import (
     EvaluationSetFilter as ClipAnnotationEvaluationSetFilter,
@@ -125,7 +122,7 @@ class EvaluationSetAPI(
         )
         result = await session.execute(stmt)
         mapping = {r[1]: r[0] for r in result.all()}
-        await create_objects_without_duplicates(
+        await create_missing_objects(
             session,
             model=models.EvaluationSetAnnotation,
             data=[
@@ -151,7 +148,7 @@ class EvaluationSetAPI(
         annotation: schemas.ClipAnnotation,
     ) -> schemas.EvaluationSet:
         """Remove a clip annotation from an evaluation set."""
-        await delete_object(
+        await delete_existing_object(
             session,
             models.EvaluationSetAnnotation,
             and_(
@@ -197,7 +194,7 @@ class EvaluationSetAPI(
                 f"Annotation project {obj.id} does not have tag {tag.id}."
             )
 
-        await delete_object(
+        await delete_existing_object(
             session,
             models.EvaluationSetTag,
             and_(
@@ -256,7 +253,7 @@ class EvaluationSetAPI(
         model_run: schemas.ModelRun,
     ) -> schemas.EvaluationSet:
         """Remove a model run from an evaluation set."""
-        await delete_object(
+        await delete_existing_object(
             session,
             models.EvaluationSetModelRun,
             and_(
@@ -312,7 +309,7 @@ class EvaluationSetAPI(
         user_run: schemas.UserRun,
     ) -> schemas.EvaluationSet:
         """Remove a user run from an evaluation set."""
-        await delete_object(
+        await delete_existing_object(
             session,
             models.EvaluationSetUserRun,
             and_(

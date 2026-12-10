@@ -11,16 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
 from whombat.api.clip_evaluations import clip_evaluations
-from whombat.api.common import (
-    BaseAPI,
-    create_object,
-    delete_object,
-    update_object,
-)
+from whombat.api.common import BaseAPI
 from whombat.api.evaluation_sets import evaluation_sets
 from whombat.api.features import features
 from whombat.api.io.aoef.evaluations import import_evaluation
 from whombat.api.model_runs import model_runs
+from whombat.core.db.create import create_object
+from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.update import update_object
 from whombat.filters.base import Filter
 from whombat.filters.clip_evaluations import EvaluationFilter
 from whombat.schemas.evaluation_sets import PredictionTypes
@@ -179,7 +177,7 @@ class EvaluationAPI(
 
         feature_name = await features.get(session, metric.name)
 
-        await delete_object(
+        await delete_existing_object(
             session,
             models.EvaluationMetric,
             and_(

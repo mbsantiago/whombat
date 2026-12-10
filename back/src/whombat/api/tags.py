@@ -10,6 +10,7 @@ from sqlalchemy.sql import ColumnExpressionArgument
 
 from whombat import exceptions, models, schemas
 from whombat.api import common
+from whombat.core.db.getters import get_objects, get_objects_from_query
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -161,7 +162,7 @@ class TagAPI(
         filters: Sequence[Filter] | None = None,
         sort_by: str | None = "-created_on",
     ) -> tuple[list[schemas.RecordingTag], int]:
-        objs, count = await common.get_objects(
+        objs, count = await get_objects(
             session,
             models.RecordingTag,
             limit=limit,
@@ -192,7 +193,7 @@ class TagAPI(
         filters: Sequence[Filter] | None = None,
         sort_by: str | None = "-created_on",
     ) -> tuple[Sequence[schemas.ClipAnnotationTag], int]:
-        objs, count = await common.get_objects(
+        objs, count = await get_objects(
             session,
             models.ClipAnnotationTag,
             limit=limit,
@@ -225,7 +226,7 @@ class TagAPI(
         filters: Sequence[Filter] | None = None,
         sort_by: str | None = "-created_on",
     ) -> tuple[Sequence[schemas.SoundEventAnnotationTag], int]:
-        objs, count = await common.get_objects(
+        objs, count = await get_objects(
             session,
             models.SoundEventAnnotationTag,
             limit=limit,
@@ -274,7 +275,7 @@ class TagAPI(
             elif sort_by == "counts":
                 sort_by = count_column
 
-        results, total = await common.get_objects_from_query(
+        results, total = await get_objects_from_query(
             session,
             model=models.Tag,
             query=query,
@@ -317,7 +318,7 @@ class TagAPI(
             elif sort_by == "counts":
                 sort_by = count_column
 
-        results, total = await common.get_objects_from_query(
+        results, total = await get_objects_from_query(
             session,
             model=models.Tag,
             query=query,
@@ -360,7 +361,7 @@ class TagAPI(
             elif sort_by == "counts":
                 sort_by = count_column
 
-        results, total = await common.get_objects_from_query(
+        results, total = await get_objects_from_query(
             session,
             model=models.Tag,
             query=query,

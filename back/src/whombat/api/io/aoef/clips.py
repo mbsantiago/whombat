@@ -11,8 +11,8 @@ from sqlalchemy import tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models
-from whombat.api import common
 from whombat.api.io.aoef.common import get_mapping
+from whombat.core.db.create import create_missing_objects
 
 
 async def get_clips(
@@ -88,7 +88,7 @@ async def import_clips(
     # imported twice with different UUIDs. While this is unlikely, it is
     # possible, and it would be nice to handle it gracefully.
 
-    db_clips = await common.create_objects_without_duplicates(
+    db_clips = await create_missing_objects(
         session,
         models.Clip,
         values,
@@ -135,7 +135,7 @@ async def _create_clip_features(
                 }
             )
 
-    await common.create_objects_without_duplicates(
+    await create_missing_objects(
         session,
         models.ClipFeature,
         values,

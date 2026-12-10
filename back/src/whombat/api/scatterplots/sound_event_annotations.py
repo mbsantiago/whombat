@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models, schemas
-from whombat.api.common.utils import get_count
+from whombat.core.db.getters import get_count
 from whombat.filters.base import Filter
 
 

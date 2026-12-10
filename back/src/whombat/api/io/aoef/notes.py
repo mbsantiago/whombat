@@ -5,7 +5,7 @@ from soundevent.io.aoef.note import NoteObject
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import models
-from whombat.api.common import create_objects_without_duplicates
+from whombat.core.db.create import create_missing_objects
 
 
 async def import_notes(
@@ -39,7 +39,7 @@ async def import_notes(
 
         values.append(value)
 
-    db_notes = await create_objects_without_duplicates(
+    db_notes = await create_missing_objects(
         session,
         models.Note,
         values,
