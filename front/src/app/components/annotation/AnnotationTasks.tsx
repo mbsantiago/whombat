@@ -182,7 +182,7 @@ export default function AnnotateTasks({
             tagPalette={tagPalette}
           />
         ) : isLoadingAnnotations ? (
-          <LoadingPlaceholder className="min-h-[28rem]" />
+          <LoadingPlaceholder className="min-h-[40rem]" />
         ) : undefined
       }
     />

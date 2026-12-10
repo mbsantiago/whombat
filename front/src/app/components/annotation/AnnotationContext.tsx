@@ -24,7 +24,7 @@ export default function AnnotationContext({
 
   if (isLoading) {
     // Reserve roughly the height of the loaded panel to avoid layout jumps.
-    return <LoadingPlaceholder className="min-h-24" />;
+    return <LoadingPlaceholder className="min-h-16" />;
   }
 
   if (isError || clipAnnotation == null) {
