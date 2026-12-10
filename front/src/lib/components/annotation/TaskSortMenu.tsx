@@ -80,6 +80,7 @@ export default function TaskSortMenu({
       {sort.key === "random" ? (
         <Button
           type="button"
+          mode="text"
           variant="secondary"
           onClick={() => onChange({ ...sort, seed: newSeed() })}
         >
@@ -96,6 +97,7 @@ export default function TaskSortMenu({
         >
           <Button
             type="button"
+            mode="text"
             variant={sort.descending ? "secondary" : "primary"}
             aria-pressed={!sort.descending}
             onClick={() => onChange({ ...sort, descending: false })}
@@ -107,6 +109,7 @@ export default function TaskSortMenu({
           </Button>
           <Button
             type="button"
+            mode="text"
             variant={sort.descending ? "primary" : "secondary"}
             aria-pressed={sort.descending}
             onClick={() => onChange({ ...sort, descending: true })}

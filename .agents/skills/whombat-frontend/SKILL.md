@@ -21,6 +21,8 @@ The frontend is Next.js, React, TypeScript, Tailwind, TanStack Query, and zod, m
 
 - Every button that opens a menu or dialog has an icon and a tooltip saying what it does.
   Reuse `ui/MenuButton` (a button with a card menu below it) before writing a new popover button.
+- Use the `text` button mode (`<Button mode="text">`) for secondary actions that don't need attention, such as toggles, direction choices, and "reshuffle".
+  Keep the filled mode for the one main action of a form or dialog.
 - Tooltips use the shared `ui/Tooltip` with `placement="bottom"` and the default offset, so they sit below the element at the same distance everywhere.
   Don't pass another placement or offset unless the element sits at the bottom edge of the screen.
   Hide the tooltip while the element's own menu is open.
