@@ -105,7 +105,7 @@ function Cell({
         ref={ref}
         hidden={isOutsideVisibleRange}
         className={classNames(
-          "w-9 h-9 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500",
+          "w-full h-9 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500",
           {
             "rounded-sm": !isSelected,
             "bg-emerald-200 dark:bg-emerald-800": isSelected,
@@ -157,7 +157,7 @@ function RangeCalendar({
           onPress={() => state.focusPreviousPage()}
           isDisabled={prevButtonProps.isDisabled}
         >
-          <FirstIcon className="w-4 h-4 rotate-180" />
+          <FirstIcon className="w-4 h-4" />
         </NavButton>
         <h2 className="text-sm font-medium">{title}</h2>
         <NavButton
@@ -168,7 +168,7 @@ function RangeCalendar({
           <LastIcon className="w-4 h-4" />
         </NavButton>
       </div>
-      <table {...gridProps} className="w-full">
+      <table {...gridProps} className="w-full border-collapse">
         <thead {...headerProps}>
           <tr>
             {weekDays.map((day, index) => (
@@ -237,6 +237,7 @@ export default function DateRangeInput({
       ) : (
         <Popover
           placement="bottom-start"
+          offset={16}
           button={
             <button
               type="button"
