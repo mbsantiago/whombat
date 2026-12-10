@@ -14,6 +14,10 @@ See `docs/adr/0002-separate-rest-handling-from-python-api.md`.
 1. **Authorize.**
    Every protected route declares its authorization explicitly with the dependencies in `routes/dependencies`; the Python API does not enforce REST permissions.
    Copy how neighbouring routes do it.
+   Every router except the public ones is included on `protected_router` in `routes/__init__.py`, which requires an active user; new routers go there by default.
+   Only the health check, the auth routes, and first-user setup are public.
+   Add a route to the public list only on purpose, and update `PUBLIC_ROUTES` in `tests/test_routers/test_authentication_required.py`, which fails when a route answers anonymous requests.
+   Routes that need more than a signed-in user, such as admin routes, still declare that explicitly.
 2. **Take validated input.**
    Use Pydantic schemas from `schemas/` for bodies and filters from `filters/` for list queries.
    Validation lives in schemas, not in the handler.
