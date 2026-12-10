@@ -1,5 +1,6 @@
-import { type JSX, useEffect, useRef, useState } from "react";
+import { type JSX, useEffect, useState } from "react";
 
+import { NextIcon } from "@/lib/components/icons";
 import * as input from "@/lib/components/inputs";
 import Search from "@/lib/components/inputs/Search";
 import * as ui from "@/lib/components/ui";
@@ -112,8 +113,6 @@ function RecordingTagFilter({
   );
 }
 
-const PATH_SEARCH_DEBOUNCE_MS = 300;
-
 function RecordingPathFilter({
   value,
   onChangeField,
@@ -123,64 +122,50 @@ function RecordingPathFilter({
   onChangeField?: types.FilterFieldSet<types.AnnotationTaskFilter>;
   onClearField?: types.FilterFieldClear<types.AnnotationTaskFilter>;
 }) {
-  // Show what the user types right away; only the filter is debounced.
   const [text, setText] = useState(value);
-  const committed = useRef(value);
 
   // Follow the filter when it changes elsewhere, e.g. a badge was removed.
-  useEffect(() => {
-    if (value !== committed.current) {
-      committed.current = value;
-      setText(value);
-    }
-  }, [value]);
+  useEffect(() => setText(value), [value]);
 
-  useEffect(() => {
+  // The filter only changes on an explicit submit (Enter or the Go button).
+  const submit = () => {
     const next = text.trim();
-    if (next === committed.current) return;
-    const timer = setTimeout(() => {
-      committed.current = next;
-      if (next) onChangeField?.("search_recordings", next);
-      else onClearField?.("search_recordings");
-    }, PATH_SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [text, onChangeField, onClearField]);
-
-  // Closing the dialog before the debounce ends must not drop what was typed.
-  const latest = useRef({ text, onChangeField, onClearField });
-  useEffect(() => {
-    latest.current = { text, onChangeField, onClearField };
-  });
-  useEffect(
-    () => () => {
-      const { text, onChangeField, onClearField } = latest.current;
-      const next = text.trim();
-      if (next === committed.current) return;
-      committed.current = next;
-      if (next) onChangeField?.("search_recordings", next);
-      else onClearField?.("search_recordings");
-    },
-    [],
-  );
+    if (next) onChangeField?.("search_recordings", next);
+    else onClearField?.("search_recordings");
+  };
 
   return (
     <input.Group
       name="recording_path"
       label="Recording path"
-      help="Show tasks whose dataset recording path contains this text. Case is ignored."
+      help="Show tasks whose dataset recording path contains this text. Case is ignored. Press Enter or the arrow button to apply."
     >
-      <Search
-        label="Recording path"
-        placeholder="Search recording paths..."
-        value={text}
-        onChange={setText}
-        onClear={() => {
-          // Clearing applies at once.
-          committed.current = "";
-          setText("");
-          onClearField?.("search_recordings");
-        }}
-      />
+      <div className="flex flex-row items-stretch">
+        <div className="grow [&_input]:rounded-r-none">
+          <Search
+            label="Recording path"
+            placeholder="Search recording paths..."
+            value={text}
+            onChange={setText}
+            onSubmit={submit}
+            onClear={() => {
+              // Clearing applies at once.
+              setText("");
+              onClearField?.("search_recordings");
+            }}
+          />
+        </div>
+        <ui.Button
+          type="button"
+          variant="primary"
+          className="-ml-px rounded-l-none"
+          aria-label="Search"
+          title="Search"
+          onClick={submit}
+        >
+          <NextIcon className="w-5 h-5" />
+        </ui.Button>
+      </div>
     </input.Group>
   );
 }
