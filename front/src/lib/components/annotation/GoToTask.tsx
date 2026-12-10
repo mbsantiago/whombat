@@ -1,14 +1,9 @@
-import classNames from "classnames";
 import { type FormEvent, useState } from "react";
 
 import { NextIcon } from "@/lib/components/icons";
 import Input from "@/lib/components/inputs/Input";
 import Select, { type Option } from "@/lib/components/inputs/Select";
-import {
-  BACKGROUND_STYLE,
-  BORDER_STYLE,
-  FOCUS_STYLE,
-} from "@/lib/components/inputs/styles";
+import Button from "@/lib/components/ui/Button";
 import type { AnnotationTask } from "@/lib/types";
 import {
   GO_TO_LABELS,
@@ -86,23 +81,17 @@ export default function GoToTask({
           aria-invalid={error != null}
           aria-describedby={error != null ? "go-to-error" : undefined}
         />
-        <button
+        <Button
           type="submit"
-          className={classNames(
-            BORDER_STYLE,
-            BACKGROUND_STYLE,
-            FOCUS_STYLE,
-            "-ml-px px-3 rounded-l-none focus:z-10",
-            "text-stone-700 dark:text-stone-300",
-            "enabled:hover:bg-stone-300 dark:enabled:hover:bg-stone-600",
-            "disabled:opacity-50",
-          )}
+          mode="outline"
+          variant="secondary"
+          className="-ml-px rounded-l-none"
           aria-label="Go"
           title={isLoading ? "Searching..." : "Go to the task"}
           disabled={isLoading || isEmpty}
         >
           <NextIcon className="w-5 h-5" />
-        </button>
+        </Button>
       </div>
       {error != null && (
         <p id="go-to-error" role="alert" className="text-sm text-red-500">
