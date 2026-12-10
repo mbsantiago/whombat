@@ -287,3 +287,51 @@ class TestRecordingRangeParams:
         )
 
         assert response.status_code == 422
+
+
+class TestSortParams:
+    """The listing route sorts by the new keys and takes a seed."""
+
+    @pytest.mark.parametrize(
+        "sort_by",
+        [
+            "created_on",
+            "-created_on",
+            "completed_on",
+            "-completed_on",
+            "recording_date",
+            "-recording_date",
+            "random",
+        ],
+    )
+    def test_sort_keys_are_accepted(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        sort_by: str,
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={"sort_by": sort_by},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert [i["uuid"] for i in response.json()["items"]] == [
+            str(annotation_task.uuid)
+        ]
+
+    def test_seed_is_accepted_for_random(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={"sort_by": "random", "seed": 42},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text

@@ -247,7 +247,12 @@ async def get_objects_from_query(
     offset: int | None = 0,
     options: Sequence[ExecutableOption] | None = None,
     filters: Sequence[Filter | ColumnExpressionArgument] | None = None,
-    sort_by: ColumnExpressionArgument | str | None = None,
+    sort_by: (
+        ColumnExpressionArgument
+        | str
+        | Sequence[ColumnExpressionArgument]
+        | None
+    ) = None,
     group_by: ColumnExpressionArgument | None = None,
 ) -> tuple[Result[Any], int]:
     """Get a list of objects from a query.
@@ -267,7 +272,8 @@ async def get_objects_from_query(
     filters
         A list of filters to apply, by default None
     sort_by
-        The column to sort by, by default None
+        The column to sort by, by default None. A sequence of column
+        expressions sorts by each one in turn.
 
     Returns
     -------
@@ -295,7 +301,10 @@ async def get_objects_from_query(
     if sort_by is not None:
         if isinstance(sort_by, str):
             sort_by = get_sort_by_col_from_str(model, sort_by)
-        query = query.order_by(sort_by)
+        if isinstance(sort_by, Sequence):
+            query = query.order_by(*sort_by)
+        else:
+            query = query.order_by(sort_by)
 
     if limit is not None and limit >= 0:
         query = query.limit(limit)
@@ -315,7 +324,12 @@ async def get_objects(
     offset: int | None = 0,
     filters: Sequence[Filter | ColumnExpressionArgument] | None = None,
     options: Sequence[ExecutableOption] | None = None,
-    sort_by: ColumnExpressionArgument | str | None = None,
+    sort_by: (
+        ColumnExpressionArgument
+        | str
+        | Sequence[ColumnExpressionArgument]
+        | None
+    ) = None,
 ) -> tuple[Sequence[A], int]:
     """Get all objects.
 

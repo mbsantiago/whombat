@@ -1,54 +1,14 @@
 """Test suite for annotation task filters."""
 
 import datetime
-import random
-from hashlib import sha256
-from typing import Awaitable, Callable
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.conftest import TaskFactory
+
 from whombat import api, schemas
-from whombat.core.metadata import recording_uuid_from_hash
 from whombat.filters.annotation_tasks import AnnotationTaskFilter
-
-TaskFactory = Callable[..., Awaitable[schemas.AnnotationTask]]
-
-
-@pytest.fixture
-async def make_task(
-    session: AsyncSession,
-    annotation_project: schemas.AnnotationProject,
-) -> TaskFactory:
-    """Create a task on a new recording with the given date and time."""
-
-    async def factory(
-        date: datetime.date | None = None,
-        time: datetime.time | None = None,
-    ) -> schemas.AnnotationTask:
-        hash = "sha256:" + sha256(random.randbytes(16)).hexdigest()
-        recording = await api.recordings.create(
-            session,
-            schemas.RecordingCreate(
-                uuid=recording_uuid_from_hash(hash),
-                hash=hash,
-                duration=1.0,
-                samplerate=44100,
-                channels=1,
-                date=date,
-                time=time,
-            ),
-        )
-        clip = await api.clips.create(
-            session, recording=recording, start_time=0.1, end_time=0.2
-        )
-        task = await api.annotation_projects.add_task(
-            session, annotation_project, clip
-        )
-        await session.commit()
-        return task
-
-    return factory
 
 
 async def find(
