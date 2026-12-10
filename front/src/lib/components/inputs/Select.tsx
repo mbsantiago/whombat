@@ -50,6 +50,7 @@ export default function Select<T>({
             </div>
           ) : null}
           <Submit
+            type="button"
             className={`w-full min-w-0 cursor-default border pl-3 text-left ${
               compact ? "pr-8" : "pr-10"
             }`}
