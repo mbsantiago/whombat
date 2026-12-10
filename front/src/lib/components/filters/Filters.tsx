@@ -192,17 +192,34 @@ export function NullableFloatFilter({
 }
 
 export function BooleanFilter({
+  value,
   onChange,
 }: {
+  /** The current value, if any, shown as pressed. */
+  value?: boolean;
   onChange: (value: boolean) => void;
 }) {
   return (
-    <div className="flex flex-row gap-2 justify-center w-full">
-      <Button mode="text" variant="primary" onClick={() => onChange(true)}>
+    <div
+      role="group"
+      aria-label="Value"
+      className="flex flex-row gap-2 justify-center w-full"
+    >
+      <Button
+        mode={value === true ? "filled" : "text"}
+        variant="primary"
+        aria-pressed={value === true}
+        onClick={() => onChange(true)}
+      >
         <CheckIcon className="mr-1 w-5 h-5 group-hover:stroke-3" />
         Yes
       </Button>
-      <Button mode="text" variant="danger" onClick={() => onChange(false)}>
+      <Button
+        mode={value === false ? "filled" : "text"}
+        variant="danger"
+        aria-pressed={value === false}
+        onClick={() => onChange(false)}
+      >
         <CloseIcon className="mr-1 w-5 h-5 group-hover:stroke-3" />
         No
       </Button>

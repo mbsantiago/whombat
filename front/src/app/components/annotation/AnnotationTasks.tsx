@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
+import api from "@/app/api";
 import useAudioSettings from "@/app/hooks/settings/useAudioSettings";
 import useSpectrogramSettings from "@/app/hooks/settings/useSpectrogramSettings";
 import useViewSettings from "@/app/hooks/settings/useViewSettings";
@@ -11,6 +12,7 @@ import AnnotationTaskFilter from "@/lib/components/filters/AnnotationTaskFilter"
 import useAnnotateTasks from "@/lib/hooks/annotation/useAnnotateTasks";
 import useAnnotationTagPallete from "@/lib/hooks/annotation/useAnnotationTagPalette";
 import type { AnnotationProject, AnnotationTask } from "@/lib/types";
+import type { GoToKind } from "@/lib/utils/goToTask";
 
 import ClipAnnotationNotes from "../clip_annotations/ClipAnnotationNotes";
 import ClipAnnotationTags from "../clip_annotations/ClipAnnotationTags";
@@ -46,6 +48,43 @@ export default function AnnotateTasks({
     filter,
     onChangeTask,
   });
+
+  const { setFilter, clearFilter } = tasks;
+  const taskFilter = tasks.filter;
+  // Keep the component stable so the filter fields keep their local state
+  // while the task list refreshes.
+  const FilterMenu = useCallback(
+    () => (
+      <AnnotationTaskFilter
+        filter={taskFilter}
+        onChangeField={setFilter}
+        onClearField={clearFilter}
+        TagSearchBar={TagSearchBar}
+      />
+    ),
+    [taskFilter, setFilter, clearFilter],
+  );
+
+  const lookupTask = useCallback(
+    async (kind: GoToKind, uuid: string) => {
+      const project = annotationProject.uuid;
+      switch (kind) {
+        case "task":
+          return api.annotationTasks.get(uuid, project);
+        case "clip_annotation": {
+          // An annotation belongs to a single project, so look up its task
+          // and then check that the task is in this project.
+          const task = await api.clipAnnotations.getAnnotationTask(uuid);
+          return api.annotationTasks.get(task.uuid, project);
+        }
+        case "sound_event_annotation": {
+          const task = await api.soundEventAnnotations.getAnnotationTask(uuid);
+          return api.annotationTasks.get(task.uuid, project);
+        }
+      }
+    },
+    [annotationProject.uuid],
+  );
 
   useHotkeys("n", tasks.nextTask, {
     description: "Go to next task",
@@ -93,16 +132,12 @@ export default function AnnotateTasks({
           current={tasks.current}
           filter={tasks.filter}
           fixedFilterFields={["annotation_project"]}
-          onClearFilterField={tasks.clearFilter}
           onGoToTask={tasks.goToTask}
-          FilterMenu={() => (
-            <AnnotationTaskFilter
-              filter={tasks.filter}
-              onChangeField={tasks.setFilter}
-              onClearField={tasks.clearFilter}
-              TagSearchBar={TagSearchBar}
-            />
-          )}
+          onLookupTask={lookupTask}
+          sort={tasks.sort}
+          onChangeSort={tasks.setSort}
+          isLoading={tasks.isLoading}
+          FilterMenu={FilterMenu}
         />
       }
       Context={

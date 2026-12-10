@@ -94,7 +94,7 @@ def get_clip_annotations_router(settings: WhombatSettings) -> APIRouter:
         session: Session,
         clip_annotation_uuid: UUID,
     ) -> schemas.AnnotationTask:
-        """Get an annotation annotation."""
+        """Get the annotation task of this annotation."""
         clip_annotation = await api.clip_annotations.get(
             session,
             clip_annotation_uuid,

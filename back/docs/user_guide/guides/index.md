@@ -8,6 +8,7 @@ These guides cover specific tasks and advanced workflows – sometimes including
 
 Here's what's currently available:
 
+- [**Navigate annotation tasks**](navigating_tasks.md): Find the tasks you need with Go to, filters and sorting.
 - [**Manage user accounts**](managing_users.md): Create accounts, control access, and replace passwords from the Admin page.
 - [**Manage Whombat from the command line**](command_line.md): Start the app and manage user accounts from a terminal.
 

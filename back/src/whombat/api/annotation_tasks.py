@@ -1,12 +1,16 @@
 """Python API for interacting with Tasks."""
 
+import random
 from pathlib import Path
+from typing import Sequence
 from uuid import UUID
 
 from soundevent import data
-from sqlalchemy import and_, select, tuple_
+from sqlalchemy import BigInteger, and_, cast, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
+from sqlalchemy.sql import ColumnExpressionArgument
+from sqlalchemy.sql.expression import ColumnElement
 
 from whombat import exceptions, models, schemas
 from whombat.api.clip_annotations import clip_annotations
@@ -16,6 +20,7 @@ from whombat.api.users import users
 from whombat.core.db import exceptions as db_exceptions
 from whombat.core.db.create import create_object
 from whombat.core.db.delete import delete_existing_object
+from whombat.core.db.getters import get_objects
 from whombat.filters.base import Filter
 
 __all__ = [
@@ -34,6 +39,102 @@ class AnnotationTaskFilter(Filter):
         ).filter(models.AnnotationTask.annotation_project_id == self.eq)
 
 
+RANDOM_PRIME = 2_147_483_647
+"""Prime modulus of the hash that orders tasks randomly."""
+
+
+def get_task_sort_expressions(
+    sort_by: str,
+    seed: int = 0,
+) -> list[ColumnExpressionArgument]:
+    """Build the sort expressions for a task sort key.
+
+    Parameters
+    ----------
+    sort_by
+        One of `created_on`, `completed_on`, `recording_date` or `random`. A
+        leading "-" sorts in descending order, except for `random`.
+    seed
+        Seed of the `random` order. The same seed always orders the same
+        tasks the same way.
+
+    Returns
+    -------
+    list[ColumnExpressionArgument]
+        Expressions to sort by in turn. The task id is always last, so the
+        order is stable between requests.
+    """
+    descending = sort_by.startswith("-")
+    key = sort_by.removeprefix("-")
+
+    def direct(expression: ColumnElement) -> ColumnElement:
+        # Tasks without a value always go last, whatever the direction.
+        if descending:
+            return expression.desc().nulls_last()
+        return expression.asc().nulls_last()
+
+    if key == "random":
+        generator = random.Random(seed)
+        multiplier = generator.randrange(1, RANDOM_PRIME)
+        offset = generator.randrange(RANDOM_PRIME)
+        # Squaring breaks the straight-line pattern of a plain linear hash.
+        # The arithmetic needs 64 bits: with 32-bit integers, as in PostgreSQL,
+        # the products overflow.
+        task_id = cast(models.AnnotationTask.id, BigInteger)
+        linear = (task_id * multiplier + offset) % RANDOM_PRIME
+        return [
+            (linear * linear) % RANDOM_PRIME,
+            models.AnnotationTask.id,
+        ]
+
+    # The subqueries below correlate only to the task. Otherwise a filter that
+    # already joins the same tables in the outer query makes SQLAlchemy drop
+    # them from the subquery, which then has nothing to select from.
+    if key == "completed_on":
+        completed_on = (
+            select(func.max(models.AnnotationStatusBadge.created_on))
+            .where(
+                models.AnnotationStatusBadge.annotation_task_id
+                == models.AnnotationTask.id,
+                models.AnnotationStatusBadge.state
+                == data.AnnotationState.completed,
+            )
+            .correlate(models.AnnotationTask)
+            .scalar_subquery()
+        )
+        return [direct(completed_on), models.AnnotationTask.id]
+
+    if key == "recording_date":
+        recording_date = (
+            select(models.Recording.date)
+            .where(
+                models.Recording.id == models.Clip.recording_id,
+                models.Clip.id == models.AnnotationTask.clip_id,
+            )
+            .correlate(models.AnnotationTask)
+            .scalar_subquery()
+        )
+        recording_time = (
+            select(models.Recording.time)
+            .where(
+                models.Recording.id == models.Clip.recording_id,
+                models.Clip.id == models.AnnotationTask.clip_id,
+            )
+            .correlate(models.AnnotationTask)
+            .scalar_subquery()
+        )
+        return [
+            direct(recording_date),
+            direct(recording_time),
+            models.AnnotationTask.id,
+        ]
+
+    return [
+        direct(getattr(models.AnnotationTask, key)),
+        models.AnnotationTask.id,
+    ]
+
+
 class AnnotationTaskAPI(
     BaseAPI[
         UUID,
@@ -47,6 +148,64 @@ class AnnotationTaskAPI(
 
     _model = models.AnnotationTask
     _schema = schemas.AnnotationTask
+
+    async def get_many(
+        self,
+        session: AsyncSession,
+        *,
+        limit: int | None = 1000,
+        offset: int | None = 0,
+        filters: Sequence[Filter | ColumnExpressionArgument] | None = None,
+        sort_by: ColumnExpressionArgument | str | None = "-created_on",
+        seed: int = 0,
+    ) -> tuple[Sequence[schemas.AnnotationTask], int]:
+        """Get many tasks.
+
+        Parameters
+        ----------
+        session : AsyncSession
+            The database session.
+        limit : int, optional
+            The maximum number of tasks to return, by default 1000.
+        offset : int, optional
+            The offset to use, by default 0.
+        filters : Sequence[Filter | ColumnExpressionArgument], optional
+            Filters to apply.
+        sort_by : str, optional
+            The key to sort by, by default "-created_on". Besides the columns
+            of a task it can be `completed_on`, `recording_date` (then time)
+            or `random`. A leading "-" sorts in descending order. Tasks
+            without a completion or recording date always go last.
+        seed : int, optional
+            Seed of the `random` order, so that the same seed always gives
+            the same order.
+
+        Returns
+        -------
+        tasks : Sequence[schemas.AnnotationTask]
+            The tasks.
+        count : int
+            The number of tasks that match the filters, ignoring the limit
+            and offset.
+        """
+        sort: (
+            ColumnExpressionArgument
+            | Sequence[ColumnExpressionArgument]
+            | None
+        )
+        if isinstance(sort_by, str):
+            sort = get_task_sort_expressions(sort_by, seed)
+        else:
+            sort = sort_by
+        objs, count = await get_objects(
+            session,
+            self._model,
+            limit=limit,
+            offset=offset,
+            filters=filters,
+            sort_by=sort,
+        )
+        return [self._schema.model_validate(obj) for obj in objs], count
 
     async def get_clip_annotation(
         self,

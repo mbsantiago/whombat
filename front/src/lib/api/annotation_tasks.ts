@@ -36,14 +36,19 @@ export function registerAnnotationTasksAPI(
   }
 
   async function getMany(
-    query: types.GetMany & types.AnnotationTaskFilter,
+    query: types.GetMany & types.AnnotationTaskFilter & { seed?: number },
   ): Promise<types.Page<types.AnnotationTask>> {
-    const params = GetMany(schemas.AnnotationTaskFilterSchema).parse(query);
+    const params = GetMany(
+      schemas.AnnotationTaskFilterSchema.extend({
+        seed: z.number().int().optional(),
+      }),
+    ).parse(query);
     const response = await instance.get(endpoints.getMany, {
       params: {
         limit: params.limit,
         offset: params.offset,
         sort_by: params.sort_by,
+        seed: params.seed,
         dataset__eq: params.dataset?.uuid,
         annotation_project__eq: params.annotation_project?.uuid,
         recording_tag__key: params.recording_tag?.key,
@@ -51,6 +56,12 @@ export function registerAnnotationTasksAPI(
         sound_event_annotation_tag__key: params.sound_event_annotation_tag?.key,
         sound_event_annotation_tag__value:
           params.sound_event_annotation_tag?.value,
+        clip_annotation_tag__key: params.clip_annotation_tag?.key,
+        clip_annotation_tag__value: params.clip_annotation_tag?.value,
+        recording_date__ge: params.recording_date?.ge,
+        recording_date__le: params.recording_date?.le,
+        recording_time__ge: params.recording_time?.ge,
+        recording_time__le: params.recording_time?.le,
         pending__eq: params.pending,
         assigned__eq: params.assigned,
         verified__eq: params.verified,
@@ -65,9 +76,13 @@ export function registerAnnotationTasksAPI(
 
   async function getAnnotationTask(
     uuid: string,
+    annotationProjectUuid?: string,
   ): Promise<types.AnnotationTask> {
     const response = await instance.get(endpoints.get, {
-      params: { annotation_task_uuid: uuid },
+      params: {
+        annotation_task_uuid: uuid,
+        annotation_project_uuid: annotationProjectUuid,
+      },
     });
     return schemas.AnnotationTaskSchema.parse(response.data);
   }

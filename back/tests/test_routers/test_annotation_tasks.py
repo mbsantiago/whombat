@@ -131,3 +131,207 @@ class TestAnnotationTaskSearch:
             assert [
                 item["uuid"] for item in response.json()["items"]
             ] == expected
+
+
+@pytest.fixture
+async def other_project(session: AsyncSession) -> schemas.AnnotationProject:
+    project = await api.annotation_projects.create(
+        session, name="other_project", description="other"
+    )
+    await session.commit()
+    return project
+
+
+class TestTaskLookups:
+    """Task lookups by the UUID of the task or of one of its annotations."""
+
+    TASK_URL = "/api/v1/annotation_tasks/detail/"
+    CLIP_ANNOTATION_URL = "/api/v1/clip_annotations/detail/annotation_task/"
+    SOUND_EVENT_ANNOTATION_URL = (
+        "/api/v1/sound_event_annotations/detail/annotation_task/"
+    )
+    UNKNOWN = "00000000-0000-4000-8000-000000000000"
+
+    def test_task_is_found_in_its_project(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_project: schemas.AnnotationProject,
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            self.TASK_URL,
+            params={
+                "annotation_task_uuid": str(annotation_task.uuid),
+                "annotation_project_uuid": str(annotation_project.uuid),
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["uuid"] == str(annotation_task.uuid)
+
+    def test_task_is_not_found_in_another_project(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        other_project: schemas.AnnotationProject,
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            self.TASK_URL,
+            params={
+                "annotation_task_uuid": str(annotation_task.uuid),
+                "annotation_project_uuid": str(other_project.uuid),
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 404, response.text
+
+    def test_project_is_optional_for_the_task_lookup(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            self.TASK_URL,
+            params={"annotation_task_uuid": str(annotation_task.uuid)},
+            cookies=cookies,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["uuid"] == str(annotation_task.uuid)
+
+    def test_annotations_resolve_to_their_task(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        clip_annotation: schemas.ClipAnnotation,
+        sound_event_annotation: schemas.SoundEventAnnotation,
+    ) -> None:
+        for url, params in [
+            (
+                self.CLIP_ANNOTATION_URL,
+                {"clip_annotation_uuid": str(clip_annotation.uuid)},
+            ),
+            (
+                self.SOUND_EVENT_ANNOTATION_URL,
+                {
+                    "sound_event_annotation_uuid": str(
+                        sound_event_annotation.uuid
+                    )
+                },
+            ),
+        ]:
+            response = client.get(url, params=params, cookies=cookies)
+            assert response.status_code == 200, (url, response.text)
+            assert response.json()["uuid"] == str(annotation_task.uuid)
+
+    def test_unknown_uuids_are_not_found(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+    ) -> None:
+        for url, name in [
+            (self.TASK_URL, "annotation_task_uuid"),
+            (self.CLIP_ANNOTATION_URL, "clip_annotation_uuid"),
+            (self.SOUND_EVENT_ANNOTATION_URL, "sound_event_annotation_uuid"),
+        ]:
+            response = client.get(
+                url, params={name: self.UNKNOWN}, cookies=cookies
+            )
+            assert response.status_code == 404, (url, response.text)
+
+
+class TestRecordingRangeParams:
+    """The listing route accepts the clip tag, date and time filters."""
+
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"clip_annotation_tag__key": "none"},
+            {
+                "recording_date__ge": "2024-10-01",
+                "recording_date__le": "2024-10-31",
+            },
+            {
+                "recording_time__ge": "22:00:00",
+                "recording_time__le": "04:00:00",
+            },
+        ],
+    )
+    def test_filters_are_accepted(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        params: dict[str, str],
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/", params=params, cookies=cookies
+        )
+
+        assert response.status_code == 200, response.text
+        # The test recording has no date or time, and no clip tags.
+        assert response.json()["items"] == []
+
+    def test_malformed_date_is_rejected(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={"recording_date__ge": "not-a-date"},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 422
+
+
+class TestSortParams:
+    """The listing route sorts by the new keys and takes a seed."""
+
+    @pytest.mark.parametrize(
+        "sort_by",
+        [
+            "created_on",
+            "-created_on",
+            "completed_on",
+            "-completed_on",
+            "recording_date",
+            "-recording_date",
+            "random",
+        ],
+    )
+    def test_sort_keys_are_accepted(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        sort_by: str,
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={"sort_by": sort_by},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert [i["uuid"] for i in response.json()["items"]] == [
+            str(annotation_task.uuid)
+        ]
+
+    def test_seed_is_accepted_for_random(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={"sort_by": "random", "seed": 42},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text

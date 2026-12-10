@@ -1,6 +1,8 @@
 import classNames from "classnames";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { TEXT_PRIMARY, TEXT_SECONDARY } from "@/lib/components/ui/surfaces";
+
 export type CardOptionData<Value extends string> = {
   value: Value;
   label: ReactNode;
@@ -55,11 +57,9 @@ export default function CardOption<Value extends string>({
             )}
           />
         )}
-        <span className="font-semibold text-stone-900 dark:text-stone-100">
-          {option.label}
-        </span>
+        <span className={`font-semibold ${TEXT_PRIMARY}`}>{option.label}</span>
       </span>
-      <span className="text-sm leading-5 text-stone-600 dark:text-stone-300">
+      <span className={`text-sm leading-5 ${TEXT_SECONDARY}`}>
         {option.description}
       </span>
     </label>

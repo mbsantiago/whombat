@@ -30,6 +30,8 @@ export type PagedList<T> = {
  * @param func - The function to fetch paginated data.
  * @param pageSize - The number of items per page.
  * @param filter - The filter to apply to the query.
+ * @param params - Extra request parameters, such as the sort order. They are
+ * part of the query key, so changing them fetches again.
  * @param enabled - Whether the query should be enabled.
  * @returns A paged list object with items, total count, pagination, query
  * result, and query key.
@@ -39,21 +41,30 @@ export default function usePagedQuery<T, S extends Object>({
   queryFn,
   pageSize,
   filter,
+  params,
   enabled = true,
 }: {
   name: string;
   queryFn: (query: GetMany) => Promise<Page<T>>;
   pageSize: number;
   filter: S;
+  params?: Record<string, unknown>;
   enabled?: boolean;
 }): PagedList<T> {
   const [page, setPage] = useState(0);
   const [size, setPageSize] = useState(pageSize);
-  const queryKey = [name, page, size, JSON.stringify(filter)];
+  const queryKey = [
+    name,
+    page,
+    size,
+    JSON.stringify(filter),
+    ...(params == null ? [] : [JSON.stringify(params)]),
+  ];
 
   const query = useQuery<Page<T>, Error>({
     queryKey,
-    queryFn: () => queryFn({ limit: size, offset: page * size, ...filter }),
+    queryFn: () =>
+      queryFn({ limit: size, offset: page * size, ...filter, ...params }),
     enabled,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,

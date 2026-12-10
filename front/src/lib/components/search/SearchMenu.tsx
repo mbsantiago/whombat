@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import Input from "@/lib/components/inputs/Input";
 import Button from "@/lib/components/ui/Button";
+import { FLOATING_SURFACE } from "@/lib/components/ui/surfaces";
 
 /** A search menu.
  * @component
@@ -70,8 +71,7 @@ export default function SearchMenu<
     if (selected != null) onSelect?.(selected);
   };
 
-  const optionsClassName =
-    "w-(--input-width) rounded-md border bg-stone-50 dark:bg-stone-700 border-stone-200 dark:border-stone-600 py-2 px-1 overflow-auto shadow-lg focus:outline-hidden";
+  const optionsClassName = `w-(--input-width) py-2 px-1 overflow-auto focus:outline-hidden ${FLOATING_SURFACE}`;
 
   if (isStatic) {
     return (

@@ -17,6 +17,7 @@ import type {
   ClipAnnotation,
   Page,
 } from "@/lib/types";
+import { DEFAULT_TASK_SORT, type TaskSort } from "@/lib/utils/taskSort";
 
 type AnnotationState = {
   /** Currently selected annotation task index */
@@ -27,7 +28,9 @@ type AnnotationState = {
   annotations: UseQueryResult<ClipAnnotation, AxiosError>;
   /** Filter used to select which annotation tasks to show */
   filter: AnnotationTaskFilter;
-  /** List of annotation tasks matching the filter */
+  /** The order of the annotation tasks */
+  sort: TaskSort;
+  /** List of annotation tasks matching the filter, in the order of `sort` */
   tasks: AnnotationTask[];
   /** Whether the annotation tasks are currently being fetched */
   isLoading: boolean;
@@ -52,6 +55,8 @@ type AnnotationControls = {
     value: AnnotationTaskFilter[T],
   ) => void;
   clearFilter: <T extends keyof AnnotationTaskFilter>(field: T) => void;
+  /** Change the order of the annotation tasks */
+  setSort: (sort: TaskSort) => void;
   /** Select a random annotation task */
   selectRandomTask: () => void;
   /** Mark the current task as completed */
@@ -93,8 +98,11 @@ export default function useAnnotateTasks({
 
   const client = useQueryClient();
 
+  const [sort, setSort] = useState<TaskSort>(DEFAULT_TASK_SORT);
+
   const { items, filter, isLoading, isError, queryKey } = useAnnotationTasks({
     pageSize: -1,
+    sort,
     filter: initialFilter,
     fixed: Object.keys(initialFilter) as (keyof AnnotationTaskFilter)[],
   });
@@ -274,6 +282,8 @@ export default function useAnnotateTasks({
     task: currentTask,
     filter: filter.filter,
     tasks: items,
+    sort,
+    setSort,
     clearFilter: filter.clear,
     isLoading,
     isError,

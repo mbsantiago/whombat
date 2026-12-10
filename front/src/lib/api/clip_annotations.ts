@@ -61,7 +61,9 @@ export function registerClipAnnotationsAPI(
     uuid: string,
   ): Promise<types.AnnotationTask> {
     const response = await instance.get(endpoints.getAnnotationTask, {
-      params: { clip_annotation_uuid: uuid },
+      params: {
+        clip_annotation_uuid: uuid,
+      },
     });
     return schemas.AnnotationTaskSchema.parse(response.data);
   }
