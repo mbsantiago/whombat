@@ -1,14 +1,25 @@
 import { type FormEvent, useState } from "react";
 
+import { NextIcon } from "@/lib/components/icons";
 import Input from "@/lib/components/inputs/Input";
 import Select, { type Option } from "@/lib/components/inputs/Select";
 import Button from "@/lib/components/ui/Button";
 import type { AnnotationTask } from "@/lib/types";
-import { GO_TO_LABELS, type GoToKind, goToTask } from "@/lib/utils/goToTask";
+import {
+  GO_TO_LABELS,
+  GO_TO_SHORT_LABELS,
+  type GoToKind,
+  goToTask,
+} from "@/lib/utils/goToTask";
 
 const OPTIONS: Option<GoToKind>[] = (
   Object.keys(GO_TO_LABELS) as GoToKind[]
-).map((kind) => ({ id: kind, label: GO_TO_LABELS[kind], value: kind }));
+).map((kind) => ({
+  id: kind,
+  label: GO_TO_LABELS[kind],
+  short: GO_TO_SHORT_LABELS[kind],
+  value: kind,
+}));
 
 /**
  * A form to jump to an annotation task from the UUID of the task, its clip
@@ -43,29 +54,36 @@ export default function GoToTask({
 
   return (
     <form className="flex flex-col gap-2" onSubmit={handleSubmit}>
-      <div className="flex flex-row gap-2 items-center">
-        <div className="flex flex-row flex-1 items-center min-w-0">
-          <div className="w-72 shrink-0 [&_button]:rounded-r-none [&_button]:ring-0">
-            <Select
-              label="Go to"
-              selected={OPTIONS.find((option) => option.value === kind)!}
-              onChange={setKind}
-              options={OPTIONS}
-              placement="bottom-start"
-            />
-          </div>
-          <Input
-            aria-label={`${GO_TO_LABELS[kind]} UUID`}
-            className="-ml-px font-mono rounded-l-none focus:z-10"
-            placeholder="00000000-0000-0000-0000-000000000000"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            aria-invalid={error != null}
-            aria-describedby={error != null ? "go-to-error" : undefined}
+      <div className="flex flex-row items-stretch">
+        <div className="w-28 shrink-0 [&_button]:rounded-r-none [&_button]:h-full">
+          <Select
+            selected={OPTIONS.find((option) => option.value === kind)!}
+            onChange={setKind}
+            options={OPTIONS}
+            placement="bottom-start"
+            compact
+            menuWidth="w-64"
           />
         </div>
-        <Button type="submit" variant="primary" disabled={isLoading}>
-          {isLoading ? "Searching..." : "Go"}
+        <Input
+          aria-label={`${GO_TO_LABELS[kind]} UUID`}
+          className="-ml-px font-mono rounded-none focus:z-10"
+          placeholder="00000000-0000-0000-0000-000000000000"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          aria-invalid={error != null}
+          aria-describedby={error != null ? "go-to-error" : undefined}
+        />
+        <Button
+          type="submit"
+          mode="outline"
+          variant="secondary"
+          className="-ml-px rounded-l-none"
+          aria-label="Go"
+          title={isLoading ? "Searching..." : "Go to the task"}
+          disabled={isLoading}
+        >
+          <NextIcon className="w-5 h-5" />
         </Button>
       </div>
       {error != null && (

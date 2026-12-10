@@ -12,6 +12,13 @@ export const GO_TO_LABELS: Record<GoToKind, string> = {
   sound_event_annotation: "Sound event annotation",
 };
 
+/** Short names for the closed select, where the full names do not fit. */
+export const GO_TO_SHORT_LABELS: Record<GoToKind, string> = {
+  task: "Task",
+  clip_annotation: "Clip",
+  sound_event_annotation: "Event",
+};
+
 export type GoToResult =
   | { status: "found"; task: AnnotationTask }
   | { status: "invalid" | "not_found" | "error"; message: string };
