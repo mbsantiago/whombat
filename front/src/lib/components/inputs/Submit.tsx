@@ -20,7 +20,7 @@ export default function Submit({
   return (
     <>
       <button
-        type="submit"
+        type="button"
         className={classNames(
           COMMON_STYLE,
           BORDER_STYLE,

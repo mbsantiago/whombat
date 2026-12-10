@@ -50,6 +50,14 @@ describe("GoToTask", () => {
     expect(lookup).toHaveBeenCalledWith("sound_event_annotation", uuid);
   });
 
+  it("keeps the kind menu from submitting the form", () => {
+    render(<GoToTask lookup={vi.fn()} onFound={vi.fn()} />);
+    // A browser submits the form when a submit button is clicked, and it does
+    // so when the kind menu opens, so the trigger must not be one.
+    const trigger = screen.getByRole("button", { name: /Task/ });
+    expect(trigger.getAttribute("type")).toBe("button");
+  });
+
   it("does not look anything up while the field is empty", () => {
     const lookup = vi.fn();
     render(<GoToTask lookup={lookup} onFound={vi.fn()} />);

@@ -358,14 +358,13 @@ class SoundEventAnnotationTagFilter(base.Filter):
         if self.key is None and self.value is None:
             return query
 
+        # Go through the clip annotation of the task itself: a clip can be
+        # annotated in several projects, and their tags must not match.
         query = (
             query.join(
-                models.Clip,
-                models.Clip.id == models.AnnotationTask.clip_id,
-            )
-            .join(
                 models.ClipAnnotation,
-                models.ClipAnnotation.clip_id == models.Clip.id,
+                models.ClipAnnotation.id
+                == models.AnnotationTask.clip_annotation_id,
             )
             .join(
                 models.SoundEventAnnotation,

@@ -4,11 +4,15 @@ import datetime
 
 import pytest
 from soundevent import data
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import TaskFactory
 
-from whombat import api, schemas
+from whombat import api, models, schemas
+from whombat.api.annotation_tasks import get_task_sort_expressions
+from whombat.filters.annotation_tasks import AnnotationTaskFilter
 
 
 async def order(
@@ -189,3 +193,44 @@ class TestSortRandomly:
             pages.extend(uuids(list(page)))
 
         assert sorted(pages) == sorted(t.uuid for t in tasks)
+
+
+class TestSortAlongsideFilters:
+    """Filters join tables that the sort subqueries select from too."""
+
+    async def test_recording_date_sort_with_a_recording_tag_filter(
+        self,
+        session: AsyncSession,
+        make_task: TaskFactory,
+        tag: schemas.Tag,
+    ):
+        later = await make_task(date=datetime.date(2024, 10, 2))
+        earlier = await make_task(date=datetime.date(2024, 10, 1))
+        for task in (later, earlier):
+            clip_annotation = await api.annotation_tasks.get_clip_annotation(
+                session, task
+            )
+            await api.recordings.add_tag(
+                session, clip_annotation.clip.recording, tag
+            )
+        await session.commit()
+
+        tasks, _ = await api.annotation_tasks.get_many(
+            session,
+            filters=[AnnotationTaskFilter(**{"recording_tag__key": tag.key})],
+            sort_by="recording_date",
+        )
+
+        assert uuids(list(tasks)) == [earlier.uuid, later.uuid]
+
+
+class TestRandomSort:
+    def test_does_not_overflow_32_bit_integers(self):
+        query = select(models.AnnotationTask.id).order_by(
+            *get_task_sort_expressions("random", seed=0)
+        )
+
+        sql = str(query.compile(dialect=postgresql.dialect()))
+
+        # PostgreSQL integers are 32 bits wide: the arithmetic must be wider.
+        assert "BIGINT" in sql

@@ -3,6 +3,7 @@
 import datetime
 
 import pytest
+import soundevent
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import TaskFactory
@@ -188,3 +189,46 @@ class TestRecordingTimeFilter:
         found = await find(session, recording_time__ge=datetime.time(0, 0))
 
         assert tasks["untimed"].uuid not in {t.uuid for t in found}
+
+
+class TestSoundEventAnnotationTagFilter:
+    async def test_ignores_annotations_of_the_same_clip_in_another_project(
+        self,
+        session: AsyncSession,
+        make_task: TaskFactory,
+        tag: schemas.Tag,
+        user: schemas.SimpleUser,
+    ):
+        task = await make_task()
+        clip = (
+            await api.annotation_tasks.get_clip_annotation(session, task)
+        ).clip
+        other_project = await api.annotation_projects.create(
+            session,
+            name="other_project",
+            description="annotates the same clip",
+            annotation_instructions="none",
+        )
+        other_task = await api.annotation_projects.add_task(
+            session, other_project, clip
+        )
+        sound_event = await api.sound_events.create(
+            session,
+            recording=clip.recording,
+            geometry=soundevent.BoundingBox(coordinates=[0.0, 0.0, 1.0, 1.0]),
+        )
+        other_clip_annotation = await api.annotation_tasks.get_clip_annotation(
+            session, other_task
+        )
+        annotation = await api.sound_event_annotations.create(
+            session,
+            clip_annotation=other_clip_annotation,
+            sound_event=sound_event,
+            created_by=user,
+        )
+        await api.sound_event_annotations.add_tag(session, annotation, tag)
+        await session.commit()
+
+        found = await find(session, sound_event_annotation_tag__key=tag.key)
+
+        assert [t.uuid for t in found] == [other_task.uuid]

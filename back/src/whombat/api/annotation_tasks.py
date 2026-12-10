@@ -6,7 +6,7 @@ from typing import Sequence
 from uuid import UUID
 
 from soundevent import data
-from sqlalchemy import and_, func, select, tuple_
+from sqlalchemy import BigInteger, and_, cast, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 from sqlalchemy.sql import ColumnExpressionArgument
@@ -76,14 +76,18 @@ def get_task_sort_expressions(
         multiplier = generator.randrange(1, RANDOM_PRIME)
         offset = generator.randrange(RANDOM_PRIME)
         # Squaring breaks the straight-line pattern of a plain linear hash.
-        linear = (
-            models.AnnotationTask.id * multiplier + offset
-        ) % RANDOM_PRIME
+        # The arithmetic needs 64 bits: with 32-bit integers, as in PostgreSQL,
+        # the products overflow.
+        task_id = cast(models.AnnotationTask.id, BigInteger)
+        linear = (task_id * multiplier + offset) % RANDOM_PRIME
         return [
             (linear * linear) % RANDOM_PRIME,
             models.AnnotationTask.id,
         ]
 
+    # The subqueries below correlate only to the task. Otherwise a filter that
+    # already joins the same tables in the outer query makes SQLAlchemy drop
+    # them from the subquery, which then has nothing to select from.
     if key == "completed_on":
         completed_on = (
             select(func.max(models.AnnotationStatusBadge.created_on))
@@ -93,6 +97,7 @@ def get_task_sort_expressions(
                 models.AnnotationStatusBadge.state
                 == data.AnnotationState.completed,
             )
+            .correlate(models.AnnotationTask)
             .scalar_subquery()
         )
         return [direct(completed_on), models.AnnotationTask.id]
@@ -104,6 +109,7 @@ def get_task_sort_expressions(
                 models.Recording.id == models.Clip.recording_id,
                 models.Clip.id == models.AnnotationTask.clip_id,
             )
+            .correlate(models.AnnotationTask)
             .scalar_subquery()
         )
         recording_time = (
@@ -112,6 +118,7 @@ def get_task_sort_expressions(
                 models.Recording.id == models.Clip.recording_id,
                 models.Clip.id == models.AnnotationTask.clip_id,
             )
+            .correlate(models.AnnotationTask)
             .scalar_subquery()
         )
         return [
