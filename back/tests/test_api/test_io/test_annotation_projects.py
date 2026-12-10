@@ -91,7 +91,7 @@ async def test_can_import_clip_annotation_with_tags(
         imported_by=user,
     )
 
-    assert imported.name == annotation_project.name
+    assert imported.project.name == annotation_project.name
 
 
 async def test_can_import_sound_event_annotation_with_tags(
@@ -142,7 +142,7 @@ async def test_can_import_sound_event_annotation_with_tags(
         imported_by=user,
     )
 
-    assert imported.name == annotation_project.name
+    assert imported.project.name == annotation_project.name
 
 
 class TestImportMissingRecording:
@@ -400,14 +400,14 @@ async def test_can_import_example_annotation_project(
     _, count = await api.annotation_projects.get_many(session)
     assert count == 0
 
-    db_project = await import_annotation_project(
+    imported = await import_annotation_project(
         session,
         example_annotation_project_path,
         imported_by=user,
         dataset_import=report,
     )
 
-    project = await api.annotation_projects.get(session, db_project.uuid)
+    project = await api.annotation_projects.get(session, imported.project.uuid)
 
     # Has the correct number of annotation tags
     assert len(project.tags) == 11
@@ -435,3 +435,160 @@ async def test_can_import_example_annotation_project(
         ],
     )
     assert count == 3
+
+
+def _project_for(*recordings: data.Recording) -> data.AnnotationProject:
+    clip_annotations = [
+        data.ClipAnnotation(
+            clip=data.Clip(recording=item, start_time=0, end_time=0.1)
+        )
+        for item in recordings
+    ]
+    return data.AnnotationProject(
+        name="Imported project",
+        description="Test description",
+        tasks=[data.AnnotationTask(clip=ca.clip) for ca in clip_annotations],
+        clip_annotations=clip_annotations,
+    )
+
+
+class TestImportRecordingSources:
+    async def test_pins_the_binding_of_each_recording_used_by_tasks(
+        self,
+        audio_dir: Path,
+        sample_dataset_recording: data.Recording,
+        session: AsyncSession,
+        user: schemas.SimpleUser,
+    ) -> None:
+        path = audio_dir / "project.aoef"
+        io.save(
+            _project_for(sample_dataset_recording), path, audio_dir=audio_dir
+        )
+
+        imported = await import_annotation_project(
+            session, path, imported_by=user
+        )
+
+        project = await api.annotation_projects.get(
+            session, imported.project.uuid
+        )
+        sources = await api.annotation_projects.get_recording_sources(
+            session, project
+        )
+        assert [s.path for s in sources] == [
+            sample_dataset_recording.path.name
+        ]
+        assert imported.omitted_recordings == []
+
+    async def test_prefers_the_dataset_matching_the_incoming_locator(
+        self,
+        audio_dir: Path,
+        dataset_dir: Path,
+        sample_dataset_recording: data.Recording,
+        session: AsyncSession,
+        user: schemas.SimpleUser,
+        tmp_path: Path,
+    ) -> None:
+        # A lower dataset ID binds the same audio under another locator.
+        (recording,), _ = await api.recordings.get_many(session)
+        other_root = tmp_path / "other"
+        other_root.mkdir()
+        (other_root / "other.wav").write_bytes(
+            sample_dataset_recording.path.read_bytes()
+        )
+        other = await api.datasets.create(
+            session,
+            name="Other dataset",
+            storage=schemas.DatasetStorageCreate(
+                config={
+                    "storage_type": "local",
+                    "schema_version": 1,
+                    "base_dir": other_root,
+                },
+            ),
+        )
+        await api.datasets.add_recording(
+            session, other, recording, "other.wav"
+        )
+        path = audio_dir / "project.aoef"
+        io.save(
+            _project_for(sample_dataset_recording), path, audio_dir=audio_dir
+        )
+
+        imported = await import_annotation_project(
+            session, path, imported_by=user
+        )
+
+        project = await api.annotation_projects.get(
+            session, imported.project.uuid
+        )
+        (source,) = await api.annotation_projects.get_recording_sources(
+            session, project
+        )
+        assert source.path == sample_dataset_recording.path.name
+        assert source.dataset_uuid != other.uuid
+
+    async def test_reimport_keeps_the_pinned_source(
+        self,
+        audio_dir: Path,
+        sample_dataset_recording: data.Recording,
+        session: AsyncSession,
+        user: schemas.SimpleUser,
+    ) -> None:
+        path = audio_dir / "project.aoef"
+        io.save(
+            _project_for(sample_dataset_recording), path, audio_dir=audio_dir
+        )
+        first = await import_annotation_project(
+            session, path, imported_by=user
+        )
+
+        second = await import_annotation_project(
+            session, path, imported_by=user
+        )
+
+        assert second.sources.pinned == {}
+        assert second.sources.reused == first.sources.pinned
+
+    async def test_omits_recordings_without_a_binding(
+        self,
+        audio_dir: Path,
+        sample_dataset_recording: data.Recording,
+        recording: schemas.Recording,
+        session: AsyncSession,
+        user: schemas.SimpleUser,
+    ) -> None:
+        unbound = sample_dataset_recording.model_copy(
+            update={"uuid": recording.uuid, "hash": recording.hash}
+        )
+        path = audio_dir / "project.aoef"
+        io.save(
+            _project_for(sample_dataset_recording, unbound),
+            path,
+            audio_dir=audio_dir,
+        )
+
+        imported = await import_annotation_project(
+            session, path, imported_by=user
+        )
+
+        assert imported.omitted_recordings == [recording.uuid]
+        _, tasks = await api.annotation_tasks.get_many(session, limit=0)
+        assert tasks == 1
+
+    async def test_fails_when_no_recording_has_a_binding(
+        self,
+        audio_dir: Path,
+        sample_dataset_recording: data.Recording,
+        recording: schemas.Recording,
+        session: AsyncSession,
+        user: schemas.SimpleUser,
+    ) -> None:
+        unbound = sample_dataset_recording.model_copy(
+            update={"uuid": recording.uuid, "hash": recording.hash}
+        )
+        path = audio_dir / "project.aoef"
+        io.save(_project_for(unbound), path, audio_dir=audio_dir)
+
+        with pytest.raises(exceptions.NotFoundError):
+            await import_annotation_project(session, path, imported_by=user)

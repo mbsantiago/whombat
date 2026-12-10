@@ -1,9 +1,11 @@
 """Test the Annotation Project endpoints."""
 
 import json
+import logging
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from soundevent import data
 from soundevent.io import aoef
@@ -112,10 +114,10 @@ class TestAnnotationProjectImport:
         self,
         client: TestClient,
         cookies: dict[str, str],
-        recording: schemas.Recording,
+        dataset_recording: schemas.Recording,
     ) -> None:
         rec = data.Recording.model_validate(
-            {**recording.model_dump(), "path": "recording.wav"}
+            {**dataset_recording.model_dump(), "path": "test_audio.wav"}
         )
         clip = data.Clip(
             recording=rec,
@@ -171,6 +173,63 @@ class TestAnnotationProjectImport:
             cookies=cookies,
         )
         assert response.status_code == 200
+        assert response.json()["name"] == "test_project"
+
+    @staticmethod
+    def _upload(*recordings: schemas.Recording) -> dict[str, BytesIO]:
+        clips = [
+            data.Clip(
+                recording=data.Recording.model_validate(
+                    {**item.model_dump(), "path": "test_audio.wav"}
+                ),
+                start_time=0,
+                end_time=1,
+            )
+            for item in recordings
+        ]
+        project = data.AnnotationProject(
+            name="test_project",
+            description="test_description",
+            tasks=[data.AnnotationTask(clip=clip) for clip in clips],
+            clip_annotations=[data.ClipAnnotation(clip=c) for c in clips],
+        )
+        content = aoef.to_aeof(project).model_dump_json().encode("utf-8")
+        return {"annotation_project": BytesIO(content)}
+
+    def test_logs_recordings_omitted_without_a_binding(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        caplog: pytest.LogCaptureFixture,
+        dataset_recording: schemas.Recording,
+        recording: schemas.Recording,
+    ) -> None:
+        with caplog.at_level(logging.INFO):
+            response = client.post(
+                "/api/v1/annotation_projects/import/",
+                files=self._upload(dataset_recording, recording),
+                cookies=cookies,
+            )
+
+        assert response.status_code == 200, response.text
+        assert any(
+            "omitted 1 recordings" in record.getMessage()
+            for record in caplog.records
+        )
+
+    def test_fails_when_no_recording_has_a_binding(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        recording: schemas.Recording,
+    ) -> None:
+        response = client.post(
+            "/api/v1/annotation_projects/import/",
+            files=self._upload(recording),
+            cookies=cookies,
+        )
+
+        assert response.status_code == 404, response.text
 
     def test_fails_with_invalid_aoef_format(
         self,
@@ -224,10 +283,10 @@ class TestAnnotationProjectImport:
         self,
         client: TestClient,
         cookies: dict[str, str],
-        recording: schemas.Recording,
+        dataset_recording: schemas.Recording,
     ) -> None:
         rec = data.Recording.model_validate(
-            {**recording.model_dump(), "path": "recording.wav"}
+            {**dataset_recording.model_dump(), "path": "test_audio.wav"}
         )
         clip = data.Clip(
             recording=rec,
