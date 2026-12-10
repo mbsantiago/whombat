@@ -267,9 +267,8 @@ export default function useAnnotateTasks({
   const selectRandomTask = useCallback(() => {
     if (items.length === 0) return;
     const task = items[Math.floor(Math.random() * items.length)];
-    setCurrentTask(task);
-    onChangeTask?.(task);
-  }, [items, onChangeTask]);
+    goToTask(task);
+  }, [items, goToTask]);
 
   useEffect(() => {
     if (currentTask == null && items.length > 0) {
