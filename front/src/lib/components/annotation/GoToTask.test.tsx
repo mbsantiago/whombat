@@ -50,6 +50,24 @@ describe("GoToTask", () => {
     expect(lookup).toHaveBeenCalledWith("sound_event_annotation", uuid);
   });
 
+  it("does not look anything up while the field is empty", () => {
+    const lookup = vi.fn();
+    render(<GoToTask lookup={lookup} onFound={vi.fn()} />);
+    const go = screen.getByRole("button", { name: "Go" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.submit(go.closest("form")!);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("clears the message when the UUID is edited", async () => {
+    render(<GoToTask lookup={vi.fn()} onFound={vi.fn()} />);
+    submit("abc");
+    await screen.findByRole("alert");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows an invalid UUID message without a request", async () => {
     const lookup = vi.fn();
     render(<GoToTask lookup={lookup} onFound={vi.fn()} />);

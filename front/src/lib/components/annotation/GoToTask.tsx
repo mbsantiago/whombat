@@ -1,9 +1,14 @@
+import classNames from "classnames";
 import { type FormEvent, useState } from "react";
 
 import { NextIcon } from "@/lib/components/icons";
 import Input from "@/lib/components/inputs/Input";
 import Select, { type Option } from "@/lib/components/inputs/Select";
-import Button from "@/lib/components/ui/Button";
+import {
+  BACKGROUND_STYLE,
+  BORDER_STYLE,
+  FOCUS_STYLE,
+} from "@/lib/components/inputs/styles";
 import type { AnnotationTask } from "@/lib/types";
 import {
   GO_TO_LABELS,
@@ -39,8 +44,12 @@ export default function GoToTask({
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  const isEmpty = value.trim() === "";
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    // Nothing to look up, and nothing to report as invalid.
+    if (isEmpty) return;
     setIsLoading(true);
     setError(null);
     const result = await goToTask(value, (uuid) => lookup(kind, uuid));
@@ -70,21 +79,30 @@ export default function GoToTask({
           className="-ml-px font-mono rounded-none focus:z-10"
           placeholder="00000000-0000-0000-0000-000000000000"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError(null);
+          }}
           aria-invalid={error != null}
           aria-describedby={error != null ? "go-to-error" : undefined}
         />
-        <Button
+        <button
           type="submit"
-          mode="outline"
-          variant="secondary"
-          className="-ml-px rounded-l-none"
+          className={classNames(
+            BORDER_STYLE,
+            BACKGROUND_STYLE,
+            FOCUS_STYLE,
+            "-ml-px px-3 rounded-l-none focus:z-10",
+            "text-stone-700 dark:text-stone-300",
+            "enabled:hover:bg-stone-300 dark:enabled:hover:bg-stone-600",
+            "disabled:opacity-50",
+          )}
           aria-label="Go"
           title={isLoading ? "Searching..." : "Go to the task"}
-          disabled={isLoading}
+          disabled={isLoading || isEmpty}
         >
           <NextIcon className="w-5 h-5" />
-        </Button>
+        </button>
       </div>
       {error != null && (
         <p id="go-to-error" role="alert" className="text-sm text-red-500">
