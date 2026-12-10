@@ -1,5 +1,5 @@
 import { SortIcon } from "@/lib/components/icons";
-import { Dialog } from "@/lib/components/ui";
+import MenuButton from "@/lib/components/ui/MenuButton";
 import { TASK_SORT_LABELS, type TaskSort } from "@/lib/utils/taskSort";
 
 import TaskSortMenu from "./TaskSortMenu";
@@ -13,7 +13,7 @@ export default function SortButton({
   onChange: (sort: TaskSort) => void;
 }) {
   return (
-    <Dialog
+    <MenuButton
       label={
         <span className="inline-flex gap-2 items-center">
           <SortIcon className="w-4 h-4 stroke-2" />
@@ -23,11 +23,10 @@ export default function SortButton({
           </span>
         </span>
       }
-      mode="text"
-      variant="info"
       title="Sort Tasks"
+      width="w-[28rem]"
     >
       {() => <TaskSortMenu sort={sort} onChange={onChange} />}
-    </Dialog>
+    </MenuButton>
   );
 }

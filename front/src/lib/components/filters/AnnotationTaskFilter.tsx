@@ -372,9 +372,12 @@ export const TASK_FILTER_FIELDS: string[] = FIELDS.map((field) => field.key);
 
 const SECTIONS: Section[] = ["Task status", "Tags", "Recording"];
 
-/** The panel that holds an editor or the list of filters, inside the menu. */
+/**
+ * The card that holds an editor or the list of filters. It floats over the
+ * menu, like a card stacked on top of it, instead of making the menu taller.
+ */
 const panelClass =
-  "p-3 rounded-md ring-1 bg-stone-100 text-stone-700 ring-stone-900/10 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-600";
+  "p-3 rounded-lg shadow-lg ring-1 bg-white text-stone-700 ring-stone-900/10 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-500";
 
 function EditorPanel({
   field,
@@ -453,7 +456,9 @@ function FieldList({
   onPick: (field: FieldDef) => void;
 }) {
   return (
-    <div className={`${panelClass} flex flex-col gap-1 p-2`}>
+    <div
+      className={`${panelClass} flex flex-col gap-1 p-2 max-h-[70vh] overflow-y-auto`}
+    >
       {SECTIONS.map((section) => {
         const fields = available.filter((f) => f.section === section);
         if (fields.length === 0) return null;
@@ -517,7 +522,7 @@ export default function AnnotationTaskFilter({
   const editing = view?.kind === "editor" ? view.field : null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="relative flex flex-col gap-3">
       <div className="flex flex-row flex-wrap gap-2 items-center">
         {active.map(({ field, summary }) => (
           <FilterChip
@@ -560,23 +565,28 @@ export default function AnnotationTaskFilter({
           No filters yet. Add one to narrow down the tasks.
         </p>
       )}
-      {view?.kind === "list" && (
-        <FieldList
-          available={available}
-          onPick={(field) => setView({ kind: "editor", field, added: true })}
-        />
-      )}
-      {view?.kind === "editor" && (
-        <EditorPanel
-          key={view.field.key}
-          field={view.field}
-          filter={filter}
-          onChangeField={onChangeField}
-          onClearField={onClearField}
-          TagSearchBar={TagSearchBar}
-          back={view.added ? () => setView({ kind: "list" }) : undefined}
-          close={() => setView(null)}
-        />
+      {view != null && (
+        <div className="absolute inset-x-3 top-full z-10 mt-1">
+          {view.kind === "list" ? (
+            <FieldList
+              available={available}
+              onPick={(field) =>
+                setView({ kind: "editor", field, added: true })
+              }
+            />
+          ) : (
+            <EditorPanel
+              key={view.field.key}
+              field={view.field}
+              filter={filter}
+              onChangeField={onChangeField}
+              onClearField={onClearField}
+              TagSearchBar={TagSearchBar}
+              back={view.added ? () => setView({ kind: "list" }) : undefined}
+              close={() => setView(null)}
+            />
+          )}
+        </div>
       )}
     </div>
   );
