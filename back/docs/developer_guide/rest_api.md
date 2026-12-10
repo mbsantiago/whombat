@@ -13,6 +13,7 @@ Clients authenticate with the session cookie set by `POST /api/v1/auth/login`.
 Requests without a valid session get `401 Unauthorized`.
 Scripts must log in first and send the cookie with each request.
 Plugin routes under `/plugins/routes/<name>` also require a session.
+Plugin routers must define their routes with FastAPI's decorators (or `add_api_route`), because FastAPI cannot apply the session requirement to plain Starlette routes such as those from `add_route`. A plugin router containing any other kind of route is not added, and a warning is issued.
 
 ### Adding routes
 

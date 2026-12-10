@@ -8,6 +8,7 @@ from typing import Generator, Sequence
 
 from fastapi import APIRouter, FastAPI
 from fastapi.params import Depends
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.staticfiles import StaticFiles
 
 __all__ = [
@@ -50,6 +51,23 @@ def load_plugins() -> Generator[tuple[str, ModuleType], None, None]:
         yield name[8:], module
 
 
+def _find_unsupported_routes(router: APIRouter) -> list[str]:
+    """Find routes whose dependencies FastAPI does not apply.
+
+    FastAPI attaches the dependencies given to ``include_router`` only to
+    routes it created itself. Plain Starlette routes (``add_route``,
+    ``mount``) are forwarded as they are, so they would bypass authentication.
+    """
+    unsupported = []
+    for route in router.routes:
+        nested = getattr(route, "original_router", None)
+        if isinstance(nested, APIRouter):
+            unsupported.extend(_find_unsupported_routes(nested))
+        elif not isinstance(route, (APIRoute, APIWebSocketRoute)):
+            unsupported.append(getattr(route, "path", repr(route)))
+    return unsupported
+
+
 def add_plugin_routes(
     app: FastAPI,
     name: str,
@@ -75,10 +93,25 @@ def add_plugin_routes(
     The plugin module must have a `router` attribute that is an
     `APIRouter` instance. If this attribute is not present, or is not
     an `APIRouter` instance, the plugin's routes will not be added.
+
+    When `dependencies` are given, the routes must be created with FastAPI's
+    route decorators (or `add_api_route`), because FastAPI cannot apply
+    dependencies to plain Starlette routes. A router containing any other
+    kind of route is not added, and a warning is issued, so that no plugin
+    route can bypass authentication.
     """
     if not hasattr(plugin.module, "router") or not isinstance(
         plugin.module.router, APIRouter
     ):
+        return
+    unsupported = _find_unsupported_routes(plugin.module.router)
+    if dependencies and unsupported:
+        warnings.warn(
+            f"Plugin {name} was not added because its routes {unsupported} "
+            "are not FastAPI routes and cannot be protected by authentication. "
+            "Register them with FastAPI route decorators or add_api_route.",
+            stacklevel=2,
+        )
         return
     app.include_router(
         plugin.module.router,
