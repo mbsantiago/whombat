@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useState } from "react";
 
 import { NextIcon } from "@/lib/components/icons";
 import * as input from "@/lib/components/inputs";
@@ -207,7 +207,11 @@ function RecordingPathFilter({
   const [text, setText] = useState(value);
 
   // Follow the filter when it changes elsewhere, e.g. a badge was removed.
-  useEffect(() => setText(value), [value]);
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    setText(value);
+  }
 
   // The filter only changes on an explicit submit (Enter or the Go button).
   const submit = () => {
