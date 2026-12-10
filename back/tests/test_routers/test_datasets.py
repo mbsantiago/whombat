@@ -9,8 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 from soundevent import data
 from soundevent.io import aoef
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import schemas
+from whombat import api, schemas
 from whombat.core.metadata import recording_uuid_from_hash
 
 
@@ -525,3 +526,31 @@ class TestExportDataset:
             "Detected object type: 'annotation_project'"
             in response.json()["message"]
         )
+
+
+class TestDeleteDatasetInUse:
+    async def test_dataset_pinned_by_an_annotation_project_is_not_deleted(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=dataset_recording, start_time=0, end_time=0.1
+        )
+        await api.annotation_projects.add_task(
+            session, annotation_project, clip
+        )
+        await session.commit()
+
+        response = client.delete(
+            "/api/v1/datasets/detail/",
+            params={"dataset_uuid": str(dataset.uuid)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 409, response.text
+        assert annotation_project.name in response.json()["message"]

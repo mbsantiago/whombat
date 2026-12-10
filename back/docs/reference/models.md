@@ -166,6 +166,11 @@ Many model concepts also appear in [`soundevent`](https://mbsantiago.github.io/s
         heading_level: 4
         members: []
 
+::: whombat.models.AnnotationProjectRecordingSource
+    options:
+        heading_level: 4
+        members: []
+
 ## Prediction
 
 ### Sound Event Prediction

@@ -9,6 +9,7 @@ module.
 
 from whombat.models.annotation_project import (
     AnnotationProject,
+    AnnotationProjectRecordingSource,
     AnnotationProjectTag,
 )
 from whombat.models.annotation_task import (
@@ -73,6 +74,7 @@ from whombat.models.user_run import (
 __all__ = [
     "AccessToken",
     "AnnotationProject",
+    "AnnotationProjectRecordingSource",
     "AnnotationProjectTag",
     "AnnotationStatusBadge",
     "AnnotationTask",

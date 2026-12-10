@@ -16,6 +16,7 @@ from whombat.schemas.annotation_projects import (
     AnnotationProject,
     AnnotationProjectCreate,
     AnnotationProjectUpdate,
+    RecordingSource,
 )
 from whombat.schemas.annotation_tasks import (
     AnnotationStatusBadge,
@@ -146,6 +147,7 @@ __all__ = [
     "AnnotationProject",
     "AnnotationProjectCreate",
     "AnnotationProjectUpdate",
+    "RecordingSource",
     "AnnotationStatusBadge",
     "AnnotationStatusBadgeUpdate",
     "AnnotationTask",

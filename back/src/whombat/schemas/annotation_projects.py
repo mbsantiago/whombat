@@ -11,6 +11,7 @@ __all__ = [
     "AnnotationProjectCreate",
     "AnnotationProject",
     "AnnotationProjectUpdate",
+    "RecordingSource",
 ]
 
 
@@ -60,3 +61,16 @@ class AnnotationProjectUpdate(BaseModel):
 
     annotation_instructions: str | None = None
     """Project instructions for annotating."""
+
+
+class RecordingSource(BaseModel):
+    """Dataset binding pinned for a recording in an annotation project."""
+
+    recording_uuid: UUID
+    """UUID of the recording."""
+
+    dataset_uuid: UUID
+    """UUID of the dataset whose binding supplies the recording's audio."""
+
+    path: str | None = None
+    """Current locator of the recording in that dataset."""

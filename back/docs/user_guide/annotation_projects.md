@@ -63,6 +63,9 @@ Each project should establish a clear criterion for what constitutes a successfu
 Therefore, we encourage each project to provide explicit instructions on how to annotate.
 As a best practice, designing a set of tags for consistent use across all annotation work within the project enhances efficiency and coherence.
 
+When the same recording is registered in more than one dataset, a project keeps using the dataset that supplied its audio when the recording was first added.
+Whombat does not let you remove that recording from the dataset, or delete the dataset, until the project no longer has tasks for the recording.
+
 ## Getting Started With Annotation
 
 Now that you're prepared to begin annotating, head to the annotation section by clicking the annotation button (labeled **B** in the figure) in the left sidebar or utilizing the navigation cards on the homepage.

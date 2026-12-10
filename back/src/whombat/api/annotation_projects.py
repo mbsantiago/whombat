@@ -4,15 +4,17 @@ from typing import Sequence
 from uuid import UUID
 
 from soundevent import data
-from sqlalchemy import and_, select
+from sqlalchemy import and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
+from whombat.api import annotation_project_sources as recording_sources
 from whombat.api import common
 from whombat.api.annotation_tasks import annotation_tasks
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.common import BaseAPI
-from whombat.api.io.aoef.recordings import get_export_recording_paths
+from whombat.api.datasets import datasets
+from whombat.api.io.aoef.recordings import get_pinned_export_paths
 from whombat.api.tags import tags
 from whombat.core.db import exceptions as db_exceptions
 from whombat.filters.annotation_tasks import (
@@ -177,13 +179,184 @@ class AnnotationProjectAPI(
         session: AsyncSession,
         obj: schemas.AnnotationProject,
         clip: schemas.Clip,
+        *,
+        dataset: schemas.Dataset | None = None,
     ) -> schemas.AnnotationTask:
+        """Add a clip to a project as a task.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        obj
+            Annotation project to add the task to.
+        clip
+            Clip to annotate.
+        dataset
+            Dataset to pin as the recording source when the project has none
+            for the clip's recording. By default, the lowest dataset ID that
+            binds the recording.
+
+        Returns
+        -------
+        schemas.AnnotationTask
+            Created task.
+        """
         clip_annotation = await clip_annotations.create(session, clip)
         return await annotation_tasks.create(
             session,
             obj,
             clip,
+            dataset=dataset,
             clip_annotation_id=clip_annotation.id,
+        )
+
+    async def get_recording_sources(
+        self,
+        session: AsyncSession,
+        obj: schemas.AnnotationProject,
+    ) -> list[schemas.RecordingSource]:
+        """List the dataset bindings pinned for the project's recordings.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        obj
+            Annotation project.
+
+        Returns
+        -------
+        list[schemas.RecordingSource]
+            One entry per pinned recording, ordered by recording UUID.
+            Recordings that the project uses without a source are absent.
+        """
+        source = models.AnnotationProjectRecordingSource
+        stmt = (
+            select(
+                models.Recording.uuid,
+                models.Dataset.uuid,
+                models.DatasetRecording.path,
+            )
+            .select_from(source)
+            .join(models.Recording, models.Recording.id == source.recording_id)
+            .join(models.Dataset, models.Dataset.id == source.dataset_id)
+            .join(
+                models.DatasetRecording,
+                (models.DatasetRecording.dataset_id == source.dataset_id)
+                & (
+                    models.DatasetRecording.recording_id == source.recording_id
+                ),
+            )
+            .where(source.annotation_project_id == obj.id)
+            .order_by(models.Recording.uuid)
+        )
+        return [
+            schemas.RecordingSource(
+                recording_uuid=recording_uuid,
+                dataset_uuid=dataset_uuid,
+                path=path,
+            )
+            for recording_uuid, dataset_uuid, path in (
+                await session.execute(stmt)
+            ).tuples()
+        ]
+
+    async def get_missing_recording_sources(
+        self,
+        session: AsyncSession,
+        obj: schemas.AnnotationProject,
+    ) -> list[UUID]:
+        """List recordings the project uses without a pinned source.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        obj
+            Annotation project.
+
+        Returns
+        -------
+        list[UUID]
+            UUIDs of recordings used by tasks that have no source, ordered
+            by UUID.
+        """
+        source = models.AnnotationProjectRecordingSource
+        stmt = (
+            select(models.Recording.uuid)
+            .join(models.Clip, models.Clip.recording_id == models.Recording.id)
+            .join(
+                models.AnnotationTask,
+                models.AnnotationTask.clip_id == models.Clip.id,
+            )
+            .where(
+                models.AnnotationTask.annotation_project_id == obj.id,
+                ~exists().where(
+                    source.annotation_project_id == obj.id,
+                    source.recording_id == models.Recording.id,
+                ),
+            )
+            .distinct()
+            .order_by(models.Recording.uuid)
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    async def assign_recording_source(
+        self,
+        session: AsyncSession,
+        obj: schemas.AnnotationProject,
+        recording: schemas.Recording,
+        dataset: schemas.Dataset,
+    ) -> schemas.RecordingSource:
+        """Pin a dataset binding as the source of a recording in a project.
+
+        Fills a missing source for existing work. The project keeps an
+        existing source for as long as it uses the recording.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        obj
+            Annotation project.
+        recording
+            Recording the project uses.
+        dataset
+            Dataset that binds the recording.
+
+        Returns
+        -------
+        schemas.RecordingSource
+            The pinned source.
+
+        Raises
+        ------
+        NotFoundError
+            If the project does not use the recording, or the dataset does
+            not bind it.
+        DataIntegrityError
+            If the project already pins a different source.
+        """
+        missing = await self.get_missing_recording_sources(session, obj)
+        sources = await recording_sources.get_recording_sources(
+            session, obj.id, {recording.id}
+        )
+        if recording.uuid not in missing and recording.id not in sources:
+            raise exceptions.NotFoundError(
+                f"Annotation project {obj.id} does not use recording "
+                f"{recording.uuid}"
+            )
+        await recording_sources.capture_recording_sources(
+            session, obj.id, {recording.id}, dataset_id=dataset.id
+        )
+        path = await datasets.get_recording_locator(
+            session, dataset, recording
+        )
+        return schemas.RecordingSource(
+            recording_uuid=recording.uuid,
+            dataset_uuid=dataset.uuid,
+            path=path,
         )
 
     async def get_annotations(
@@ -275,8 +448,6 @@ class AnnotationProjectAPI(
         self,
         session: AsyncSession,
         obj: schemas.AnnotationProject,
-        *,
-        dataset: schemas.Dataset | None = None,
     ) -> data.AnnotationProject:
         """Convert a Whombat annotation project to a soundevent annotation project.
 
@@ -286,14 +457,18 @@ class AnnotationProjectAPI(
             SQLAlchemy AsyncSession.
         obj
             Whombat annotation project.
-        dataset
-            Dataset supplying the recording locators. Defaults to the local
-            binding with the lowest dataset ID for each recording.
 
         Returns
         -------
         data.AnnotationProject
-            soundevent annotation project.
+            soundevent annotation project. Recording paths come from the
+            bindings pinned as the project's recording sources.
+
+        Raises
+        ------
+        NotFoundError
+            If a recording has no pinned source, or its source is not a
+            local binding with a portable locator.
         """
         tasks, _ = await annotation_tasks.get_many(
             session,
@@ -315,11 +490,15 @@ class AnnotationProjectAPI(
         mapping = {r[1]: r[0] for r in results.unique().all()}
 
         annotations, _ = await self.get_annotations(session, obj, limit=-1)
-        paths = await get_export_recording_paths(
+        recording_ids = {clip.recording_id for clip in mapping.values()} | {
+            item.clip.recording.id for item in annotations
+        }
+        paths = await get_pinned_export_paths(
             session,
-            {clip.recording_id for clip in mapping.values()}
-            | {item.clip.recording.id for item in annotations},
-            dataset,
+            await recording_sources.get_recording_sources(
+                session, obj.id, recording_ids
+            ),
+            recording_ids,
         )
         se_tasks = [
             await annotation_tasks.to_soundevent(

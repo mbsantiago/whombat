@@ -1,5 +1,6 @@
 """REST API routes for annotation projects."""
 
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from soundevent.io.aoef import to_aeof
 
 from whombat import api, schemas
 from whombat.api.io import aoef
+from whombat.api.io.aoef.annotation_projects import AnnotationProjectImport
 from whombat.filters.annotation_projects import AnnotationProjectFilter
 from whombat.routes.dependencies import Session, WhombatSettings
 from whombat.routes.dependencies.auth import get_current_user_dependency
@@ -17,6 +19,31 @@ from whombat.routes.types import Limit, Offset
 __all__ = [
     "get_annotation_projects_router",
 ]
+
+logger = logging.getLogger(__name__)
+
+
+def _log_import(result: AnnotationProjectImport) -> None:
+    """Report pinned sources and omitted recordings of an import."""
+    sources = result.sources
+    logger.info(
+        "Annotation project %s import pinned %d recording sources and "
+        "reused %d",
+        result.project.uuid,
+        len(sources.pinned),
+        len(sources.reused),
+    )
+    if not result.omitted_recordings:
+        return
+
+    logger.warning(
+        "Annotation project %s import omitted %d recordings without a "
+        "dataset binding",
+        result.project.uuid,
+        len(result.omitted_recordings),
+    )
+    for uuid in result.omitted_recordings:
+        logger.info("Omitted recording %s from the import", uuid)
 
 
 def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
@@ -178,21 +205,15 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
     async def download_annotation_project(
         session: Session,
         annotation_project_uuid: UUID,
-        dataset_uuid: UUID | None = None,
     ):
-        """Export an annotation project."""
+        """Export an annotation project using its pinned recording sources."""
         whombat_project = await api.annotation_projects.get(
             session,
             annotation_project_uuid,
         )
 
-        dataset = (
-            await api.datasets.get(session, dataset_uuid)
-            if dataset_uuid is not None
-            else None
-        )
         project = await api.annotation_projects.to_soundevent(
-            session, whombat_project, dataset=dataset
+            session, whombat_project
         )
         obj = to_aeof(project)
         filename = f"{project.name}_{obj.created_on.isoformat()}.json"
@@ -221,13 +242,15 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
             if dataset_uuid is not None
             else None
         )
-        db_project = await aoef.import_annotation_project(
+        result = await aoef.import_annotation_project(
             session,
             annotation_project.file,
             imported_by=user,
             dataset=dataset,
         )
         await session.commit()
+        _log_import(result)
+        db_project = result.project
         await session.refresh(db_project)
         return schemas.AnnotationProject.model_validate(db_project)
 

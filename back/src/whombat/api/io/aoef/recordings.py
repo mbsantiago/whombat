@@ -63,6 +63,11 @@ async def get_export_recording_paths(
             f"Recordings require local dataset bindings: {sorted(missing)}"
         )
 
+    return _portable_export_paths(locators)
+
+
+def _portable_export_paths(locators: dict[int, str]) -> dict[int, Path]:
+    """Validate locators as portable AOEF paths that no two recordings share."""
     paths: dict[int, Path] = {}
     recording_by_path: dict[Path, int] = {}
     for recording_id, locator in locators.items():
@@ -87,6 +92,64 @@ async def get_export_recording_paths(
         paths[recording_id] = path
 
     return paths
+
+
+async def get_pinned_export_paths(
+    session: AsyncSession,
+    sources: dict[int, int],
+    recording_ids: set[int],
+) -> dict[int, Path]:
+    """Select portable AOEF paths from pinned recording sources.
+
+    Parameters
+    ----------
+    session
+        Database session.
+    sources
+        Pinned dataset ID by recording ID.
+    recording_ids
+        Recordings to export.
+
+    Raises
+    ------
+    NotFoundError
+        If a recording has no source or its source is not a local binding.
+    """
+    if missing := recording_ids - sources.keys():
+        raise exceptions.NotFoundError(
+            f"Recordings have no pinned recording source: {sorted(missing)}"
+        )
+    if not recording_ids:
+        return {}
+
+    stmt = (
+        select(
+            models.DatasetRecording.dataset_id,
+            models.DatasetRecording.recording_id,
+            models.DatasetRecording.path,
+        )
+        .join(
+            models.DatasetStorage,
+            models.DatasetStorage.dataset_id
+            == models.DatasetRecording.dataset_id,
+        )
+        .where(
+            models.DatasetRecording.recording_id.in_(recording_ids),
+            models.DatasetStorage.storage_type == "local",
+        )
+    )
+    locators: dict[int, str] = {}
+    for dataset_id, recording_id, locator in (
+        await session.execute(stmt)
+    ).tuples():
+        if sources[recording_id] == dataset_id:
+            locators[recording_id] = locator
+    if missing := recording_ids - locators.keys():
+        raise exceptions.NotFoundError(
+            "Recording sources require local dataset bindings: "
+            f"{sorted(missing)}"
+        )
+    return _portable_export_paths(locators)
 
 
 def _is_md5_hash(value: str) -> bool:
