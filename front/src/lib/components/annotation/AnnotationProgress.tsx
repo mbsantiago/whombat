@@ -20,7 +20,7 @@ import { computeAnnotationTasksProgress } from "@/lib/utils/annotation_tasks";
 import type { GoToKind } from "@/lib/utils/goToTask";
 
 import AnnotationTaskBulletList from "../annotation_tasks/AnnotationTaskBulletList";
-import GoToMenu from "./GoToMenu";
+import GoToTask from "./GoToTask";
 
 const SHORTCUTS: Shortcut[] = [
   {
@@ -207,7 +207,14 @@ export default function AnnotationProgress({
     () => countActiveFilters(filter, fixedFilterFields),
     [filter, fixedFilterFields],
   );
-  const outsideFilters = currentTask != null && !isLoading && position === -1;
+
+  // A task opened by UUID can be outside the filters, and so not in the list.
+  const handleFound = (task: AnnotationTask) => {
+    onGoToTask?.(task);
+    if (!isLoading && !tasks.some((item) => item.uuid === task.uuid)) {
+      toast("This task is outside the current filters.");
+    }
+  };
 
   return (
     <div className="inline-flex gap-1 items-center w-full h-full">
@@ -264,22 +271,33 @@ export default function AnnotationProgress({
           <span>Remaining:</span>
           <span className="font-medium text-blue-500">{pending}</span>/{total}
         </span>
-        {onLookupTask != null && onGoToTask != null && (
-          <GoToMenu lookup={onLookupTask} onFound={onGoToTask} />
-        )}
         <Dialog
           mode="text"
           variant="info"
-          title="Task Map"
-          label="Map"
+          title="Go to"
+          label="Go to"
           width="max-w-prose"
         >
-          {() => (
-            <AnnotationTaskBulletList
-              tasks={tasks}
-              onTaskClick={onGoToTask}
-              currentTask={currentTask ?? undefined}
-            />
+          {({ close }) => (
+            <div className="flex flex-col gap-4">
+              {onLookupTask != null && (
+                <GoToTask
+                  lookup={onLookupTask}
+                  onFound={(task) => {
+                    handleFound(task);
+                    close();
+                  }}
+                />
+              )}
+              <AnnotationTaskBulletList
+                tasks={tasks}
+                onTaskClick={(task) => {
+                  onGoToTask?.(task);
+                  close();
+                }}
+                currentTask={currentTask ?? undefined}
+              />
+            </div>
           )}
         </Dialog>
         <FilterButton title="Filter Tasks" count={activeFilters}>
@@ -295,15 +313,6 @@ export default function AnnotationProgress({
             </div>
           )}
         </FilterButton>
-        {outsideFilters && (
-          <span
-            role="status"
-            title="This task is outside the current filters."
-            className="text-sm whitespace-nowrap text-amber-600 dark:text-amber-400"
-          >
-            Outside filters
-          </span>
-        )}
       </div>
       <Tooltip
         tooltip={

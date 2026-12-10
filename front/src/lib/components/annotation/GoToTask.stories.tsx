@@ -2,16 +2,16 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 
 import type { AnnotationTask } from "@/lib/types";
 
-import GoToMenu from "./GoToMenu";
+import GoToTask from "./GoToTask";
 
-const meta: Meta<typeof GoToMenu> = {
-  title: "Annotation/GoToMenu",
-  component: GoToMenu,
+const meta: Meta<typeof GoToTask> = {
+  title: "Annotation/GoToTask",
+  component: GoToTask,
 };
 
 export default meta;
 
-type Story = StoryObj<typeof GoToMenu>;
+type Story = StoryObj<typeof GoToTask>;
 
 const task = {
   uuid: "00000000-0000-4000-8000-000000000001",

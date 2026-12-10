@@ -186,14 +186,18 @@ async function openAnnotationScreen(page: Page, seed: Seed) {
   await page.goto(
     `/annotation_projects/detail/annotation/?annotation_project_uuid=${seed.projectUuid}&annotation_task_uuid=${seed.tasks[0].uuid}`,
   );
-  await expect(page.getByRole("button", { name: "Go to" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Go to", exact: true }),
+  ).toBeVisible();
 }
 
 async function goTo(page: Page, option: string, value: string) {
-  await page.getByRole("button", { name: "Go to" }).click();
-  await page.getByRole("menuitem", { name: option }).click();
-  await page.getByLabel(`${option} UUID`).fill(value);
-  await page.getByRole("button", { name: "Go", exact: true }).click();
+  await page.getByRole("button", { name: "Go to", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Task|annotation/ }).first().click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await dialog.getByLabel(`${option} UUID`).fill(value);
+  await dialog.getByRole("button", { name: "Go", exact: true }).click();
 }
 
 let seeded: Seed;

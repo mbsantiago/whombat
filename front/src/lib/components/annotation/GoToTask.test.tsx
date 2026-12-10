@@ -4,20 +4,24 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { AnnotationTask } from "@/lib/types";
 
-import GoToMenu from "./GoToMenu";
+import GoToTask from "./GoToTask";
 
 const uuid = "00000000-0000-4000-8000-000000000001";
 const task = { uuid } as AnnotationTask;
 
-async function openDialog(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: "Go to" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name }));
-  return screen.findByRole("textbox");
+async function chooseKind(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: /Task/ }));
+  fireEvent.click(await screen.findByRole("option", { name }));
 }
 
-describe("GoToMenu", () => {
+function submit(value: string) {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+  fireEvent.click(screen.getByRole("button", { name: "Go" }));
+}
+
+describe("GoToTask", () => {
   beforeAll(() => {
-    // jsdom has no ResizeObserver, which the menu uses to position itself.
+    // jsdom has no ResizeObserver, which the select uses to position itself.
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -29,30 +33,27 @@ describe("GoToMenu", () => {
   });
 
   it("offers task, clip annotation and sound event annotation", async () => {
-    render(<GoToMenu lookup={vi.fn()} onFound={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Go to" }));
+    render(<GoToTask lookup={vi.fn()} onFound={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Task/ }));
     for (const name of ["Task", "Clip annotation", "Sound event annotation"]) {
-      expect(await screen.findByRole("menuitem", { name })).toBeTruthy();
+      expect(await screen.findByRole("option", { name })).toBeTruthy();
     }
   });
 
   it("opens the task for the UUID of a sound event annotation", async () => {
     const lookup = vi.fn().mockResolvedValue(task);
     const onFound = vi.fn();
-    render(<GoToMenu lookup={lookup} onFound={onFound} />);
-    const input = await openDialog("Sound event annotation");
-    fireEvent.change(input, { target: { value: ` ${uuid} ` } });
-    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    render(<GoToTask lookup={lookup} onFound={onFound} />);
+    await chooseKind("Sound event annotation");
+    submit(` ${uuid} `);
     await waitFor(() => expect(onFound).toHaveBeenCalledWith(task));
     expect(lookup).toHaveBeenCalledWith("sound_event_annotation", uuid);
   });
 
   it("shows an invalid UUID message without a request", async () => {
     const lookup = vi.fn();
-    render(<GoToMenu lookup={lookup} onFound={vi.fn()} />);
-    const input = await openDialog("Task");
-    fireEvent.change(input, { target: { value: "abc" } });
-    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    render(<GoToTask lookup={lookup} onFound={vi.fn()} />);
+    submit("abc");
     expect((await screen.findByRole("alert")).textContent).toContain(
       "valid UUID",
     );
@@ -65,10 +66,8 @@ describe("GoToMenu", () => {
         status: 404,
       } as never),
     );
-    render(<GoToMenu lookup={lookup} onFound={vi.fn()} />);
-    const input = await openDialog("Clip annotation");
-    fireEvent.change(input, { target: { value: uuid } });
-    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    render(<GoToTask lookup={lookup} onFound={vi.fn()} />);
+    submit(uuid);
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Not found in this project",
     );
@@ -76,10 +75,8 @@ describe("GoToMenu", () => {
 
   it("shows a different message for a server error", async () => {
     const lookup = vi.fn().mockRejectedValue(new AxiosError("boom"));
-    render(<GoToMenu lookup={lookup} onFound={vi.fn()} />);
-    const input = await openDialog("Task");
-    fireEvent.change(input, { target: { value: uuid } });
-    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    render(<GoToTask lookup={lookup} onFound={vi.fn()} />);
+    submit(uuid);
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Something went wrong",
     );

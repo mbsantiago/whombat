@@ -252,13 +252,15 @@ Open it to see the **Applied filters** at the top of the pop-up, where you can r
 Clear the field, or remove the filter there, to see all tasks again.
 
 **Go to a task by UUID.**
-Click **Go to** and choose what the UUID refers to:
+Click **Go to**.
+The pop-up also holds the map of all tasks, so you can click a task there to open it.
+To use a UUID, choose what it refers to:
 
 * **Task**: the UUID shown by the **Current** button.
 * **Clip annotation**: the UUID of the clip annotation of a task.
 * **Sound event annotation**: the UUID of a single sound event annotation.
 
-Paste the UUID, then press **Go**.
+Then paste the UUID and press **Go**.
 The task opens even if it is not in the current list.
 Opening a sound event annotation takes you to its task, but does not select the annotation.
 
@@ -269,7 +271,7 @@ A few things to know:
 * If the UUID is not valid, you see a message right away.
   If Whombat cannot be reached, you see a different message, so you can try again.
 * Your filters stay on.
-  If the task you opened does not match them, the bar shows **Outside filters**.
+  If the task you opened does not match them, a message tells you so.
   Pressing ++n++ or ++p++ then moves you into the filtered list.
 
 #### Annotation Instructions
@@ -297,9 +299,10 @@ The bar also shows the number of remaining (pending) tasks.
 
 #### Annotation Task Map
 
-To get an overview of all annotation tasks, open the **Task Map**.
+To get an overview of all annotation tasks, click **Go to** on the bar.
+Below the UUID field (see [Finding a Task](#finding-a-task)), the pop-up shows the task map.
 
-* The task map opens in a modal window displaying all tasks as circular buttons.
+* The task map displays all tasks as circular buttons.
 * Tasks are sorted by creation date.
 * Button colors indicate task status.
 * Hover over a task to view additional details.

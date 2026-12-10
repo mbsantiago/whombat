@@ -1,9 +1,25 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import toast from "react-hot-toast";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { AnnotationTask } from "@/lib/types";
 
 import AnnotationProgress from "./AnnotationProgress";
+
+vi.mock("react-hot-toast", () => ({
+  default: Object.assign(vi.fn(), { success: vi.fn() }),
+}));
+
+beforeAll(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
 
 const task = (uuid: string) =>
   ({ uuid, status_badges: [], created_on: new Date() }) as AnnotationTask;
@@ -45,23 +61,25 @@ describe("AnnotationProgress filters", () => {
     expect(onClear).toHaveBeenCalledWith("search_recordings");
   });
 
-  it("says when the current task is outside the filters", () => {
-    render(
-      <AnnotationProgress {...base} currentTask={task("c")} filter={{}} />,
-    );
-    expect(screen.getByRole("status").textContent).toBe("Outside filters");
-  });
-
-  it("does not say so while tasks are still loading", () => {
+  it("tells the user when a task opened by UUID is outside the filters", async () => {
+    const onGoToTask = vi.fn();
+    const found = task("c");
     render(
       <AnnotationProgress
         {...base}
-        tasks={[]}
-        isLoading
-        currentTask={task("c")}
         filter={{}}
+        onGoToTask={onGoToTask}
+        onLookupTask={vi.fn().mockResolvedValue(found)}
       />,
     );
-    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go to" }));
+    fireEvent.change(await screen.findByRole("textbox"), {
+      target: { value: "00000000-0000-4000-8000-00000000000c" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Go" }));
+    await waitFor(() => expect(onGoToTask).toHaveBeenCalledWith(found));
+    expect(toast).toHaveBeenCalledWith(
+      "This task is outside the current filters.",
+    );
   });
 });
