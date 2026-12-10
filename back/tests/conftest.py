@@ -382,6 +382,37 @@ async def dataset_recording(
 
 
 @pytest.fixture
+async def alternate_recording_dataset(
+    session: AsyncSession,
+    dataset_dir: Path,
+    dataset_recording: schemas.Recording,
+    tmp_path: Path,
+) -> schemas.Dataset:
+    """Create a second dataset that binds the recording as other_audio.wav."""
+    root = tmp_path / "alternate"
+    root.mkdir()
+    (root / "other_audio.wav").write_bytes(
+        (dataset_dir / "test_audio.wav").read_bytes()
+    )
+    dataset = await api.datasets.create(
+        session,
+        name="Alternate dataset",
+        storage=schemas.DatasetStorageCreate(
+            config={
+                "storage_type": "local",
+                "schema_version": 1,
+                "base_dir": root,
+            }
+        ),
+    )
+    await api.datasets.add_recording(
+        session, dataset, dataset_recording, "other_audio.wav"
+    )
+    await session.commit()
+    return dataset
+
+
+@pytest.fixture
 async def clip_annotation(
     session: AsyncSession,
     clip: schemas.Clip,

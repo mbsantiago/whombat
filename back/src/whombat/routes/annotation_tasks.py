@@ -1,5 +1,6 @@
 """REST API routes for annotation tasks."""
 
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -18,10 +19,17 @@ __all__ = [
 ]
 
 
+logger = logging.getLogger(__name__)
+
+
 class TaskClipAnnotation(schemas.ClipAnnotation):
-    """Clip annotation with a locator for the task header."""
+    """Clip annotation with the project's source for the task header."""
 
     recording_path: str | None = None
+    """Locator of the recording in the project's pinned source."""
+
+    recording_dataset_uuid: UUID | None = None
+    """Dataset supplying the audio, or None when no source is pinned."""
 
 
 def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
@@ -38,8 +46,15 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
         session: Session,
         annotation_project_uuid: UUID,
         clip_uuids: list[UUID],
+        dataset_uuid: UUID | None = None,
     ):
-        """Create multiple annotation tasks."""
+        """Create multiple annotation tasks.
+
+        The project pins the dataset binding that supplies each recording
+        that it does not already use. Use ``dataset_uuid`` to choose the
+        dataset; otherwise the lowest dataset ID that binds the recording
+        is used.
+        """
         annotation_project = await api.annotation_projects.get(
             session,
             annotation_project_uuid,
@@ -52,6 +67,11 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
                     isin=clip_uuids,
                 ),
             ],
+        )
+        dataset = (
+            await api.datasets.get(session, dataset_uuid)
+            if dataset_uuid is not None
+            else None
         )
         # Create empty clip annotations
         clip_annotations = await api.clip_annotations.create_many(
@@ -69,8 +89,19 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
                 for clip_annotation in clip_annotations
             ],
             return_all=True,
+            dataset=dataset,
+        )
+        missing = await api.annotation_projects.get_missing_recording_sources(
+            session, annotation_project
         )
         await session.commit()
+        if missing:
+            logger.warning(
+                "Annotation project %s uses %d recordings without a dataset "
+                "binding to pin as their source",
+                annotation_project.uuid,
+                len(missing),
+            )
         return tasks
 
     @annotation_tasks_router.get(
@@ -147,14 +178,16 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
         annotation = await api.annotation_tasks.get_clip_annotation(
             session, annotation_task
         )
-        recording_id = annotation.clip.recording.id
-        locators = await api.datasets.get_recording_locators(
-            session, [recording_id]
+        source = await api.annotation_tasks.get_recording_source(
+            session, annotation_task
         )
         return TaskClipAnnotation.model_validate(
             {
                 **vars(annotation),
-                "recording_path": locators.get(recording_id),
+                "recording_path": source.path if source else None,
+                "recording_dataset_uuid": (
+                    source.dataset_uuid if source else None
+                ),
             }
         )
 

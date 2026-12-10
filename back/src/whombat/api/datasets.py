@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from whombat import exceptions, models, schemas
 from whombat.api import common
+from whombat.api.annotation_project_sources import assert_bindings_unpinned
 from whombat.api.common import BaseAPI
 from whombat.api.io.aoef import datasets as aoef_datasets
 from whombat.api.recordings import recordings
@@ -149,6 +150,22 @@ class DatasetAPI(
 ):
     _model = models.Dataset
     _schema = schemas.Dataset
+
+    async def delete(
+        self,
+        session: AsyncSession,
+        obj: schemas.Dataset,
+    ) -> schemas.Dataset:
+        """Delete a dataset unless annotation projects use its bindings.
+
+        Raises
+        ------
+        DataIntegrityError
+            If an annotation project pins a binding of the dataset as a
+            recording source.
+        """
+        await assert_bindings_unpinned(session, obj.id)
+        return await super().delete(session, obj)
 
     async def rotate_storage_secrets(
         self, session: AsyncSession
@@ -699,6 +716,14 @@ class DatasetAPI(
         """Delete a dataset binding and report whether it existed."""
         storage = await self.get_storage(session, dataset)
         relative = storage.normalize_locator(path)
+        bound = await session.scalar(
+            select(models.DatasetRecording.recording_id).where(
+                models.DatasetRecording.dataset_id == dataset.id,
+                models.DatasetRecording.path == relative,
+            )
+        )
+        if bound is not None:
+            await assert_bindings_unpinned(session, dataset.id, {bound})
         return await delete_object(
             session,
             models.DatasetRecording,

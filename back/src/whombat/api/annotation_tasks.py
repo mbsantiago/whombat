@@ -1,5 +1,6 @@
 """Python API for interacting with Tasks."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from uuid import UUID
 
@@ -10,6 +11,10 @@ from sqlalchemy.orm import joinedload
 
 from whombat import exceptions, models, schemas
 from whombat.api import common
+from whombat.api.annotation_project_sources import (
+    capture_recording_sources,
+    release_unused_recording_sources,
+)
 from whombat.api.clip_annotations import clip_annotations
 from whombat.api.clips import clips
 from whombat.api.common import BaseAPI
@@ -91,9 +96,15 @@ class AnnotationTaskAPI(
         session: AsyncSession,
         annotation_project: schemas.AnnotationProject,
         clip: schemas.Clip,
+        *,
+        dataset: schemas.Dataset | None = None,
         **kwargs,
     ) -> schemas.AnnotationTask:
         """Create a task.
+
+        The project reuses the source it already pins for the clip's
+        recording, or pins one. A recording without bindings leaves its
+        source unset.
 
         Parameters
         ----------
@@ -103,6 +114,10 @@ class AnnotationTaskAPI(
             Annotation project to which the task belongs.
         clip
             Clip to annotate.
+        dataset
+            Dataset to pin as the recording source when the project has none
+            for the recording. By default, the lowest dataset ID that binds
+            the recording.
         **kwargs
             Additional keyword arguments to pass to the creation
             (e.g. `uuid`).
@@ -111,12 +126,174 @@ class AnnotationTaskAPI(
         -------
         schemas.AnnotationTask
             Created task.
+
+        Raises
+        ------
+        NotFoundError
+            If ``dataset`` does not bind the recording.
+        DataIntegrityError
+            If ``dataset`` conflicts with the project's existing source.
         """
+        await capture_recording_sources(
+            session,
+            annotation_project.id,
+            {clip.recording.id},
+            dataset_id=dataset.id if dataset is not None else None,
+        )
         return await self.create_from_data(
             session,
             annotation_project_id=annotation_project.id,
             clip_id=clip.id,
             **kwargs,
+        )
+
+    async def create_many_without_duplicates(
+        self,
+        session: AsyncSession,
+        data: Sequence[dict],
+        return_all: bool = False,
+        *,
+        dataset: schemas.Dataset | None = None,
+    ) -> Sequence[schemas.AnnotationTask]:
+        """Create tasks without duplicates, pinning recording sources.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        data
+            Task values with ``annotation_project_id`` and ``clip_id``.
+        return_all
+            Whether to return existing tasks along with the created ones.
+        dataset
+            Dataset to pin for recordings that have no source yet. By
+            default, the lowest dataset ID that binds the recording.
+
+        Returns
+        -------
+        list[schemas.AnnotationTask]
+            Created tasks.
+
+        Raises
+        ------
+        NotFoundError
+            If ``dataset`` does not bind a recording.
+        DataIntegrityError
+            If ``dataset`` conflicts with an existing source.
+        """
+        clip_ids = {row["clip_id"] for row in data}
+        recording_by_clip = {}
+        if clip_ids:
+            result = await session.execute(
+                select(models.Clip.id, models.Clip.recording_id).where(
+                    models.Clip.id.in_(clip_ids)
+                )
+            )
+            recording_by_clip = {
+                clip_id: recording_id
+                for clip_id, recording_id in result.tuples()
+            }
+        recordings_by_project: dict[int, set[int]] = {}
+        for row in data:
+            recordings_by_project.setdefault(
+                row["annotation_project_id"], set()
+            ).add(recording_by_clip[row["clip_id"]])
+        for project_id, recording_ids in recordings_by_project.items():
+            await capture_recording_sources(
+                session,
+                project_id,
+                recording_ids,
+                dataset_id=dataset.id if dataset is not None else None,
+            )
+        return await super().create_many_without_duplicates(
+            session, data, return_all=return_all
+        )
+
+    async def delete(
+        self,
+        session: AsyncSession,
+        obj: schemas.AnnotationTask,
+    ) -> schemas.AnnotationTask:
+        """Delete a task and release recording sources it no longer holds.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        obj
+            Task to delete.
+
+        Returns
+        -------
+        schemas.AnnotationTask
+            The deleted task.
+        """
+        project_id = await session.scalar(
+            select(models.AnnotationTask.annotation_project_id).where(
+                models.AnnotationTask.uuid == obj.uuid
+            )
+        )
+        deleted = await super().delete(session, obj)
+        if project_id is not None:
+            await release_unused_recording_sources(session, project_id)
+        return deleted
+
+    async def get_recording_source(
+        self,
+        session: AsyncSession,
+        obj: schemas.AnnotationTask,
+    ) -> schemas.RecordingSource | None:
+        """Get the source pinned for the task's recording.
+
+        Parameters
+        ----------
+        session
+            SQLAlchemy AsyncSession.
+        obj
+            Task whose recording source to look up.
+
+        Returns
+        -------
+        schemas.RecordingSource or None
+            The project's pinned source, or None when the project has not
+            pinned one for the recording.
+        """
+        source = models.AnnotationProjectRecordingSource
+        stmt = (
+            select(
+                models.Recording.uuid,
+                models.Dataset.uuid,
+                models.DatasetRecording.path,
+            )
+            .select_from(models.AnnotationTask)
+            .join(models.Clip, models.Clip.id == models.AnnotationTask.clip_id)
+            .join(
+                models.Recording,
+                models.Recording.id == models.Clip.recording_id,
+            )
+            .join(
+                source,
+                (
+                    source.annotation_project_id
+                    == models.AnnotationTask.annotation_project_id
+                )
+                & (source.recording_id == models.Clip.recording_id),
+            )
+            .join(models.Dataset, models.Dataset.id == source.dataset_id)
+            .join(
+                models.DatasetRecording,
+                (models.DatasetRecording.dataset_id == source.dataset_id)
+                & (
+                    models.DatasetRecording.recording_id == source.recording_id
+                ),
+            )
+            .where(models.AnnotationTask.uuid == obj.uuid)
+        )
+        row = (await session.execute(stmt)).tuples().first()
+        if row is None:
+            return None
+        return schemas.RecordingSource(
+            recording_uuid=row[0], dataset_uuid=row[1], path=row[2]
         )
 
     async def create_clip_annotation(

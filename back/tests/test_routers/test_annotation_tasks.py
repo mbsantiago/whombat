@@ -23,7 +23,114 @@ async def searchable_task(
     return task
 
 
+class TestCreateTasks:
+    async def _clip_uuid(
+        self,
+        session: AsyncSession,
+        recording: schemas.Recording,
+        start: float = 0,
+    ) -> str:
+        clip = await api.clips.create(
+            session,
+            recording=recording,
+            start_time=start,
+            end_time=start + 0.1,
+        )
+        await session.commit()
+        return str(clip.uuid)
+
+    async def test_pins_the_requested_dataset(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        dataset_recording: schemas.Recording,
+        alternate_recording_dataset: schemas.Dataset,
+    ) -> None:
+        response = client.post(
+            "/api/v1/annotation_tasks/",
+            params={
+                "annotation_project_uuid": str(annotation_project.uuid),
+                "dataset_uuid": str(alternate_recording_dataset.uuid),
+            },
+            json=[await self._clip_uuid(session, dataset_recording)],
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        sources = await api.annotation_projects.get_recording_sources(
+            session, annotation_project
+        )
+        assert [(s.dataset_uuid, s.path) for s in sources] == [
+            (alternate_recording_dataset.uuid, "other_audio.wav")
+        ]
+
+    async def test_rejects_a_dataset_that_conflicts_with_the_pinned_source(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        dataset_recording: schemas.Recording,
+        alternate_recording_dataset: schemas.Dataset,
+    ) -> None:
+        url = "/api/v1/annotation_tasks/"
+        params = {"annotation_project_uuid": str(annotation_project.uuid)}
+        first = client.post(
+            url,
+            params=params,
+            json=[await self._clip_uuid(session, dataset_recording)],
+            cookies=cookies,
+        )
+        assert first.status_code == 200, first.text
+
+        response = client.post(
+            url,
+            params={
+                **params,
+                "dataset_uuid": str(alternate_recording_dataset.uuid),
+            },
+            json=[await self._clip_uuid(session, dataset_recording, 1)],
+            cookies=cookies,
+        )
+
+        assert response.status_code == 409, response.text
+
+
 class TestTaskClipAnnotation:
+    async def test_reports_the_pinned_source(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        dataset_recording: schemas.Recording,
+        alternate_recording_dataset: schemas.Dataset,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=dataset_recording, start_time=0, end_time=0.1
+        )
+        task = await api.annotation_projects.add_task(
+            session,
+            annotation_project,
+            clip,
+            dataset=alternate_recording_dataset,
+        )
+        await session.commit()
+
+        response = client.get(
+            "/api/v1/annotation_tasks/detail/clip_annotation/",
+            params={"annotation_task_uuid": str(task.uuid)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["recording_path"] == "other_audio.wav"
+        assert response.json()["recording_dataset_uuid"] == str(
+            alternate_recording_dataset.uuid
+        )
+
     @pytest.mark.usefixtures("alternate_recording_dataset")
     async def test_uses_the_first_dataset_binding(
         self,

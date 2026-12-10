@@ -292,66 +292,48 @@ async def test_can_export_clip_notes(
     assert len(converted.clip_annotations[0].notes) == 1
 
 
-async def test_project_export_uses_selected_dataset_locator(
-    session: AsyncSession,
-    annotation_project: schemas.AnnotationProject,
-    dataset: schemas.Dataset,
-    dataset_recording: schemas.Recording,
-    dataset_dir: Path,
-    tmp_path: Path,
-) -> None:
-    alternate_root = tmp_path / "alternate"
-    alternate_root.mkdir()
-    (alternate_root / "renamed.wav").write_bytes(
-        (dataset_dir / "test_audio.wav").read_bytes()
-    )
-    alternate = await api.datasets.create(
-        session,
-        name="Alternate dataset",
-        storage=schemas.DatasetStorageCreate(
-            config={
-                "storage_type": "local",
-                "schema_version": 1,
-                "base_dir": alternate_root,
-            },
-        ),
-    )
-    await api.datasets.add_recording(
-        session, alternate, dataset_recording, "renamed.wav"
-    )
-    clip = await api.clips.create(
-        session, recording=dataset_recording, start_time=0, end_time=0.1
-    )
-    await api.annotation_tasks.create(
-        session, annotation_project, clip, clip_annotation_id=None
-    )
-
-    for selected, expected in (
-        (None, "test_audio.wav"),
-        (dataset, "test_audio.wav"),
-        (alternate, "renamed.wav"),
-    ):
-        converted = await api.annotation_projects.to_soundevent(
-            session, annotation_project, dataset=selected
+class TestExportRecordingSources:
+    async def test_export_uses_the_pinned_binding_locator(
+        self,
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        dataset_recording: schemas.Recording,
+        alternate_recording_dataset: schemas.Dataset,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=dataset_recording, start_time=0, end_time=0.1
         )
-        assert converted.tasks[0].clip.recording.path == Path(expected)
+        await api.annotation_projects.add_task(
+            session,
+            annotation_project,
+            clip,
+            dataset=alternate_recording_dataset,
+        )
 
-
-async def test_project_export_reports_missing_binding(
-    session: AsyncSession,
-    annotation_project: schemas.AnnotationProject,
-    clip: schemas.Clip,
-) -> None:
-    await api.annotation_tasks.create(
-        session, annotation_project, clip, clip_annotation_id=None
-    )
-
-    with pytest.raises(
-        exceptions.NotFoundError, match="require local dataset bindings"
-    ):
-        await api.annotation_projects.to_soundevent(
+        converted = await api.annotation_projects.to_soundevent(
             session, annotation_project
         )
+
+        assert converted.tasks[0].clip.recording.path == Path(
+            "other_audio.wav"
+        )
+
+    async def test_export_reports_recordings_without_a_pinned_source(
+        self,
+        session: AsyncSession,
+        annotation_project: schemas.AnnotationProject,
+        clip: schemas.Clip,
+    ) -> None:
+        await api.annotation_tasks.create(
+            session, annotation_project, clip, clip_annotation_id=None
+        )
+
+        with pytest.raises(
+            exceptions.NotFoundError, match="no pinned recording source"
+        ):
+            await api.annotation_projects.to_soundevent(
+                session, annotation_project
+            )
 
 
 async def test_project_export_reports_recordings_with_colliding_locators(

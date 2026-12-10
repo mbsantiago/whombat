@@ -178,21 +178,15 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
     async def download_annotation_project(
         session: Session,
         annotation_project_uuid: UUID,
-        dataset_uuid: UUID | None = None,
     ):
-        """Export an annotation project."""
+        """Export an annotation project using its pinned recording sources."""
         whombat_project = await api.annotation_projects.get(
             session,
             annotation_project_uuid,
         )
 
-        dataset = (
-            await api.datasets.get(session, dataset_uuid)
-            if dataset_uuid is not None
-            else None
-        )
         project = await api.annotation_projects.to_soundevent(
-            session, whombat_project, dataset=dataset
+            session, whombat_project
         )
         obj = to_aeof(project)
         filename = f"{project.name}_{obj.created_on.isoformat()}.json"
