@@ -235,45 +235,6 @@ This allows you to save the task ID for later reference or share it with others.
     You can share a task by copying its UUID as described above, or by copying the browser URL.
     Users with access to the same Whombat instance (e.g., on a shared server) or the same annotation project (e.g., via export/import synchronization) can open the link and navigate directly to the task.
 
-
-#### Finding a Task
-
-In a large project, scrolling to a task takes time.
-Two tools on the bar help you reach a task directly, without leaving the annotation screen.
-
-**Search by recording path.**
-Click **Filter** and type part of a recording's path into the **Recording path** field.
-Only tasks whose recording path contains your text are kept, and the match ignores upper and lower case.
-The list updates shortly after you stop typing.
-The filter applies to ++n++ and ++p++ too, so you move only through the matching tasks.
-
-The **Filter** button shows how many filters are applied.
-Open it to see the **Applied filters** at the top of the pop-up, where you can remove any of them.
-Clear the field, or remove the filter there, to see all tasks again.
-
-**Go to a task by UUID.**
-Click **Go to**.
-The pop-up also holds the map of all tasks, so you can click a task there to open it.
-To use a UUID, choose what it refers to:
-
-* **Task**: the UUID shown by the **Current** button.
-* **Clip annotation**: the UUID of the clip annotation of a task.
-* **Sound event annotation**: the UUID of a single sound event annotation.
-
-Then paste the UUID and press **Go**.
-The task opens even if it is not in the current list.
-Opening a sound event annotation takes you to its task, but does not select the annotation.
-
-A few things to know:
-
-* Whombat only looks in the current annotation project.
-  If the UUID belongs to another project, you see **Not found in this project**.
-* If the UUID is not valid, you see a message right away.
-  If Whombat cannot be reached, you see a different message, so you can try again.
-* Your filters stay on.
-  If the task you opened does not match them, a message tells you so.
-  Pressing ++n++ or ++p++ then moves you into the filtered list.
-
 #### Annotation Instructions
 
 You can view the project-wide annotation instructions by clicking the **Instructions** button.
@@ -295,33 +256,19 @@ The bar also shows the number of remaining (pending) tasks.
 
 !!! note "Progress for filtered subsets"
 
-    If you apply filters to work on a subset of tasks, the progress bar reflects progress relative to the selected subset only.
+    If you [filter the tasks](guides/navigating_tasks.md#filtering-tasks) to work on a subset, the progress bar reflects progress relative to the selected subset only.
 
-#### Annotation Task Map
+#### Finding and Ordering Tasks
 
-To get an overview of all annotation tasks, click **Go to** on the bar.
-Below the UUID field (see [Finding a Task](#finding-a-task)), the pop-up shows the task map.
+You do not have to go through the tasks one after another.
+Three buttons on the bar help you work on the tasks that matter to you:
 
-* The task map displays all tasks as circular buttons.
-* Tasks are sorted by creation date.
-* Button colors indicate task status.
-* Hover over a task to view additional details.
-* Click a task to navigate directly to it.
+* **Go to** opens a task from its ID, or from a map of all the tasks.
+* **Filter** keeps only the tasks that match what you need, for example the tasks with issues, or those with a given tag.
+* **Sort** changes the order of the tasks, for example by the date the recordings were made, or at random.
 
-This view makes it easier to quickly find pending tasks or revisit tasks with issues.
-
-![Annotation Task Map](../assets/img/annotation_task_map.png)
-
-#### Filtering tasks
-
-Use the **Filter** menu to focus on a specific subset of annotation tasks. 
-Filtering is especially useful for collaborative workflows, as it allows tasks to be distributed based on specific criteria. 
-For example:
-
-* One annotator may work only on tasks associated with recordings tagged "Country: Mexico"
-* Another annotator may focus on tasks tagged "Country: Costa Rica"
-
-This approach helps ensure annotators focus on relevant or high-priority tasks.
+The filters and the order apply to the whole annotation screen, including the ++n++ and ++p++ shortcuts.
+For a walk through each of them, see the guide on [navigating annotation tasks](guides/navigating_tasks.md).
 
 ### Reviewing the Task Status
 
