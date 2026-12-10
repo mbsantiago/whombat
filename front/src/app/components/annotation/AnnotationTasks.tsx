@@ -9,9 +9,9 @@ import AnnotationProgress from "@/lib/components/annotation/AnnotationProgress";
 import AnnotationTaskBase from "@/lib/components/annotation/AnnotationTask";
 import AnnotationTaskStatus from "@/lib/components/annotation_tasks/AnnotationTaskStatus";
 import AnnotationTaskFilter from "@/lib/components/filters/AnnotationTaskFilter";
+import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import useAnnotateTasks from "@/lib/hooks/annotation/useAnnotateTasks";
 import useAnnotationTagPallete from "@/lib/hooks/annotation/useAnnotationTagPalette";
-import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import type { AnnotationProject, AnnotationTask } from "@/lib/types";
 import type { GoToKind } from "@/lib/utils/goToTask";
 

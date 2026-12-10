@@ -8,8 +8,8 @@ import TagSearchBarBase, {
 } from "@/lib/components/tags/TagSearchBar";
 import Button from "@/lib/components/ui/Button";
 import Empty from "@/lib/components/ui/Empty";
-import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import { H4 } from "@/lib/components/ui/Headings";
+import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import type { Tag } from "@/lib/types";
 import { type Color, getTagColor } from "@/lib/utils/tags";
 
