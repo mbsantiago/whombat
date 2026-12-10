@@ -17,6 +17,14 @@ The frontend is Next.js, React, TypeScript, Tailwind, TanStack Query, and zod, m
   Keep them in step with the backend schemas.
 - Add a Storybook story with mock data and no live API for each new reusable component.
 
+## Surfaces and text colors
+
+- Everything that floats over the page (menus, dropdowns, dialogs, and cards stacked on them) uses the one `FLOATING_SURFACE` from `ui/surfaces.ts`.
+  Don't give a stacked card its own background: the shadow and ring show what is in front, and in dark mode a layer is never darker than the one behind it.
+- Text colors are named by role, not copied as classes: `TEXT_PRIMARY` for titles and option labels, `TEXT_SECONDARY` for descriptions and hints on the page.
+  Inside a `FLOATING_SURFACE` use `FLOATING_TEXT_SECONDARY`, because the surface is lighter in dark mode and `stone-400` falls below the 4.5:1 contrast.
+- Check the contrast of any new text and surface pair in both themes.
+
 ## Buttons, menus, and tooltips
 
 - Every button that opens a menu or dialog has an icon and a tooltip saying what it does.

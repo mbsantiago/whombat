@@ -25,6 +25,7 @@ import {
   LastIcon,
 } from "@/lib/components/icons";
 import Popover from "@/lib/components/ui/Popover";
+import { FLOATING_SURFACE } from "@/lib/components/ui/surfaces";
 
 import { SegmentedDateField } from "./FieldSegments";
 import { BACKGROUND_STYLE, BORDER_STYLE, TEXT_STYLE } from "./styles";
@@ -146,11 +147,7 @@ function RangeCalendar({
   const weeks = getWeeksInMonth(state.visibleRange.start, locale);
 
   return (
-    <div
-      {...calendarProps}
-      ref={ref}
-      className="p-3 rounded-lg shadow-lg bg-stone-50 text-stone-700 ring-1 ring-stone-900/10 dark:bg-stone-700 dark:text-stone-300 dark:ring-stone-600"
-    >
+    <div {...calendarProps} ref={ref} className={`p-3 ${FLOATING_SURFACE}`}>
       <div className="flex flex-row justify-between items-center mb-2">
         <NavButton
           label={prevButtonProps["aria-label"] ?? "Previous"}

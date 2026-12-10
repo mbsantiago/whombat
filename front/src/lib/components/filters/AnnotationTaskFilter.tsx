@@ -17,6 +17,11 @@ import DateRangeInput from "@/lib/components/inputs/DateRangeInput";
 import Search from "@/lib/components/inputs/Search";
 import TimeRangeInput from "@/lib/components/inputs/TimeRangeInput";
 import Button from "@/lib/components/ui/Button";
+import {
+  FLOATING_SURFACE,
+  TEXT_PRIMARY,
+  FLOATING_TEXT_SECONDARY,
+} from "@/lib/components/ui/surfaces";
 import type * as types from "@/lib/types";
 import {
   DATE_PRESETS,
@@ -133,7 +138,7 @@ function PresetButtons({
           <span className="text-sm">
             {preset.label}
             {preset.hint && (
-              <span className="ml-1 text-xs text-stone-500 dark:text-stone-300">
+              <span className={`ml-1 text-xs ${FLOATING_TEXT_SECONDARY}`}>
                 {preset.hint}
               </span>
             )}
@@ -175,7 +180,7 @@ function DateEditor({
           apply({ ge: from || undefined, le: to || undefined })
         }
       />
-      <p className="text-xs text-stone-500 dark:text-stone-300">
+      <p className={`text-xs ${FLOATING_TEXT_SECONDARY}`}>
         Either end can be left empty.
       </p>
     </div>
@@ -256,7 +261,7 @@ function PathEditor({
           <NextIcon className="w-5 h-5" />
         </Button>
       </div>
-      <p className="text-xs text-stone-500 dark:text-stone-300">
+      <p className={`text-xs ${FLOATING_TEXT_SECONDARY}`}>
         Case is ignored. Press Enter or the arrow to apply.
       </p>
     </div>
@@ -375,9 +380,9 @@ const SECTIONS: Section[] = ["Task status", "Tags", "Recording"];
 /**
  * The card that holds an editor or the list of filters. It floats over the
  * menu, like a card stacked on top of it, instead of making the menu taller.
+ * It has the same surface as the menu, so the shadow and ring set it apart.
  */
-const panelClass =
-  "p-3 rounded-lg shadow-lg ring-1 bg-white text-stone-700 ring-stone-900/10 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-500";
+const panelClass = `p-3 ${FLOATING_SURFACE}`;
 
 function EditorPanel({
   field,
@@ -390,15 +395,13 @@ function EditorPanel({
         {back && (
           <button
             type="button"
-            className="text-sm text-stone-500 hover:underline dark:text-stone-300"
+            className={`text-sm ${FLOATING_TEXT_SECONDARY} hover:underline`}
             onClick={back}
           >
             ← Back
           </button>
         )}
-        <h4 className="font-medium text-stone-900 dark:text-stone-100">
-          {field.label}
-        </h4>
+        <h4 className={`font-medium ${TEXT_PRIMARY}`}>{field.label}</h4>
       </div>
       <field.Editor {...props} />
     </div>
@@ -464,7 +467,9 @@ function FieldList({
         if (fields.length === 0) return null;
         return (
           <div key={section} role="group" aria-label={section}>
-            <h4 className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase text-stone-500 dark:text-stone-300">
+            <h4
+              className={`px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase ${FLOATING_TEXT_SECONDARY}`}
+            >
               {section}
             </h4>
             {fields.map((field) => (
@@ -476,10 +481,10 @@ function FieldList({
               >
                 {field.icon}
                 <span className="flex flex-col">
-                  <span className="font-medium text-stone-900 dark:text-stone-100">
+                  <span className={`font-medium ${TEXT_PRIMARY}`}>
                     {field.label}
                   </span>
-                  <span className="text-xs text-stone-500 dark:text-stone-300">
+                  <span className={`text-xs ${FLOATING_TEXT_SECONDARY}`}>
                     {field.description}
                   </span>
                 </span>
@@ -522,8 +527,8 @@ export default function AnnotationTaskFilter({
   const editing = view?.kind === "editor" ? view.field : null;
 
   return (
-    <div className="relative flex flex-col gap-3">
-      <div className="flex flex-row flex-wrap gap-2 items-center">
+    <div className="flex flex-col gap-3">
+      <div className="relative flex flex-row flex-wrap gap-2 items-center">
         {active.map(({ field, summary }) => (
           <FilterChip
             key={field.key}
@@ -559,34 +564,34 @@ export default function AnnotationTaskFilter({
             Add filter
           </span>
         </Button>
+        {view != null && (
+          <div className="absolute inset-x-3 top-full z-10 mt-1">
+            {view.kind === "list" ? (
+              <FieldList
+                available={available}
+                onPick={(field) =>
+                  setView({ kind: "editor", field, added: true })
+                }
+              />
+            ) : (
+              <EditorPanel
+                key={view.field.key}
+                field={view.field}
+                filter={filter}
+                onChangeField={onChangeField}
+                onClearField={onClearField}
+                TagSearchBar={TagSearchBar}
+                back={view.added ? () => setView({ kind: "list" }) : undefined}
+                close={() => setView(null)}
+              />
+            )}
+          </div>
+        )}
       </div>
       {active.length === 0 && (
-        <p className="text-sm text-stone-500 dark:text-stone-300">
+        <p className={`text-sm ${FLOATING_TEXT_SECONDARY}`}>
           No filters yet. Add one to narrow down the tasks.
         </p>
-      )}
-      {view != null && (
-        <div className="absolute inset-x-3 top-full z-10 mt-1">
-          {view.kind === "list" ? (
-            <FieldList
-              available={available}
-              onPick={(field) =>
-                setView({ kind: "editor", field, added: true })
-              }
-            />
-          ) : (
-            <EditorPanel
-              key={view.field.key}
-              field={view.field}
-              filter={filter}
-              onChangeField={onChangeField}
-              onClearField={onClearField}
-              TagSearchBar={TagSearchBar}
-              back={view.added ? () => setView({ kind: "list" }) : undefined}
-              close={() => setView(null)}
-            />
-          )}
-        </div>
       )}
     </div>
   );

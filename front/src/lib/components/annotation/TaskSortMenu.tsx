@@ -7,6 +7,10 @@ import {
 } from "@/lib/components/icons";
 import Button from "@/lib/components/ui/Button";
 import {
+  TEXT_PRIMARY,
+  FLOATING_TEXT_SECONDARY,
+} from "@/lib/components/ui/surfaces";
+import {
   TASK_SORT_DESCRIPTIONS,
   TASK_SORT_KEYS,
   TASK_SORT_LABELS,
@@ -66,10 +70,10 @@ export default function TaskSortMenu({
                 }
               />
               <span className="flex flex-col">
-                <span className="font-medium text-stone-900 dark:text-stone-100">
+                <span className={`font-medium ${TEXT_PRIMARY}`}>
                   {TASK_SORT_LABELS[key]}
                 </span>
-                <span className="text-sm text-stone-500">
+                <span className={`text-sm ${FLOATING_TEXT_SECONDARY}`}>
                   {TASK_SORT_DESCRIPTIONS[key]}
                 </span>
               </span>

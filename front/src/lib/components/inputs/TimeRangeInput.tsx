@@ -2,6 +2,7 @@ import { Time, parseTime } from "@internationalized/date";
 import classNames from "classnames";
 
 import { CloseIcon, TimeIcon } from "@/lib/components/icons";
+import { FLOATING_TEXT_SECONDARY } from "@/lib/components/ui/surfaces";
 
 import { SegmentedTimeField } from "./FieldSegments";
 import { BACKGROUND_STYLE, BORDER_STYLE, TEXT_STYLE } from "./styles";
@@ -94,7 +95,7 @@ export default function TimeRangeInput({
         )}
       </div>
       {wrapsMidnight(value) && (
-        <p className="text-xs italic text-stone-500">
+        <p className={`text-xs italic ${FLOATING_TEXT_SECONDARY}`}>
           This range wraps past midnight.
         </p>
       )}

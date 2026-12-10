@@ -1,6 +1,7 @@
 import classNames from "classnames";
 
 import { CLASS_NAMES } from "@/lib/components/ui/Button";
+import { FLOATING_TEXT_SECONDARY } from "@/lib/components/ui/surfaces";
 import type { AnnotationTask } from "@/lib/types";
 import { getAnnotationTaskStatus } from "@/lib/utils/annotation_tasks";
 
@@ -67,9 +68,10 @@ export default function AnnotationTaskBulletList({
   return (
     <div className="flex flex-col gap-4">
       <div className="space-y-1">
-        <p className="text-sm leading-relaxed text-stone-500 dark:text-stone-400">
-          Click a task button to navigate directly to it. Bullets are ordered by
-          creation date, and colors represent the current status of each task.
+        <p className={`text-sm leading-relaxed ${FLOATING_TEXT_SECONDARY}`}>
+          Click a task button to navigate directly to it. Bullets follow the
+          order chosen in Sort, and colors represent the current status of each
+          task.
         </p>
       </div>
       <div className="flex overflow-y-auto flex-row flex-wrap gap-x-2 gap-y-2 p-2 max-h-96">
