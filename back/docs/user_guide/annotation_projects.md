@@ -246,7 +246,10 @@ Click **Filter** and type part of a recording's path into the **Recording path**
 Only tasks whose recording path contains your text are kept, and the match ignores upper and lower case.
 The list updates shortly after you stop typing.
 The filter applies to ++n++ and ++p++ too, so you move only through the matching tasks.
-Clear the field, or remove the filter badge on the bar, to see all tasks again.
+
+The **Filter** button shows how many filters are applied.
+Open it to see the **Applied filters** at the top of the pop-up, where you can remove any of them.
+Clear the field, or remove the filter there, to see all tasks again.
 
 **Go to a task by UUID.**
 Click **Go to** and choose what the UUID refers to:
@@ -266,7 +269,7 @@ A few things to know:
 * If the UUID is not valid, you see a message right away.
   If Whombat cannot be reached, you see a different message, so you can try again.
 * Your filters stay on.
-  If the task you opened does not match them, the bar shows **This task is outside the current filters**.
+  If the task you opened does not match them, the bar shows **Outside filters**.
   Pressing ++n++ or ++p++ then moves you into the filtered list.
 
 #### Annotation Instructions

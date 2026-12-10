@@ -30,6 +30,18 @@ describe("AnnotationTaskFilter recording path", () => {
     expect(onChangeField).toHaveBeenCalledWith("search_recordings", "north");
   });
 
+  it("applies pending text when the filter closes before the debounce ends", () => {
+    const onChangeField = vi.fn();
+    const { unmount } = render(
+      <AnnotationTaskFilter filter={{}} onChangeField={onChangeField} />,
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "north" },
+    });
+    unmount();
+    expect(onChangeField).toHaveBeenCalledWith("search_recordings", "north");
+  });
+
   it("clears the filter immediately", () => {
     const onClearField = vi.fn();
     render(

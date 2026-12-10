@@ -1,6 +1,7 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { type FormEvent, useState } from "react";
 
+import Input from "@/lib/components/inputs/Input";
 import Button from "@/lib/components/ui/Button";
 import { DialogOverlay } from "@/lib/components/ui/Dialog";
 import type { AnnotationTask } from "@/lib/types";
@@ -47,9 +48,9 @@ function GoToDialog({
         >
           <label className="flex flex-col gap-1 text-sm text-stone-500 dark:text-stone-400">
             {label} UUID
-            <input
+            <Input
               autoFocus
-              className="p-2 font-mono rounded-md border border-stone-300 bg-stone-50 dark:border-stone-600 dark:bg-stone-800"
+              className="font-mono"
               placeholder="00000000-0000-0000-0000-000000000000"
               value={value}
               onChange={(e) => setValue(e.target.value)}
@@ -100,13 +101,13 @@ export default function GoToMenu({
         </MenuButton>
         <MenuItems
           anchor="bottom start"
-          className="z-50 p-1 rounded-md border shadow-lg bg-stone-50 border-stone-200 dark:bg-stone-800 dark:border-stone-700"
+          className="z-50 py-1 text-sm rounded-md ring-1 shadow-lg focus:outline-hidden text-stone-800 bg-stone-50 ring-stone-300 dark:text-stone-200 dark:bg-stone-700 dark:ring-stone-600"
         >
           {KINDS.map((k) => (
             <MenuItem key={k}>
               <button
                 type="button"
-                className="block px-3 py-1 w-full text-sm text-left rounded data-[focus]:bg-stone-200 dark:data-[focus]:bg-stone-700"
+                className="block py-2 pr-4 pl-4 w-full text-left outline-hidden cursor-pointer data-focus:bg-stone-200 data-focus:text-stone-900 dark:data-focus:bg-stone-600 dark:data-focus:text-stone-100"
                 onClick={() => setKind(k)}
               >
                 {GO_TO_LABELS[k]}

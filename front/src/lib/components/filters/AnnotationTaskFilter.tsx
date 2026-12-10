@@ -146,6 +146,23 @@ function RecordingPathFilter({
     return () => clearTimeout(timer);
   }, [text, onChangeField, onClearField]);
 
+  // Closing the dialog before the debounce ends must not drop what was typed.
+  const latest = useRef({ text, onChangeField, onClearField });
+  useEffect(() => {
+    latest.current = { text, onChangeField, onClearField };
+  });
+  useEffect(
+    () => () => {
+      const { text, onChangeField, onClearField } = latest.current;
+      const next = text.trim();
+      if (next === committed.current) return;
+      committed.current = next;
+      if (next) onChangeField?.("search_recordings", next);
+      else onClearField?.("search_recordings");
+    },
+    [],
+  );
+
   return (
     <input.Group
       name="recording_path"

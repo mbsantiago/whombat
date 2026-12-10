@@ -49,6 +49,22 @@ export default function AnnotateTasks({
     onChangeTask,
   });
 
+  const { setFilter, clearFilter } = tasks;
+  const taskFilter = tasks.filter;
+  // Keep the component stable so the filter fields keep their local state
+  // while the task list refreshes.
+  const FilterMenu = useCallback(
+    () => (
+      <AnnotationTaskFilter
+        filter={taskFilter}
+        onChangeField={setFilter}
+        onClearField={clearFilter}
+        TagSearchBar={TagSearchBar}
+      />
+    ),
+    [taskFilter, setFilter, clearFilter],
+  );
+
   const lookupTask = useCallback(
     (kind: GoToKind, uuid: string) => {
       const project = annotationProject.uuid;
@@ -114,14 +130,7 @@ export default function AnnotateTasks({
           onGoToTask={tasks.goToTask}
           onLookupTask={lookupTask}
           isLoading={tasks.isLoading}
-          FilterMenu={() => (
-            <AnnotationTaskFilter
-              filter={tasks.filter}
-              onChangeField={tasks.setFilter}
-              onClearField={tasks.clearFilter}
-              TagSearchBar={TagSearchBar}
-            />
-          )}
+          FilterMenu={FilterMenu}
         />
       }
       Context={

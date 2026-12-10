@@ -219,7 +219,7 @@ test("recording path search narrows n and p to the matching tasks", async ({
   await page.getByRole("button", { name: "Filter" }).click();
   await page.getByRole("searchbox", { name: "Recording path" }).fill("SOUTH");
   await page.keyboard.press("Escape");
-  await expect(page.getByText("Recording path").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Filter/ })).toContainText("1");
 
   const southTasks = seeded.tasks
     .filter((task) => task.path.toLowerCase().includes("south"))
