@@ -1,5 +1,6 @@
 import {
   type UseMutationResult,
+  keepPreviousData,
   type UseQueryResult,
   useMutation,
   useQuery,
@@ -175,6 +176,9 @@ export default function useAnnotateTasks({
     queryKey: ["annotation_task", currentTask?.uuid, "annotations"],
     queryFn,
     enabled: currentTask != null,
+    // Keep the previous data while the next task loads so the rest of the
+    // interface does not flicker. Consumers can check `isPlaceholderData`.
+    placeholderData: keepPreviousData,
   });
 
   const updateTaskData = useCallback(
