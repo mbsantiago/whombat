@@ -89,13 +89,6 @@ describe("AnnotationProgress sorting", () => {
     expect(screen.queryByRole("button", { name: /Sort/ })).toBeNull();
   });
 
-  it("shows the current order on the Sort button", () => {
-    render(<AnnotationProgress {...base} sort={sort} onChangeSort={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /Sort/ }).textContent).toContain(
-      "Creation date",
-    );
-  });
-
   it("changes the order from the Sort pop-up", async () => {
     const onChangeSort = vi.fn();
     render(
@@ -108,5 +101,14 @@ describe("AnnotationProgress sorting", () => {
       descending: true,
       seed: 0,
     });
+  });
+
+  it("closes the Sort pop-up once an order is chosen", async () => {
+    render(<AnnotationProgress {...base} sort={sort} onChangeSort={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Sort/ }));
+    fireEvent.click(await screen.findByLabelText(/Recording date/));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Sort Tasks" })).toBeNull(),
+    );
   });
 });

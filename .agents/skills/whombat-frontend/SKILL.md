@@ -17,6 +17,15 @@ The frontend is Next.js, React, TypeScript, Tailwind, TanStack Query, and zod, m
   Keep them in step with the backend schemas.
 - Add a Storybook story with mock data and no live API for each new reusable component.
 
+## Buttons, menus, and tooltips
+
+- Every button that opens a menu or dialog has an icon and a tooltip saying what it does.
+  Reuse `ui/MenuButton` (a button with a card menu below it) before writing a new popover button.
+- Tooltips use the shared `ui/Tooltip` with `placement="bottom"` and the default offset, so they sit below the element at the same distance everywhere.
+  Don't pass another placement or offset unless the element sits at the bottom edge of the screen.
+  Hide the tooltip while the element's own menu is open.
+- A pop-up inside a menu, such as a calendar, uses `<Popover inline>` so it renders inside the menu. A floating panel takes the focus out of the menu, which then closes.
+
 ## Forms and search
 
 - A search field that triggers API requests is debounced by default (commonly 300 ms).

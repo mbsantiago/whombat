@@ -16,6 +16,7 @@ export default function FilterButton({
   return (
     <MenuButton
       title={title}
+      tooltip="Show only the tasks that match filters, such as their status, tags or recording date."
       label={
         <span className="inline-flex gap-2 items-center">
           <FilterIcon className="w-4 h-4 stroke-2" />

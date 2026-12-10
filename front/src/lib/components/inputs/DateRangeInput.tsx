@@ -236,6 +236,7 @@ export default function DateRangeInput({
         <DateIcon className="w-5 h-5 text-stone-500" aria-hidden="true" />
       ) : (
         <Popover
+          inline
           placement="bottom-start"
           offset={16}
           button={

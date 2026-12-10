@@ -1,6 +1,6 @@
 import { SortIcon } from "@/lib/components/icons";
 import MenuButton from "@/lib/components/ui/MenuButton";
-import { TASK_SORT_LABELS, type TaskSort } from "@/lib/utils/taskSort";
+import type { TaskSort } from "@/lib/utils/taskSort";
 
 import TaskSortMenu from "./TaskSortMenu";
 
@@ -18,15 +18,21 @@ export default function SortButton({
         <span className="inline-flex gap-2 items-center">
           <SortIcon className="w-4 h-4 stroke-2" />
           Sort
-          <span className="text-xs font-normal text-stone-500">
-            {TASK_SORT_LABELS[sort.key]}
-          </span>
         </span>
       }
       title="Sort Tasks"
+      tooltip="Choose the order of the tasks. It is also the order of the next and previous buttons."
       width="w-[28rem]"
     >
-      {() => <TaskSortMenu sort={sort} onChange={onChange} />}
+      {({ close }) => (
+        <TaskSortMenu
+          sort={sort}
+          onChange={(next) => {
+            onChange(next);
+            close();
+          }}
+        />
+      )}
     </MenuButton>
   );
 }

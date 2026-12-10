@@ -560,7 +560,7 @@ export default function AnnotationTaskFilter({
           </span>
         </Button>
       </div>
-      {view == null && active.length === 0 && (
+      {active.length === 0 && (
         <p className="text-sm text-stone-500 dark:text-stone-300">
           No filters yet. Add one to narrow down the tasks.
         </p>

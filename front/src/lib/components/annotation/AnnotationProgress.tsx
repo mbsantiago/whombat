@@ -3,7 +3,7 @@ import toast from "react-hot-toast";
 
 import { TASK_FILTER_FIELDS } from "@/lib/components/filters/AnnotationTaskFilter";
 import FilterButton from "@/lib/components/filters/FilterButton";
-import { NextIcon, PreviousIcon } from "@/lib/components/icons";
+import { GoToIcon, NextIcon, PreviousIcon } from "@/lib/components/icons";
 import ShortcutHelper from "@/lib/components/ShortcutHelper";
 import Button from "@/lib/components/ui/Button";
 import Dialog from "@/lib/components/ui/Dialog";
@@ -241,35 +241,45 @@ export default function AnnotationProgress({
           <span>Remaining:</span>
           <span className="font-medium text-blue-500">{pending}</span>/{total}
         </span>
-        <Dialog
-          mode="text"
-          variant="info"
-          title="Go to"
-          label="Go to"
-          width="max-w-prose"
+        <Tooltip
+          tooltip="Jump to a task by its ID, or pick one from the list of tasks."
+          placement="bottom"
         >
-          {({ close }) => (
-            <div className="flex flex-col gap-4">
-              {onLookupTask != null && (
-                <GoToTask
-                  lookup={onLookupTask}
-                  onFound={(task) => {
-                    handleFound(task);
+          <Dialog
+            mode="text"
+            variant="info"
+            title="Go to"
+            label={
+              <span className="inline-flex gap-2 items-center">
+                <GoToIcon className="w-4 h-4 stroke-2" />
+                Go to
+              </span>
+            }
+            width="max-w-prose"
+          >
+            {({ close }) => (
+              <div className="flex flex-col gap-4">
+                {onLookupTask != null && (
+                  <GoToTask
+                    lookup={onLookupTask}
+                    onFound={(task) => {
+                      handleFound(task);
+                      close();
+                    }}
+                  />
+                )}
+                <AnnotationTaskBulletList
+                  tasks={tasks}
+                  onTaskClick={(task) => {
+                    onGoToTask?.(task);
                     close();
                   }}
+                  currentTask={currentTask ?? undefined}
                 />
-              )}
-              <AnnotationTaskBulletList
-                tasks={tasks}
-                onTaskClick={(task) => {
-                  onGoToTask?.(task);
-                  close();
-                }}
-                currentTask={currentTask ?? undefined}
-              />
-            </div>
-          )}
-        </Dialog>
+              </div>
+            )}
+          </Dialog>
+        </Tooltip>
         {sort != null && onChangeSort != null && (
           <SortButton sort={sort} onChange={onChangeSort} />
         )}

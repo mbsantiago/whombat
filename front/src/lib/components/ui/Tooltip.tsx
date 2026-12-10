@@ -8,6 +8,7 @@ export default function Tooltip({
   tooltip,
   placement = "right",
   offset = 8,
+  disabled = false,
 }: {
   children: ReactNode;
   tooltip: ReactNode;
@@ -27,13 +28,15 @@ export default function Tooltip({
     | "left-start"
     | "left-end";
   offset?: number;
+  /** Hide the tooltip, e.g. while a menu of the same button is open. */
+  disabled?: boolean;
 }) {
   const triggerRef = useRef<HTMLSpanElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const isOpen = hovered || focused;
+  const isOpen = !disabled && (hovered || focused);
   const { overlayProps } = useOverlayPosition({
     targetRef: triggerRef,
     overlayRef,
@@ -69,7 +72,7 @@ export default function Tooltip({
             ref={overlayRef}
             id={id}
             role="tooltip"
-            className="z-50 rounded-sm p-2 shadow-lg bg-stone-50 dark:bg-stone-700 text-stone-600 dark:text-stone-400 text-sm pointer-events-none"
+            className="z-50 rounded-sm p-2 shadow-lg bg-stone-50 dark:bg-stone-700 text-stone-600 dark:text-stone-400 text-sm pointer-events-none max-w-xs"
           >
             {tooltip}
           </div>
