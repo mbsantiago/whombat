@@ -17,7 +17,6 @@ import DateRangeInput from "@/lib/components/inputs/DateRangeInput";
 import Search from "@/lib/components/inputs/Search";
 import TimeRangeInput from "@/lib/components/inputs/TimeRangeInput";
 import Button from "@/lib/components/ui/Button";
-import Popover from "@/lib/components/ui/Popover";
 import type * as types from "@/lib/types";
 import {
   DATE_PRESETS,
@@ -373,8 +372,9 @@ export const TASK_FILTER_FIELDS: string[] = FIELDS.map((field) => field.key);
 
 const SECTIONS: Section[] = ["Task status", "Tags", "Recording"];
 
-const panelCard =
-  "p-4 rounded-lg shadow-lg bg-stone-50 text-stone-700 ring-1 ring-stone-900/10 dark:bg-stone-700 dark:text-stone-300 dark:ring-stone-600";
+/** The panel that holds an editor or the list of filters, inside the menu. */
+const panelClass =
+  "p-3 rounded-md ring-1 bg-stone-100 text-stone-700 ring-stone-900/10 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-600";
 
 function EditorPanel({
   field,
@@ -382,12 +382,12 @@ function EditorPanel({
   ...props
 }: EditorProps & { field: FieldDef; back?: () => void }) {
   return (
-    <div className={`${panelCard} flex flex-col gap-3`}>
+    <div className={`${panelClass} flex flex-col gap-3`}>
       <div className="flex flex-row gap-2 items-center">
         {back && (
           <button
             type="button"
-            className="text-sm text-stone-500 hover:underline"
+            className="text-sm text-stone-500 hover:underline dark:text-stone-300"
             onClick={back}
           >
             ← Back
@@ -405,31 +405,34 @@ function EditorPanel({
 function FilterChip({
   field,
   summary,
+  selected,
+  onEdit,
   onClear,
-  ...props
-}: EditorProps & {
+}: {
   field: FieldDef;
   summary: string;
+  selected: boolean;
+  onEdit: () => void;
   onClear: () => void;
 }) {
   return (
-    <span className="inline-flex items-center rounded-full ring-1 ring-inset bg-emerald-50 text-emerald-900 ring-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-100">
-      <Popover
-        placement="bottom-start"
-        panelClassName="w-96 max-w-[90vw]"
-        button={
-          <button
-            type="button"
-            className="inline-flex gap-1.5 items-center py-1 pr-1 pl-3 text-sm rounded-l-full hover:bg-emerald-100 dark:hover:bg-emerald-900"
-            aria-label={`Edit ${field.label} filter`}
-          >
-            <span className="font-medium">{field.label}:</span>
-            <span>{summary}</span>
-          </button>
-        }
+    <span
+      className={`inline-flex items-center rounded-full ring-1 ring-inset text-emerald-900 ring-emerald-500/30 dark:text-emerald-100 ${
+        selected
+          ? "bg-emerald-100 dark:bg-emerald-900"
+          : "bg-emerald-50 dark:bg-emerald-950"
+      }`}
+    >
+      <button
+        type="button"
+        className="inline-flex gap-1.5 items-center py-1 pr-1 pl-3 text-sm rounded-l-full hover:bg-emerald-100 dark:hover:bg-emerald-900"
+        aria-label={`Edit ${field.label} filter`}
+        aria-expanded={selected}
+        onClick={onEdit}
       >
-        {({ close }) => <EditorPanel field={field} {...props} close={close} />}
-      </Popover>
+        <span className="font-medium">{field.label}:</span>
+        <span>{summary}</span>
+      </button>
       <button
         type="button"
         className="p-1.5 mr-1 rounded-full hover:bg-emerald-200 dark:hover:bg-emerald-800"
@@ -442,82 +445,57 @@ function FilterChip({
   );
 }
 
-function AddFilter({
+function FieldList({
   available,
-  ...props
-}: EditorProps & { available: FieldDef[] }) {
-  const [picked, setPicked] = useState<FieldDef | null>(null);
+  onPick,
+}: {
+  available: FieldDef[];
+  onPick: (field: FieldDef) => void;
+}) {
   return (
-    <Popover
-      placement="bottom-start"
-      panelClassName="w-96 max-w-[90vw]"
-      button={
-        <Button
-          type="button"
-          variant="secondary"
-          mode="outline"
-          padding="py-1 px-3"
-          disabled={available.length === 0}
-        >
-          <span className="inline-flex gap-1.5 items-center text-sm">
-            <AddIcon className="w-4 h-4" />
-            Add filter
-          </span>
-        </Button>
-      }
-    >
-      {({ close }) =>
-        picked != null ? (
-          <EditorPanel
-            field={picked}
-            {...props}
-            back={() => setPicked(null)}
-            close={() => {
-              setPicked(null);
-              close();
-            }}
-          />
-        ) : (
-          <div className={`${panelCard} flex flex-col gap-1 p-2`}>
-            {SECTIONS.map((section) => {
-              const fields = available.filter((f) => f.section === section);
-              if (fields.length === 0) return null;
-              return (
-                <div key={section} role="group" aria-label={section}>
-                  <h4 className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase text-stone-500 dark:text-stone-300">
-                    {section}
-                  </h4>
-                  {fields.map((field) => (
-                    <button
-                      key={field.key}
-                      type="button"
-                      className="flex flex-row gap-3 items-center py-2 px-3 w-full text-left rounded-md hover:bg-stone-200 dark:hover:bg-stone-600"
-                      onClick={() => setPicked(field)}
-                    >
-                      {field.icon}
-                      <span className="flex flex-col">
-                        <span className="font-medium text-stone-900 dark:text-stone-100">
-                          {field.label}
-                        </span>
-                        <span className="text-xs text-stone-500 dark:text-stone-300">
-                          {field.description}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              );
-            })}
+    <div className={`${panelClass} flex flex-col gap-1 p-2`}>
+      {SECTIONS.map((section) => {
+        const fields = available.filter((f) => f.section === section);
+        if (fields.length === 0) return null;
+        return (
+          <div key={section} role="group" aria-label={section}>
+            <h4 className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide uppercase text-stone-500 dark:text-stone-300">
+              {section}
+            </h4>
+            {fields.map((field) => (
+              <button
+                key={field.key}
+                type="button"
+                className="flex flex-row gap-3 items-center py-2 px-3 w-full text-left rounded-md hover:bg-stone-200 dark:hover:bg-stone-600"
+                onClick={() => onPick(field)}
+              >
+                {field.icon}
+                <span className="flex flex-col">
+                  <span className="font-medium text-stone-900 dark:text-stone-100">
+                    {field.label}
+                  </span>
+                  <span className="text-xs text-stone-500 dark:text-stone-300">
+                    {field.description}
+                  </span>
+                </span>
+              </button>
+            ))}
           </div>
-        )
-      }
-    </Popover>
+        );
+      })}
+    </div>
   );
 }
+
+/** What is open below the chips: the list of filters to add, or one editor. */
+type View =
+  | { kind: "list" }
+  | { kind: "editor"; field: FieldDef; added: boolean };
 
 /**
  * The filters of the annotation tasks. Only the filters in use are shown, as
  * chips that can be edited or removed, and new ones are added from a list.
+ * The list and the editors open below the chips, inside the same menu.
  */
 export default function AnnotationTaskFilter({
   filter,
@@ -530,18 +508,13 @@ export default function AnnotationTaskFilter({
   onClearField?: types.FilterFieldClear<Filter>;
   TagSearchBar?: (props: TagSearchBarProps) => JSX.Element;
 }) {
+  const [view, setView] = useState<View | null>(null);
   const active = FIELDS.map((field) => ({
     field,
     summary: field.summary(filter),
   })).filter((item) => item.summary != null);
   const available = FIELDS.filter((field) => field.summary(filter) == null);
-  const shared = {
-    filter,
-    onChangeField,
-    onClearField,
-    TagSearchBar,
-    close: () => {},
-  };
+  const editing = view?.kind === "editor" ? view.field : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -551,16 +524,59 @@ export default function AnnotationTaskFilter({
             key={field.key}
             field={field}
             summary={summary as string}
-            onClear={() => onClearField?.(field.key)}
-            {...shared}
+            selected={editing?.key === field.key}
+            onEdit={() =>
+              setView(
+                editing?.key === field.key
+                  ? null
+                  : { kind: "editor", field, added: false },
+              )
+            }
+            onClear={() => {
+              if (editing?.key === field.key) setView(null);
+              onClearField?.(field.key);
+            }}
           />
         ))}
-        <AddFilter available={available} {...shared} />
+        <Button
+          type="button"
+          variant="secondary"
+          mode="outline"
+          padding="py-1 px-3"
+          disabled={available.length === 0}
+          aria-expanded={view?.kind === "list"}
+          onClick={() =>
+            setView(view?.kind === "list" ? null : { kind: "list" })
+          }
+        >
+          <span className="inline-flex gap-1.5 items-center text-sm">
+            <AddIcon className="w-4 h-4" />
+            Add filter
+          </span>
+        </Button>
       </div>
-      {active.length === 0 && (
-        <p className="text-sm text-stone-500 dark:text-stone-400">
+      {view == null && active.length === 0 && (
+        <p className="text-sm text-stone-500 dark:text-stone-300">
           No filters yet. Add one to narrow down the tasks.
         </p>
+      )}
+      {view?.kind === "list" && (
+        <FieldList
+          available={available}
+          onPick={(field) => setView({ kind: "editor", field, added: true })}
+        />
+      )}
+      {view?.kind === "editor" && (
+        <EditorPanel
+          key={view.field.key}
+          field={view.field}
+          filter={filter}
+          onChangeField={onChangeField}
+          onClearField={onClearField}
+          TagSearchBar={TagSearchBar}
+          back={view.added ? () => setView({ kind: "list" }) : undefined}
+          close={() => setView(null)}
+        />
       )}
     </div>
   );
