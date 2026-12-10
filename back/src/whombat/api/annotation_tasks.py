@@ -47,46 +47,6 @@ class AnnotationTaskAPI(
     _model = models.AnnotationTask
     _schema = schemas.AnnotationTask
 
-    async def get_in_project(
-        self,
-        session: AsyncSession,
-        uuid: UUID,
-        annotation_project: schemas.AnnotationProject,
-    ) -> schemas.AnnotationTask:
-        """Get a task, requiring it to belong to an annotation project.
-
-        Parameters
-        ----------
-        session : AsyncSession
-            The database session.
-        uuid : UUID
-            The UUID of the task.
-        annotation_project : schemas.AnnotationProject
-            The project the task must belong to.
-
-        Returns
-        -------
-        schemas.AnnotationTask
-            The task.
-
-        Raises
-        ------
-        NotFoundError
-            If no task has the UUID, or the task is in another project.
-        """
-        stmt = select(models.AnnotationTask).where(
-            models.AnnotationTask.uuid == uuid,
-            models.AnnotationTask.annotation_project_id
-            == annotation_project.id,
-        )
-        obj = (await session.execute(stmt)).scalars().first()
-        if obj is None:
-            raise exceptions.NotFoundError(
-                f"Task {uuid} not found in annotation project "
-                f"{annotation_project.uuid}."
-            )
-        return schemas.AnnotationTask.model_validate(obj)
-
     async def get_clip_annotation(
         self,
         session: AsyncSession,

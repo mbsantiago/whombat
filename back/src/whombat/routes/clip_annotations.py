@@ -93,26 +93,15 @@ def get_clip_annotations_router(settings: WhombatSettings) -> APIRouter:
     async def get_annotation_task(
         session: Session,
         clip_annotation_uuid: UUID,
-        annotation_project_uuid: UUID | None = None,
     ) -> schemas.AnnotationTask:
-        """Get the annotation task of this annotation.
-
-        When `annotation_project_uuid` is given, the task must belong to that
-        project, otherwise the response is 404.
-        """
+        """Get the annotation task of this annotation."""
         clip_annotation = await api.clip_annotations.get(
             session,
             clip_annotation_uuid,
         )
-        annotation_project = (
-            await api.annotation_projects.get(session, annotation_project_uuid)
-            if annotation_project_uuid is not None
-            else None
-        )
         return await api.clip_annotations.get_annotation_task(
             session,
             clip_annotation,
-            annotation_project=annotation_project,
         )
 
     @clip_annotations_router.delete(

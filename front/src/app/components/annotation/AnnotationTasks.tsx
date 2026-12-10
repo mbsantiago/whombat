@@ -66,15 +66,21 @@ export default function AnnotateTasks({
   );
 
   const lookupTask = useCallback(
-    (kind: GoToKind, uuid: string) => {
+    async (kind: GoToKind, uuid: string) => {
       const project = annotationProject.uuid;
       switch (kind) {
         case "task":
           return api.annotationTasks.get(uuid, project);
-        case "clip_annotation":
-          return api.clipAnnotations.getAnnotationTask(uuid, project);
-        case "sound_event_annotation":
-          return api.soundEventAnnotations.getAnnotationTask(uuid, project);
+        case "clip_annotation": {
+          // An annotation belongs to a single project, so look up its task
+          // and then check that the task is in this project.
+          const task = await api.clipAnnotations.getAnnotationTask(uuid);
+          return api.annotationTasks.get(task.uuid, project);
+        }
+        case "sound_event_annotation": {
+          const task = await api.soundEventAnnotations.getAnnotationTask(uuid);
+          return api.annotationTasks.get(task.uuid, project);
+        }
       }
     },
     [annotationProject.uuid],

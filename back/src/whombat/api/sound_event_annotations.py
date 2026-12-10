@@ -115,7 +115,6 @@ class SoundEventAnnotationAPI(
         self,
         session: AsyncSession,
         data: schemas.SoundEventAnnotation,
-        annotation_project: schemas.AnnotationProject | None = None,
     ) -> schemas.AnnotationTask:
         """Get the annotation task in which the sound event was annotated.
 
@@ -125,8 +124,6 @@ class SoundEventAnnotationAPI(
             The database session.
         data : schemas.SoundEventAnnotation
             The sound event annotation.
-        annotation_project : schemas.AnnotationProject, optional
-            When given, only a task in this project is returned.
 
         Returns
         -------
@@ -147,11 +144,6 @@ class SoundEventAnnotationAPI(
             )
             .filter(models.SoundEventAnnotation.uuid == data.uuid)
         )
-        if annotation_project is not None:
-            stmt = stmt.filter(
-                models.AnnotationTask.annotation_project_id
-                == annotation_project.id
-            )
         result = await session.execute(stmt)
         obj = result.scalars().first()
 

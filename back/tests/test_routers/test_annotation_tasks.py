@@ -142,27 +142,74 @@ async def other_project(session: AsyncSession) -> schemas.AnnotationProject:
     return project
 
 
-class TestProjectScopedLookups:
-    """Lookups accept `annotation_project_uuid` to scope the search."""
+class TestTaskLookups:
+    """Task lookups by the UUID of the task or of one of its annotations."""
 
     TASK_URL = "/api/v1/annotation_tasks/detail/"
     CLIP_ANNOTATION_URL = "/api/v1/clip_annotations/detail/annotation_task/"
     SOUND_EVENT_ANNOTATION_URL = (
         "/api/v1/sound_event_annotations/detail/annotation_task/"
     )
+    UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
-    @pytest.fixture
-    def lookups(
+    def test_task_is_found_in_its_project(
         self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_project: schemas.AnnotationProject,
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            self.TASK_URL,
+            params={
+                "annotation_task_uuid": str(annotation_task.uuid),
+                "annotation_project_uuid": str(annotation_project.uuid),
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["uuid"] == str(annotation_task.uuid)
+
+    def test_task_is_not_found_in_another_project(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        other_project: schemas.AnnotationProject,
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            self.TASK_URL,
+            params={
+                "annotation_task_uuid": str(annotation_task.uuid),
+                "annotation_project_uuid": str(other_project.uuid),
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 404, response.text
+
+    def test_project_is_optional_for_the_task_lookup(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+    ) -> None:
+        response = client.get(
+            self.TASK_URL,
+            params={"annotation_task_uuid": str(annotation_task.uuid)},
+            cookies=cookies,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["uuid"] == str(annotation_task.uuid)
+
+    def test_annotations_resolve_to_their_task(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
         annotation_task: schemas.AnnotationTask,
         clip_annotation: schemas.ClipAnnotation,
         sound_event_annotation: schemas.SoundEventAnnotation,
-    ) -> list[tuple[str, dict[str, str]]]:
-        return [
-            (
-                self.TASK_URL,
-                {"annotation_task_uuid": str(annotation_task.uuid)},
-            ),
+    ) -> None:
+        for url, params in [
             (
                 self.CLIP_ANNOTATION_URL,
                 {"clip_annotation_uuid": str(clip_annotation.uuid)},
@@ -175,76 +222,22 @@ class TestProjectScopedLookups:
                     )
                 },
             ),
-        ]
-
-    def test_returns_the_task_for_the_right_project(
-        self,
-        client: TestClient,
-        cookies: dict[str, str],
-        annotation_project: schemas.AnnotationProject,
-        annotation_task: schemas.AnnotationTask,
-        lookups: list[tuple[str, dict[str, str]]],
-    ) -> None:
-        for url, params in lookups:
-            response = client.get(
-                url,
-                params={
-                    **params,
-                    "annotation_project_uuid": str(annotation_project.uuid),
-                },
-                cookies=cookies,
-            )
+        ]:
+            response = client.get(url, params=params, cookies=cookies)
             assert response.status_code == 200, (url, response.text)
             assert response.json()["uuid"] == str(annotation_task.uuid)
 
-    def test_returns_not_found_for_another_project(
+    def test_unknown_uuids_are_not_found(
         self,
         client: TestClient,
         cookies: dict[str, str],
-        other_project: schemas.AnnotationProject,
-        lookups: list[tuple[str, dict[str, str]]],
     ) -> None:
-        for url, params in lookups:
-            response = client.get(
-                url,
-                params={
-                    **params,
-                    "annotation_project_uuid": str(other_project.uuid),
-                },
-                cookies=cookies,
-            )
-            assert response.status_code == 404, (url, response.text)
-
-    def test_returns_not_found_for_an_unknown_uuid(
-        self,
-        client: TestClient,
-        cookies: dict[str, str],
-        annotation_project: schemas.AnnotationProject,
-    ) -> None:
-        unknown = "00000000-0000-4000-8000-000000000000"
         for url, name in [
             (self.TASK_URL, "annotation_task_uuid"),
             (self.CLIP_ANNOTATION_URL, "clip_annotation_uuid"),
             (self.SOUND_EVENT_ANNOTATION_URL, "sound_event_annotation_uuid"),
         ]:
             response = client.get(
-                url,
-                params={
-                    name: unknown,
-                    "annotation_project_uuid": str(annotation_project.uuid),
-                },
-                cookies=cookies,
+                url, params={name: self.UNKNOWN}, cookies=cookies
             )
             assert response.status_code == 404, (url, response.text)
-
-    def test_project_is_optional(
-        self,
-        client: TestClient,
-        cookies: dict[str, str],
-        annotation_task: schemas.AnnotationTask,
-        lookups: list[tuple[str, dict[str, str]]],
-    ) -> None:
-        for url, params in lookups:
-            response = client.get(url, params=params, cookies=cookies)
-            assert response.status_code == 200, (url, response.text)
-            assert response.json()["uuid"] == str(annotation_task.uuid)

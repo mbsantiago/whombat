@@ -140,8 +140,8 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
         annotation_project = await api.annotation_projects.get(
             session, annotation_project_uuid
         )
-        return await api.annotation_tasks.get_in_project(
-            session, annotation_task_uuid, annotation_project
+        return await api.annotation_projects.get_task(
+            session, annotation_project, annotation_task_uuid
         )
 
     @annotation_tasks_router.get(
