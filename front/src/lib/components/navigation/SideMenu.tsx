@@ -13,11 +13,20 @@ import {
   UsersIcon,
   WhombatIcon,
 } from "@/lib/components/icons";
-import { HorizontalDivider } from "@/lib/components/layouts/Divider";
 import Button from "@/lib/components/ui/Button";
 import Link from "@/lib/components/ui/Link";
 import Tooltip from "@/lib/components/ui/Tooltip";
 import type { User } from "@/lib/types";
+
+function MenuDivider() {
+  return (
+    <li
+      role="separator"
+      aria-hidden="true"
+      className="mx-1 h-6 w-px bg-stone-400 md:h-px md:w-auto dark:bg-stone-600"
+    />
+  );
+}
 
 function SideMenuLink({
   children,
@@ -91,8 +100,8 @@ function SideMenuButton({
 
 function MainNavigation({ pathname }: { pathname?: string }) {
   return (
-    <ul className="flex flex-col space-y-3 py-4 text-stone-400">
-      <li className="px-3">
+    <ul className="flex flex-row items-center gap-1 px-2 text-stone-400 md:flex-col md:items-stretch md:gap-0 md:space-y-3 md:px-0 md:py-4">
+      <li className="md:px-3">
         <SideMenuLink
           isActive={pathname?.startsWith("/datasets")}
           tooltip={"Datasets"}
@@ -101,7 +110,7 @@ function MainNavigation({ pathname }: { pathname?: string }) {
           <DatasetsIcon className="w-6 h-6" />
         </SideMenuLink>
       </li>
-      <li className="px-3">
+      <li className="md:px-3">
         <SideMenuLink
           isActive={pathname?.startsWith("/annotation_projects")}
           tooltip={"Annotation Projects"}
@@ -110,7 +119,7 @@ function MainNavigation({ pathname }: { pathname?: string }) {
           <AnnotationProjectIcon className="w-6 h-6" />
         </SideMenuLink>
       </li>
-      <li className="px-3">
+      <li className="md:px-3">
         <SideMenuLink
           isActive={pathname?.startsWith("/evaluation")}
           tooltip={"Evaluation"}
@@ -119,7 +128,7 @@ function MainNavigation({ pathname }: { pathname?: string }) {
           <EvaluationIcon className="w-6 h-6" />
         </SideMenuLink>
       </li>
-      <li className="px-3">
+      <li className="md:px-3">
         <SideMenuLink
           isActive={pathname?.startsWith("/exploration")}
           tooltip={"Exploration"}
@@ -148,15 +157,15 @@ function SecondaryNavigation({
   } = useActiveUser({ user, onLogout });
 
   return (
-    <ul className="flex flex-col space-y-3 py-4 text-stone-400">
-      <HorizontalDivider />
-      <li className="px-3">
+    <ul className="flex flex-row items-center gap-1 px-2 text-stone-400 md:flex-col md:items-stretch md:gap-0 md:space-y-3 md:px-0 md:py-4">
+      <MenuDivider />
+      <li className="md:px-3">
         <SideMenuLink isActive={pathname === "/"} tooltip={"Home"} href="/">
           <HomeIcon className="w-6 h-6" />
         </SideMenuLink>
       </li>
       {isAdmin && (
-        <li className="px-3">
+        <li className="md:px-3">
           <SideMenuLink
             isActive={pathname?.startsWith("/admin")}
             tooltip="Admin"
@@ -166,8 +175,8 @@ function SecondaryNavigation({
           </SideMenuLink>
         </li>
       )}
-      <HorizontalDivider />
-      <li className="px-3">
+      <MenuDivider />
+      <li className="md:px-3">
         <SideMenuButton tooltip={"Log Out"}>
           <LogOutIcon onClick={() => logout()} className="w-6 h-6" />
         </SideMenuButton>
@@ -187,12 +196,12 @@ export function SideMenu({
   return (
     <aside
       id="side-menu"
-      className="sticky left-0 top-0 z-40 flex h-screen w-16 shrink-0 flex-col shadow-md"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-14 w-full shrink-0 flex-col shadow-[0_-1px_4px_rgba(0,0,0,0.15)] md:sticky md:inset-x-auto md:bottom-auto md:left-0 md:top-0 md:h-screen md:w-16 md:shadow-md"
       aria-label="Sidebar"
     >
-      <div className="flex grow flex-col justify-between overflow-y-auto overflow-x-hidden bg-stone-50 dark:bg-stone-800">
-        <div className="flex flex-col items-center">
-          <div className="px-2 py-4">
+      <div className="flex grow flex-row items-center justify-between overflow-x-auto overflow-y-hidden bg-stone-50 dark:bg-stone-800 md:flex-col md:items-stretch md:overflow-y-auto md:overflow-x-hidden">
+        <div className="flex flex-row items-center md:flex-col">
+          <div className="hidden px-2 py-4 md:block">
             <WhombatIcon width={46} />
           </div>
           <MainNavigation pathname={pathname} />
