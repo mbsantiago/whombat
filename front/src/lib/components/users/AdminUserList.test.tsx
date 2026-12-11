@@ -124,4 +124,32 @@ describe("AdminUserList", () => {
 
     expect(onSearchChange).toHaveBeenCalledWith("forest");
   });
+
+  it("labels every field so rows can be read as cards on small screens", () => {
+    render(
+      <AdminUserList
+        users={users}
+        search=""
+        onSearchChange={vi.fn()}
+        showInactiveUsers
+        onShowInactiveChange={vi.fn()}
+        currentAdminId="00000000-0000-4000-8000-000000000010"
+        onReplacePassword={async () => {}}
+        onSetActive={async () => {}}
+        onSetAdministrator={async () => {}}
+      />,
+    );
+
+    const row = screen.getByRole("row", { name: /field_researcher/ });
+    const cells = within(row).getAllByRole("cell");
+
+    expect(cells.map((cell) => cell.firstElementChild?.textContent)).toEqual([
+      "Username",
+      "Name",
+      "Email",
+      "Role",
+      "Status",
+      "Actions",
+    ]);
+  });
 });
