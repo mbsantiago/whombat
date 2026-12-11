@@ -126,3 +126,42 @@ describe("useAnnotateTasks sorting", () => {
     expect(result.current.task?.uuid).toBe(c.uuid);
   });
 });
+
+describe("useAnnotateTasks URL synchronization", () => {
+  function renderWithTask(initial: typeof a, onChangeTask = vi.fn()) {
+    serveOrders();
+    return renderHook(
+      ({ task }) =>
+        useAnnotateTasks({ annotationTask: task as any, onChangeTask }),
+      { wrapper, initialProps: { task: initial } },
+    );
+  }
+
+  it("selects the task the URL moves to", async () => {
+    const { result, rerender } = renderWithTask(a);
+    await waitFor(() => expect(result.current.tasks).toHaveLength(3));
+    expect(result.current.task?.uuid).toBe(a.uuid);
+
+    // For example the browser history moves to a task that was not loaded.
+    rerender({ task: b });
+
+    await waitFor(() => expect(result.current.task?.uuid).toBe(b.uuid));
+  });
+
+  it("keeps the selection when the URL catches up with a navigation", async () => {
+    const onChangeTask = vi.fn();
+    const { result, rerender } = renderWithTask(a, onChangeTask);
+    await waitFor(() => expect(result.current.tasks).toHaveLength(3));
+
+    act(() => result.current.nextTask());
+    act(() => result.current.nextTask());
+    expect(result.current.task?.uuid).toBe(c.uuid);
+
+    // The URL follows with each step, one behind the selection.
+    rerender({ task: b });
+    expect(result.current.task?.uuid).toBe(c.uuid);
+    rerender({ task: c });
+    expect(result.current.task?.uuid).toBe(c.uuid);
+    expect(onChangeTask).toHaveBeenCalledTimes(2);
+  });
+});

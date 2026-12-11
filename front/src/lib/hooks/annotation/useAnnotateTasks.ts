@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { type AxiosError } from "axios";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import api from "@/app/api";
 import useAnnotationTasks from "@/app/hooks/api/useAnnotationTasks";
@@ -113,11 +113,29 @@ export default function useAnnotateTasks({
     return items.findIndex((item) => item.uuid === currentTask.uuid);
   }, [currentTask, items]);
 
+  // Tasks this hook announced through `onChangeTask` whose echo (the
+  // `annotationTask` prop catching up with the URL) has not arrived yet.
+  const pendingEchoes = useRef(new Set<string>());
+
+  // Follow `annotationTask` when it changes from outside, for example when
+  // the URL changes through the browser history. The interface stays mounted
+  // in that case, so the selection must be synchronized here.
+  useEffect(() => {
+    if (initialTask == null) return;
+    if (pendingEchoes.current.delete(initialTask.uuid)) return;
+    setCurrentTask((previous) =>
+      previous?.uuid === initialTask.uuid ? previous : initialTask,
+    );
+  }, [initialTask]);
+
   const goToTask = useCallback(
     (task: AnnotationTask) => {
       client.setQueryData(["annotation_task", task.uuid], task);
       setCurrentTask(task);
-      onChangeTask?.(task);
+      if (onChangeTask != null) {
+        pendingEchoes.current.add(task.uuid);
+        onChangeTask(task);
+      }
     },
     [onChangeTask, client],
   );
