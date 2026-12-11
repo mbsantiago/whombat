@@ -49,7 +49,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <DatasetContext.Provider value={dataset.data}>
       <DatasetTabs dataset={dataset.data} />
-      <div className="py-4 px-8">{children}</div>
+      <div className="flex flex-col grow py-4 px-8">{children}</div>
     </DatasetContext.Provider>
   );
 }

@@ -39,7 +39,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <AnnotationProjectContext.Provider value={project.data}>
       <ProjectHeader annotationProject={project.data} />
-      <div className="p-4 w-full">{children}</div>
+      <div className="flex flex-col grow p-4 w-full">{children}</div>
     </AnnotationProjectContext.Provider>
   );
 }

@@ -85,35 +85,39 @@ import {
   WrenchScrewdriverIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import { type ComponentProps, type HTMLProps } from "react";
 
 function WhombatIcon({
   width,
-  style,
-  className,
   ...props
 }: Omit<ComponentProps<typeof Image>, "src" | "alt" | "width" | "height"> & {
   width: number;
 }) {
-  const image = (src: string, extra: string) => (
-    <Image
-      alt="Whombat Logo"
-      src={src}
-      width={width}
-      height={Math.round((width * 2) / 3)}
-      loading="eager"
-      className={[className, extra].filter(Boolean).join(" ")}
-      style={{ height: "auto", ...style }}
-      {...props}
-    />
-  );
-  // The bat is black, so the dark theme uses a light variant.
+  const common = {
+    alt: "Whombat Logo",
+    width,
+    height: Math.round((width * 2) / 3),
+    loading: "eager" as const,
+    ...props,
+    style: { height: "auto", ...props.style },
+  };
+  const { props: light } = getImageProps({ ...common, src: "/whombat.svg" });
+  const { props: dark } = getImageProps({
+    ...common,
+    src: "/whombat_dark.svg",
+  });
+  // The bat is black, so the dark theme uses a light variant. A single <img>
+  // inside <picture> keeps caller classes (e.g. `inline`) on the image.
   return (
-    <>
-      {image("/whombat.svg", "dark:hidden")}
-      {image("/whombat_dark.svg", "hidden dark:block")}
-    </>
+    <picture>
+      <source
+        media="(prefers-color-scheme: dark)"
+        srcSet={dark.srcSet ?? dark.src}
+      />
+      {/* eslint-disable-next-line next/no-img-element */}
+      <img {...light} />
+    </picture>
   );
 }
 

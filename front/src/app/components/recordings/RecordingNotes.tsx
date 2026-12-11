@@ -3,8 +3,8 @@ import { useContext } from "react";
 import UserContext from "@/app/contexts/user";
 import Error from "@/app/error";
 import useRecording from "@/app/hooks/api/useRecording";
-import Loading from "@/app/loading";
 import RecordingNotesBase from "@/lib/components/recordings/RecordingNotes";
+import Loading from "@/lib/components/ui/Loading";
 import type { Recording } from "@/lib/types";
 
 export default function RecordingNotes({

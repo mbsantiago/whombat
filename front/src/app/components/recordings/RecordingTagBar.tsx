@@ -3,8 +3,8 @@ import type { ComponentProps } from "react";
 import TagSearchBar from "@/app/components/tags/TagSearchBar";
 import Error from "@/app/error";
 import useRecording from "@/app/hooks/api/useRecording";
-import Loading from "@/app/loading";
 import RecordingTagBarBase from "@/lib/components/recordings/RecordingTagBar";
+import Loading from "@/lib/components/ui/Loading";
 import type { Recording, Tag, TagFilter } from "@/lib/types";
 
 /**

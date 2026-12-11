@@ -43,7 +43,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <EvaluationSetContext.Provider value={evaluationSet}>
       <EvaluationSetTabs evaluationSet={evaluationSet} />
-      <div className="p-4">{children}</div>
+      <div className="flex flex-col grow p-4">{children}</div>
     </EvaluationSetContext.Provider>
   );
 }

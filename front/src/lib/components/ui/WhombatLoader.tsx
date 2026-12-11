@@ -1,7 +1,7 @@
 "use client";
 
 import classNames from "classnames";
-import Image from "next/image";
+import { getImageProps } from "next/image";
 
 import usePrefersReducedMotion from "@/lib/hooks/utils/usePrefersReducedMotion";
 
@@ -69,33 +69,35 @@ export default function WhombatLoader({
   theme?: "auto" | "light" | "dark";
 }) {
   const reduceMotion = usePrefersReducedMotion();
-  const image = (src: string, cls?: string) => (
-    <Image
-      alt=""
-      aria-hidden="true"
-      src={src}
-      width={VIEWBOX_WIDTH * 4}
-      height={VIEWBOX_HEIGHT * 4}
-      loading="eager"
-      unoptimized
-      className={cls}
-      style={{ width: "100%", height: "auto" }}
-    />
-  );
+  const common = {
+    alt: "",
+    "aria-hidden": true,
+    width: VIEWBOX_WIDTH * 4,
+    height: VIEWBOX_HEIGHT * 4,
+    loading: "eager" as const,
+    style: { width: "100%", height: "auto" },
+  };
+  const { props: light } = getImageProps({
+    ...common,
+    src:
+      theme === "dark" ? "/whombat_no_wave_dark.svg" : "/whombat_no_wave.svg",
+  });
+  const { props: dark } = getImageProps({
+    ...common,
+    src: "/whombat_no_wave_dark.svg",
+  });
   return (
     <div role="status" className={classNames("relative", className)}>
-      {theme === "auto" ? (
-        <>
-          {image("/whombat_no_wave.svg", "dark:hidden")}
-          {image("/whombat_no_wave_dark.svg", "hidden dark:block")}
-        </>
-      ) : (
-        image(
-          theme === "dark"
-            ? "/whombat_no_wave_dark.svg"
-            : "/whombat_no_wave.svg",
-        )
-      )}
+      <picture>
+        {theme === "auto" && (
+          <source
+            media="(prefers-color-scheme: dark)"
+            srcSet={dark.srcSet ?? dark.src}
+          />
+        )}
+        {/* eslint-disable-next-line next/no-img-element */}
+        <img {...light} />
+      </picture>
       <svg
         aria-hidden="true"
         className="absolute inset-0 w-full h-full"
