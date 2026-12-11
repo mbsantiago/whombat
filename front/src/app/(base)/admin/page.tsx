@@ -35,7 +35,7 @@ export default function Page() {
   return (
     <>
       <Hero text="User accounts" />
-      <section className="flex flex-col p-8 space-y-2 w-full">
+      <section className="flex flex-col p-4 space-y-2 w-full md:p-8">
         <p className="text-stone-600 dark:text-stone-300">
           Manage who can access this Whombat instance.
         </p>

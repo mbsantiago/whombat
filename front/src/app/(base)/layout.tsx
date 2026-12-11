@@ -71,9 +71,9 @@ function Contents({ children }: { children: ReactNode }) {
   }, [router]);
 
   return (
-    <div className="flex flex-row w-full max-w-full h-full min-h-screen">
+    <div className="flex flex-col w-full max-w-full h-full min-h-screen md:flex-row">
       <SideMenu user={user} onLogout={handleLogout} />
-      <div className="flex flex-col w-full max-w-full min-h-screen">
+      <div className="flex flex-col w-full min-w-0 max-w-full min-h-screen pb-14 md:pb-0">
         <main className="grow w-full max-w-full h-full overflow-x-clip">
           <NavBar user={user} onLogout={handleLogout} />
           {children}

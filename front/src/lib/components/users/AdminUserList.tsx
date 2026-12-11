@@ -67,7 +67,7 @@ export default function AdminUserList({
             onChange={onSearchChange}
           />
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
           <div className="flex items-center gap-2">
             <span className="text-sm text-stone-600 dark:text-stone-300">
               Show inactive users
@@ -109,10 +109,13 @@ export default function AdminUserList({
           )}
         </Empty>
       ) : (
-        <div className="w-full overflow-x-auto rounded-md border border-stone-300 dark:border-stone-700">
-          <table className="w-full min-w-[56rem] table-fixed border-collapse text-left text-sm">
+        <div className="w-full md:overflow-x-auto md:rounded-md md:border md:border-stone-300 md:dark:border-stone-700">
+          <table
+            role="table"
+            className="block w-full border-collapse text-left text-sm md:table md:min-w-[56rem] md:table-fixed"
+          >
             <caption className="sr-only">Whombat user accounts</caption>
-            <colgroup>
+            <colgroup className="hidden md:table-column-group">
               <col className="w-[15%]" />
               <col className="w-[16%]" />
               <col className="w-[27%]" />
@@ -120,8 +123,11 @@ export default function AdminUserList({
               <col className="w-[14%]" />
               <col className="w-[11%]" />
             </colgroup>
-            <thead className="bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-              <tr>
+            <thead
+              role="rowgroup"
+              className="sr-only md:not-sr-only md:table-header-group bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300"
+            >
+              <tr role="row" className="md:table-row">
                 <ColumnHeading>Username</ColumnHeading>
                 <ColumnHeading>Name</ColumnHeading>
                 <ColumnHeading>Email</ColumnHeading>
@@ -130,18 +136,25 @@ export default function AdminUserList({
                 <ColumnHeading>Actions</ColumnHeading>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200 dark:divide-stone-700">
+            <tbody
+              role="rowgroup"
+              className="block space-y-3 md:table-row-group md:space-y-0 md:divide-y md:divide-stone-200 md:dark:divide-stone-700"
+            >
               {visibleUsers.map((user) => (
                 <tr
+                  role="row"
                   key={user.id}
-                  className="bg-white hover:bg-stone-50 dark:bg-stone-900 dark:hover:bg-stone-800"
+                  className="block rounded-md border border-stone-300 bg-white p-2 hover:bg-stone-50 md:table-row md:rounded-none md:border-0 md:p-0 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"
                 >
-                  <Cell className="font-medium text-stone-900 dark:text-stone-100">
+                  <Cell
+                    label="Username"
+                    className="font-medium text-stone-900 dark:text-stone-100"
+                  >
                     {user.username}
                   </Cell>
-                  <Cell>{user.name || "—"}</Cell>
-                  <Cell>{user.email || "—"}</Cell>
-                  <Cell className="whitespace-nowrap">
+                  <Cell label="Name">{user.name || "—"}</Cell>
+                  <Cell label="Email">{user.email || "—"}</Cell>
+                  <Cell label="Role" className="whitespace-nowrap">
                     <AdminUserAdministratorActions
                       user={user}
                       currentAdminId={currentAdminId}
@@ -151,7 +164,7 @@ export default function AdminUserList({
                       errorMessage={accessError}
                     />
                   </Cell>
-                  <Cell className="whitespace-nowrap">
+                  <Cell label="Status" className="whitespace-nowrap">
                     <AdminUserActivationActions
                       user={user}
                       onSetActive={onSetActive}
@@ -160,7 +173,7 @@ export default function AdminUserList({
                       errorMessage={accessError}
                     />
                   </Cell>
-                  <Cell>
+                  <Cell label="Actions">
                     <AdminUserPasswordDialog
                       user={user}
                       onReplacePassword={onReplacePassword}
@@ -182,6 +195,7 @@ export default function AdminUserList({
 function ColumnHeading({ children }: { children: string }) {
   return (
     <th
+      role="columnheader"
       scope="col"
       className="border-b border-stone-300 px-4 py-3 font-semibold dark:border-stone-700"
     >
@@ -190,18 +204,33 @@ function ColumnHeading({ children }: { children: string }) {
   );
 }
 
+/**
+ * On narrow screens each row is a card and the cell becomes a labelled line.
+ * From `md` up it is a regular table cell, so the label is hidden.
+ */
 function Cell({
   children,
   className,
+  label,
 }: {
   children: ReactNode;
   className?: string;
+  label: string;
 }) {
   return (
     <td
-      className={`px-4 py-3 text-stone-600 dark:text-stone-300 ${className ?? ""}`}
+      role="cell"
+      className={`flex items-center justify-between gap-4 px-2 py-2 text-stone-600 md:table-cell md:px-4 md:py-3 dark:text-stone-300 ${className ?? ""}`}
     >
-      {children}
+      <span
+        aria-hidden="true"
+        className="shrink-0 text-xs font-semibold uppercase tracking-wide text-stone-500 md:hidden dark:text-stone-400"
+      >
+        {label}
+      </span>
+      <span className="min-w-0 break-words text-right md:text-left">
+        {children}
+      </span>
     </td>
   );
 }
