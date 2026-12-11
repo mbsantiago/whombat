@@ -91,7 +91,9 @@ export function registerSoundEventAnnotationsAPI(
     uuid: string,
   ): Promise<types.AnnotationTask> {
     const response = await instance.get(endpoints.getAnnotationTask, {
-      params: { sound_event_annotation_uuid: uuid },
+      params: {
+        sound_event_annotation_uuid: uuid,
+      },
     });
     return schemas.AnnotationTaskSchema.parse(response.data);
   }

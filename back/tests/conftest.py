@@ -1,5 +1,6 @@
 """Common fixtures for Whombat tests."""
 
+import datetime
 import logging
 import os
 import random
@@ -572,3 +573,43 @@ async def evaluation_set(
     )
     await session.commit()
     return evaluation_set
+
+
+TaskFactory = Callable[..., Awaitable[schemas.AnnotationTask]]
+"""Creates tasks on new recordings with a given date and time."""
+
+
+@pytest.fixture
+async def make_task(
+    session: AsyncSession,
+    annotation_project: schemas.AnnotationProject,
+) -> TaskFactory:
+    """Create a task on a new recording with the given date and time."""
+
+    async def factory(
+        date: datetime.date | None = None,
+        time: datetime.time | None = None,
+    ) -> schemas.AnnotationTask:
+        hash = "sha256:" + sha256(random.randbytes(16)).hexdigest()
+        recording = await api.recordings.create(
+            session,
+            schemas.RecordingCreate(
+                uuid=recording_uuid_from_hash(hash),
+                hash=hash,
+                duration=1.0,
+                samplerate=44100,
+                channels=1,
+                date=date,
+                time=time,
+            ),
+        )
+        clip = await api.clips.create(
+            session, recording=recording, start_time=0.1, end_time=0.2
+        )
+        task = await api.annotation_projects.add_task(
+            session, annotation_project, clip
+        )
+        await session.commit()
+        return task
+
+    return factory

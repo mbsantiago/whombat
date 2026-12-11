@@ -2,7 +2,7 @@ import Error from "@/app/error";
 import useAnnotationTask from "@/app/hooks/api/useAnnotationTask";
 import useStore from "@/app/store";
 import AnnotationContextBase from "@/lib/components/annotation/AnnotationContext";
-import Loading from "@/lib/components/ui/Loading";
+import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import type { AnnotationTask, Tag } from "@/lib/types";
 
 export default function AnnotationContext({
@@ -23,7 +23,8 @@ export default function AnnotationContext({
   });
 
   if (isLoading) {
-    return <Loading />;
+    // Reserve roughly the height of the loaded panel to avoid layout jumps.
+    return <LoadingPlaceholder className="min-h-16" />;
   }
 
   if (isError || clipAnnotation == null) {

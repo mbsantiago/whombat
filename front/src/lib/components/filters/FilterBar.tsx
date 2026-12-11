@@ -43,7 +43,7 @@ export default function FilterBar<T extends Object>({
       {total != null && (
         <span className="mr-3 text-stone-500">{total} results</span>
       )}
-      <div className="flex flex-row items-center space-x-2">
+      <div className="flex flex-row flex-wrap gap-2 items-center">
         {withLabel && (
           <span className="mr-2 text-blue-200">
             <FilterIcon className="inline-block mr-1 w-5 h-5" />

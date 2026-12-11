@@ -235,11 +235,6 @@ This allows you to save the task ID for later reference or share it with others.
     You can share a task by copying its UUID as described above, or by copying the browser URL.
     Users with access to the same Whombat instance (e.g., on a shared server) or the same annotation project (e.g., via export/import synchronization) can open the link and navigate directly to the task.
 
-
-!!! tip "Go to a task"
-
-    If you know a task’s UUID, you can navigate directly to it by clicking **Search**, pasting the UUID into the search bar, and pressing Enter.
-
 #### Annotation Instructions
 
 You can view the project-wide annotation instructions by clicking the **Instructions** button.
@@ -261,32 +256,19 @@ The bar also shows the number of remaining (pending) tasks.
 
 !!! note "Progress for filtered subsets"
 
-    If you apply filters to work on a subset of tasks, the progress bar reflects progress relative to the selected subset only.
+    If you [filter the tasks](guides/navigating_tasks.md#filtering-tasks) to work on a subset, the progress bar reflects progress relative to the selected subset only.
 
-#### Annotation Task Map
+#### Finding and Ordering Tasks
 
-To get an overview of all annotation tasks, open the **Task Map**.
+You do not have to go through the tasks one after another.
+Three buttons on the bar help you work on the tasks that matter to you:
 
-* The task map opens in a modal window displaying all tasks as circular buttons.
-* Tasks are sorted by creation date.
-* Button colors indicate task status.
-* Hover over a task to view additional details.
-* Click a task to navigate directly to it.
+* **Go to** opens a task from its ID, or from a map of all the tasks.
+* **Filter** keeps only the tasks that match what you need, for example the tasks with issues, or those with a given tag.
+* **Sort** changes the order of the tasks, for example by the date the recordings were made, or at random.
 
-This view makes it easier to quickly find pending tasks or revisit tasks with issues.
-
-![Annotation Task Map](../assets/img/annotation_task_map.png)
-
-#### Filtering tasks
-
-Use the **Filter** menu to focus on a specific subset of annotation tasks. 
-Filtering is especially useful for collaborative workflows, as it allows tasks to be distributed based on specific criteria. 
-For example:
-
-* One annotator may work only on tasks associated with recordings tagged "Country: Mexico"
-* Another annotator may focus on tasks tagged "Country: Costa Rica"
-
-This approach helps ensure annotators focus on relevant or high-priority tasks.
+The filters and the order apply to the whole annotation screen, including the ++n++ and ++p++ shortcuts.
+For a walk through each of them, see the guide on [navigating annotation tasks](guides/navigating_tasks.md).
 
 ### Reviewing the Task Status
 

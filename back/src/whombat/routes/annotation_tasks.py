@@ -83,14 +83,22 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
         limit: Limit = 10,
         offset: Offset = 0,
         sort_by: str = "-created_on",
+        seed: int = 0,
     ):
-        """Get a page of annotation tasks."""
+        """Get a page of annotation tasks.
+
+        `sort_by` is a task column such as `created_on`, or one of
+        `completed_on`, `recording_date` or `random`. A leading `-` sorts in
+        descending order. The `random` order is repeatable for a given
+        `seed`.
+        """
         tasks, total = await api.annotation_tasks.get_many(
             session,
             limit=limit,
             offset=offset,
             filters=[filter],
             sort_by=sort_by,
+            seed=seed,
         )
         return schemas.Page(
             items=tasks,
@@ -126,9 +134,23 @@ def get_annotation_tasks_router(settings: WhombatSettings) -> APIRouter:
     async def get_task(
         session: Session,
         annotation_task_uuid: UUID,
+        annotation_project_uuid: UUID | None = None,
     ):
-        """Get an annotation task."""
-        return await api.annotation_tasks.get(session, annotation_task_uuid)
+        """Get an annotation task.
+
+        When `annotation_project_uuid` is given, the task must belong to that
+        project, otherwise the response is 404.
+        """
+        if annotation_project_uuid is None:
+            return await api.annotation_tasks.get(
+                session, annotation_task_uuid
+            )
+        annotation_project = await api.annotation_projects.get(
+            session, annotation_project_uuid
+        )
+        return await api.annotation_projects.get_task(
+            session, annotation_project, annotation_task_uuid
+        )
 
     @annotation_tasks_router.get(
         "/detail/clip_annotation/",

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useContext } from "react";
+import { useCallback, useContext, useState } from "react";
 
 import AnnotateTasks from "@/app/components/annotation/AnnotationTasks";
 import useAnnotationTask from "@/app/hooks/api/useAnnotationTask";
@@ -23,6 +23,12 @@ export default function Page() {
     enabled: taskUUID != null,
   });
 
+  // Only block the whole interface on the very first load. When switching
+  // tasks the interface stays mounted so that only parts of it show loading
+  // states.
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  if (!isLoading && !hasLoadedOnce) setHasLoadedOnce(true);
+
   const handleChangeTask = useCallback(
     (task: AnnotationTask) => {
       const params = new URLSearchParams(searchParams);
@@ -32,7 +38,7 @@ export default function Page() {
     [router, pathname, searchParams],
   );
 
-  if (isLoading && taskUUID != null) {
+  if (isLoading && taskUUID != null && !hasLoadedOnce) {
     return <Loading />;
   }
 

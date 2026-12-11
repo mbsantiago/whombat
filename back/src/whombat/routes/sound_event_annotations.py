@@ -91,7 +91,7 @@ def get_sound_event_annotations_router(settings: WhombatSettings) -> APIRouter:
         session: Session,
         sound_event_annotation_uuid: UUID,
     ) -> schemas.AnnotationTask:
-        """Get an annotation annotation."""
+        """Get the annotation task of this annotation."""
         sound_event_annotation = await api.sound_event_annotations.get(
             session,
             sound_event_annotation_uuid,

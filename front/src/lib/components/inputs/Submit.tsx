@@ -13,14 +13,17 @@ import {
 export default function Submit({
   children,
   className,
+  type = "submit",
   ...props
 }: {
   children: ReactNode;
+  /** Use `button` for a trigger inside a form that must not submit it. */
+  type?: "submit" | "button";
 } & Omit<InputHTMLAttributes<HTMLButtonElement>, "type">) {
   return (
     <>
       <button
-        type="submit"
+        type={type}
         className={classNames(
           COMMON_STYLE,
           BORDER_STYLE,

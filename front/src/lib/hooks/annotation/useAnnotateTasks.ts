@@ -1,12 +1,13 @@
 import {
   type UseMutationResult,
+  keepPreviousData,
   type UseQueryResult,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { type AxiosError } from "axios";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import api from "@/app/api";
 import useAnnotationTasks from "@/app/hooks/api/useAnnotationTasks";
@@ -17,6 +18,7 @@ import type {
   ClipAnnotation,
   Page,
 } from "@/lib/types";
+import { DEFAULT_TASK_SORT, type TaskSort } from "@/lib/utils/taskSort";
 
 type AnnotationState = {
   /** Currently selected annotation task index */
@@ -27,7 +29,9 @@ type AnnotationState = {
   annotations: UseQueryResult<ClipAnnotation, AxiosError>;
   /** Filter used to select which annotation tasks to show */
   filter: AnnotationTaskFilter;
-  /** List of annotation tasks matching the filter */
+  /** The order of the annotation tasks */
+  sort: TaskSort;
+  /** List of annotation tasks matching the filter, in the order of `sort` */
   tasks: AnnotationTask[];
   /** Whether the annotation tasks are currently being fetched */
   isLoading: boolean;
@@ -52,6 +56,8 @@ type AnnotationControls = {
     value: AnnotationTaskFilter[T],
   ) => void;
   clearFilter: <T extends keyof AnnotationTaskFilter>(field: T) => void;
+  /** Change the order of the annotation tasks */
+  setSort: (sort: TaskSort) => void;
   /** Select a random annotation task */
   selectRandomTask: () => void;
   /** Mark the current task as completed */
@@ -93,8 +99,11 @@ export default function useAnnotateTasks({
 
   const client = useQueryClient();
 
+  const [sort, setSort] = useState<TaskSort>(DEFAULT_TASK_SORT);
+
   const { items, filter, isLoading, isError, queryKey } = useAnnotationTasks({
     pageSize: -1,
+    sort,
     filter: initialFilter,
     fixed: Object.keys(initialFilter) as (keyof AnnotationTaskFilter)[],
   });
@@ -104,11 +113,29 @@ export default function useAnnotateTasks({
     return items.findIndex((item) => item.uuid === currentTask.uuid);
   }, [currentTask, items]);
 
+  // Tasks this hook announced through `onChangeTask` whose echo (the
+  // `annotationTask` prop catching up with the URL) has not arrived yet.
+  const pendingEchoes = useRef(new Set<string>());
+
+  // Follow `annotationTask` when it changes from outside, for example when
+  // the URL changes through the browser history. The interface stays mounted
+  // in that case, so the selection must be synchronized here.
+  useEffect(() => {
+    if (initialTask == null) return;
+    if (pendingEchoes.current.delete(initialTask.uuid)) return;
+    setCurrentTask((previous) =>
+      previous?.uuid === initialTask.uuid ? previous : initialTask,
+    );
+  }, [initialTask]);
+
   const goToTask = useCallback(
     (task: AnnotationTask) => {
       client.setQueryData(["annotation_task", task.uuid], task);
       setCurrentTask(task);
-      onChangeTask?.(task);
+      if (onChangeTask != null) {
+        pendingEchoes.current.add(task.uuid);
+        onChangeTask(task);
+      }
     },
     [onChangeTask, client],
   );
@@ -167,6 +194,10 @@ export default function useAnnotateTasks({
     queryKey: ["annotation_task", currentTask?.uuid, "annotations"],
     queryFn,
     enabled: currentTask != null,
+    // Keep the previous task's data while the next one loads, so consumers
+    // can keep their layout stable. Check `isPlaceholderData` before using
+    // the data for anything that must belong to the current task.
+    placeholderData: keepPreviousData,
   });
 
   const updateTaskData = useCallback(
@@ -259,9 +290,8 @@ export default function useAnnotateTasks({
   const selectRandomTask = useCallback(() => {
     if (items.length === 0) return;
     const task = items[Math.floor(Math.random() * items.length)];
-    setCurrentTask(task);
-    onChangeTask?.(task);
-  }, [items, onChangeTask]);
+    goToTask(task);
+  }, [items, goToTask]);
 
   useEffect(() => {
     if (currentTask == null && items.length > 0) {
@@ -274,6 +304,8 @@ export default function useAnnotateTasks({
     task: currentTask,
     filter: filter.filter,
     tasks: items,
+    sort,
+    setSort,
     clearFilter: filter.clear,
     isLoading,
     isError,

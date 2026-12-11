@@ -1,10 +1,9 @@
-import { FC, FormEvent, useCallback, useMemo } from "react";
+import { FC, useMemo } from "react";
 import toast from "react-hot-toast";
 
-import FilterBar from "@/lib/components/filters/FilterBar";
+import { TASK_FILTER_FIELDS } from "@/lib/components/filters/AnnotationTaskFilter";
 import FilterButton from "@/lib/components/filters/FilterButton";
-import taskFilterDefs from "@/lib/components/filters/tasks";
-import { NextIcon, PreviousIcon } from "@/lib/components/icons";
+import { GoToIcon, NextIcon, PreviousIcon } from "@/lib/components/icons";
 import ShortcutHelper from "@/lib/components/ShortcutHelper";
 import Button from "@/lib/components/ui/Button";
 import Dialog from "@/lib/components/ui/Dialog";
@@ -17,9 +16,12 @@ import type {
   Shortcut,
 } from "@/lib/types";
 import { computeAnnotationTasksProgress } from "@/lib/utils/annotation_tasks";
+import type { GoToKind } from "@/lib/utils/goToTask";
+import type { TaskSort } from "@/lib/utils/taskSort";
 
 import AnnotationTaskBulletList from "../annotation_tasks/AnnotationTaskBulletList";
-import Search from "../inputs/Search";
+import GoToTask from "./GoToTask";
+import SortButton from "./SortButton";
 
 const SHORTCUTS: Shortcut[] = [
   {
@@ -65,32 +67,19 @@ const SHORTCUTS: Shortcut[] = [
   },
 ];
 
-function SearchTask({
-  onSubmit,
-}: {
-  onSubmit: (value: string | FormEvent<HTMLInputElement>) => void;
-}) {
-  return (
-    <Dialog
-      mode="text"
-      variant="info"
-      title="Search Task"
-      label="Search"
-      width="max-w-prose"
-    >
-      {() => (
-        <div className="flex flex-col gap-2 w-full">
-          <div className="space-y-1">
-            <p className="text-sm leading-relaxed text-stone-500 dark:text-stone-400">
-              Search for a task by its UUID. Paste the UUID in the search bar
-              and press enter to navigate to the task.
-            </p>
-          </div>
-          <Search placeholder="Task UUID" onSubmit={onSubmit} />
-        </div>
-      )}
-    </Dialog>
-  );
+const FILTER_FIELDS = new Set<string>(TASK_FILTER_FIELDS);
+
+/** Count the filters the user applied, leaving out the fixed ones. */
+function countActiveFilters(
+  filter: AnnotationTaskFilter | undefined,
+  fixedFilterFields: (keyof AnnotationTaskFilter)[] = [],
+) {
+  return Object.entries(filter ?? {}).filter(
+    ([key, value]) =>
+      value != null &&
+      FILTER_FIELDS.has(key) &&
+      !fixedFilterFields.includes(key as keyof AnnotationTaskFilter),
+  ).length;
 }
 
 function CurrentTask({ currentTask }: { currentTask?: AnnotationTask }) {
@@ -143,8 +132,11 @@ export default function AnnotationProgress({
   fixedFilterFields,
   onNext,
   onPrevious,
-  onClearFilterField,
   onGoToTask,
+  onLookupTask,
+  sort,
+  onChangeSort,
+  isLoading = false,
   FilterMenu,
 }: {
   currentTask?: AnnotationTask;
@@ -152,11 +144,18 @@ export default function AnnotationProgress({
   tasks: AnnotationTask[];
   filter?: AnnotationTaskFilter;
   fixedFilterFields?: (keyof AnnotationTaskFilter)[];
-  onClearFilterField?: (field: keyof AnnotationTaskFilter) => void;
   current?: number | null;
   onNext?: () => void;
   onPrevious?: () => void;
   onGoToTask?: (task: AnnotationTask) => void;
+  /** Fetch the task for a UUID, scoped to the project. Enables the "Go to" menu. */
+  onLookupTask?: (kind: GoToKind, uuid: string) => Promise<AnnotationTask>;
+  /** The order of the tasks. Together with `onChangeSort` it enables the "Sort" menu. */
+  sort?: TaskSort;
+  onChangeSort?: (sort: TaskSort) => void;
+  /** Whether the task list is still loading. */
+  isLoading?: boolean;
+  /** The filter menu, shown in a pop-up. Without it the Filter button is hidden. */
   FilterMenu?: FC<{ close: () => void }>;
 }) {
   const {
@@ -167,19 +166,25 @@ export default function AnnotationProgress({
     total,
   } = useMemo(() => computeAnnotationTasksProgress(tasks), [tasks]);
 
-  const handleSearch = useCallback(
-    (value: string | FormEvent<HTMLInputElement>) => {
-      let task = tasks.find((t) => t.uuid === value);
-
-      if (task == null) {
-        toast.error("Task not found");
-        return;
-      }
-
-      onGoToTask?.(task);
-    },
-    [tasks, onGoToTask],
+  const position = useMemo(
+    () =>
+      currentTask == null
+        ? -1
+        : tasks.findIndex((task) => task.uuid === currentTask.uuid),
+    [currentTask, tasks],
   );
+  const activeFilters = useMemo(
+    () => countActiveFilters(filter, fixedFilterFields),
+    [filter, fixedFilterFields],
+  );
+
+  // A task opened by UUID can be outside the filters, and so not in the list.
+  const handleFound = (task: AnnotationTask) => {
+    onGoToTask?.(task);
+    if (!isLoading && !tasks.some((item) => item.uuid === task.uuid)) {
+      toast("This task is outside the current filters.");
+    }
+  };
 
   return (
     <div className="inline-flex gap-1 items-center w-full h-full">
@@ -199,12 +204,12 @@ export default function AnnotationProgress({
         </Button>
       </Tooltip>
       <div className="inline-flex gap-4 items-center px-2 h-full rounded-lg border grow dark:border-stone-800">
-        <div className="inline-flex gap-3 items-center">
+        <div className="inline-flex gap-3 items-center grow min-w-0">
           <CurrentTask currentTask={currentTask} />
           <span className="inline-flex gap-1 items-center text-sm whitespace-nowrap">
             <span className="text-stone-500">#:</span>
             <span className="font-bold text-blue-500">
-              {currentTask != null && tasks.indexOf(currentTask) + 1}
+              {position !== -1 && position + 1}
             </span>
           </span>
           <ShortcutHelper shortcuts={SHORTCUTS} />
@@ -219,9 +224,10 @@ export default function AnnotationProgress({
               <p className="max-w-prose whitespace-pre-wrap">{instructions}</p>
             )}
           </Dialog>
-          <span className="inline-flex gap-1 items-center text-sm whitespace-nowrap">
+          <span className="inline-flex grow gap-1 items-center text-sm whitespace-nowrap">
             <span className="text-stone-500">Progress:</span>
-            <div className="w-36">
+            {/* The bar takes the space left in the bar, down to a minimum width. */}
+            <div className="grow min-w-36">
               <ProgressBar
                 error={needReview}
                 verified={verified}
@@ -236,36 +242,53 @@ export default function AnnotationProgress({
           <span>Remaining:</span>
           <span className="font-medium text-blue-500">{pending}</span>/{total}
         </span>
-        <SearchTask onSubmit={handleSearch} />
-        <Dialog
-          mode="text"
-          variant="info"
-          title="Task Map"
-          label="Map"
-          width="max-w-prose"
+        <Tooltip
+          tooltip="Jump to a task by its ID, or pick one from the list of tasks."
+          placement="bottom"
         >
-          {() => (
-            <AnnotationTaskBulletList
-              tasks={tasks}
-              onTaskClick={onGoToTask}
-              currentTask={currentTask ?? undefined}
-            />
-          )}
-        </Dialog>
-        <FilterButton title="Filter Tasks">
-          {({ close }) =>
-            FilterMenu == null ? null : <FilterMenu close={close} />
-          }
-        </FilterButton>
-        <div className="overflow-x-auto">
-          <FilterBar
-            filter={filter}
-            withLabel={false}
-            filterDef={taskFilterDefs}
-            fixedFilterFields={fixedFilterFields ?? []}
-            onClearFilterField={onClearFilterField}
-          />
-        </div>
+          <Dialog
+            mode="text"
+            variant="info"
+            title="Go to"
+            label={
+              <span className="inline-flex gap-2 items-center">
+                <GoToIcon className="w-4 h-4 stroke-2" />
+                Go to
+              </span>
+            }
+            width="max-w-prose"
+          >
+            {({ close }) => (
+              <div className="flex flex-col gap-4">
+                {onLookupTask != null && (
+                  <GoToTask
+                    lookup={onLookupTask}
+                    onFound={(task) => {
+                      handleFound(task);
+                      close();
+                    }}
+                  />
+                )}
+                <AnnotationTaskBulletList
+                  tasks={tasks}
+                  onTaskClick={(task) => {
+                    onGoToTask?.(task);
+                    close();
+                  }}
+                  currentTask={currentTask ?? undefined}
+                />
+              </div>
+            )}
+          </Dialog>
+        </Tooltip>
+        {sort != null && onChangeSort != null && (
+          <SortButton sort={sort} onChange={onChangeSort} />
+        )}
+        {FilterMenu != null && (
+          <FilterButton title="Filter Tasks" count={activeFilters}>
+            {({ close }) => <FilterMenu close={close} />}
+          </FilterButton>
+        )}
       </div>
       <Tooltip
         tooltip={
