@@ -91,20 +91,29 @@ import { type ComponentProps, type HTMLProps } from "react";
 function WhombatIcon({
   width,
   style,
+  className,
   ...props
 }: Omit<ComponentProps<typeof Image>, "src" | "alt" | "width" | "height"> & {
   width: number;
 }) {
-  return (
+  const image = (src: string, extra: string) => (
     <Image
       alt="Whombat Logo"
-      src="/whombat.svg"
+      src={src}
       width={width}
       height={Math.round((width * 2) / 3)}
       loading="eager"
+      className={[className, extra].filter(Boolean).join(" ")}
       style={{ height: "auto", ...style }}
       {...props}
     />
+  );
+  // The bat is black, so the dark theme uses a light variant.
+  return (
+    <>
+      {image("/whombat.svg", "dark:hidden")}
+      {image("/whombat_dark.svg", "hidden dark:block")}
+    </>
   );
 }
 

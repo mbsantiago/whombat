@@ -1,5 +1,9 @@
+"use client";
+
 import classNames from "classnames";
 import Image from "next/image";
+
+import usePrefersReducedMotion from "@/lib/hooks/utils/usePrefersReducedMotion";
 
 const VIEWBOX_WIDTH = 58.102482;
 const VIEWBOX_HEIGHT = 38.73563;
@@ -52,24 +56,46 @@ const WAVE_FRAMES = Array.from({ length: KEYFRAMES + 1 }, (_, i) =>
  *
  * Use it for full page loading states. For small inline loading states use
  * `Spinner`. The size is set by the `className` width.
+ *
+ * The bat is black in the light theme and light in the dark theme. With
+ * `theme="auto"` it follows the OS color scheme. The wave stays still when
+ * the user prefers reduced motion.
  */
 export default function WhombatLoader({
   className = "w-40",
+  theme = "auto",
 }: {
   className?: string;
+  theme?: "auto" | "light" | "dark";
 }) {
+  const reduceMotion = usePrefersReducedMotion();
+  const image = (src: string, cls?: string) => (
+    <Image
+      alt=""
+      aria-hidden="true"
+      src={src}
+      width={VIEWBOX_WIDTH * 4}
+      height={VIEWBOX_HEIGHT * 4}
+      loading="eager"
+      unoptimized
+      className={cls}
+      style={{ width: "100%", height: "auto" }}
+    />
+  );
   return (
     <div role="status" className={classNames("relative", className)}>
-      <Image
-        alt=""
-        aria-hidden="true"
-        src="/whombat_no_wave.svg"
-        width={VIEWBOX_WIDTH * 4}
-        height={VIEWBOX_HEIGHT * 4}
-        loading="eager"
-        unoptimized
-        style={{ width: "100%", height: "auto" }}
-      />
+      {theme === "auto" ? (
+        <>
+          {image("/whombat_no_wave.svg", "dark:hidden")}
+          {image("/whombat_no_wave_dark.svg", "hidden dark:block")}
+        </>
+      ) : (
+        image(
+          theme === "dark"
+            ? "/whombat_no_wave_dark.svg"
+            : "/whombat_no_wave.svg",
+        )
+      )}
       <svg
         aria-hidden="true"
         className="absolute inset-0 w-full h-full"
@@ -84,13 +110,15 @@ export default function WhombatLoader({
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <animate
-            attributeName="d"
-            dur={`${LOOP_SECONDS}s`}
-            repeatCount="indefinite"
-            calcMode="linear"
-            values={WAVE_FRAMES}
-          />
+          {!reduceMotion && (
+            <animate
+              attributeName="d"
+              dur={`${LOOP_SECONDS}s`}
+              repeatCount="indefinite"
+              calcMode="linear"
+              values={WAVE_FRAMES}
+            />
+          )}
         </path>
       </svg>
       <span className="sr-only">Loading...</span>
