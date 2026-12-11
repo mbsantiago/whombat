@@ -23,6 +23,13 @@ def settings(settings: Settings) -> Settings:
     return settings.model_copy(update={"query_monitoring": True})
 
 
+@pytest.fixture
+def client(settings: Settings):
+    """Build a dedicated app: query monitoring is wired in at build time."""
+    with make_client(settings) as client:
+        yield client
+
+
 def get_tags(client: TestClient, cookies: dict[str, str]):
     response = client.get("/api/v1/tags/", cookies=cookies)
     assert response.status_code == 200
