@@ -5,7 +5,7 @@ import { useCallback, useContext, useState } from "react";
 
 import AnnotateTasks from "@/app/components/annotation/AnnotationTasks";
 import useAnnotationTask from "@/app/hooks/api/useAnnotationTask";
-import Loading from "@/lib/components/ui/Loading";
+import PageLoading from "@/lib/components/ui/PageLoading";
 import type { AnnotationTask } from "@/lib/types";
 
 import AnnotationProjectContext from "../../../../contexts/annotationProject";
@@ -39,7 +39,7 @@ export default function Page() {
   );
 
   if (isLoading && taskUUID != null && !hasLoadedOnce) {
-    return <Loading />;
+    return <PageLoading />;
   }
 
   return (

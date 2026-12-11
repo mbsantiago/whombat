@@ -17,7 +17,7 @@ import { type ComboBoxState, useComboBoxState } from "react-stately";
 
 import { SearchIcon } from "@/lib/components/icons";
 import { Input } from "@/lib/components/inputs";
-import Loading from "@/lib/components/ui/Loading";
+import Spinner from "@/lib/components/ui/Spinner";
 import useListWithSearch from "@/lib/hooks/lists/useListWithSearch";
 
 function EmptyMessage({}: { state: ComboBoxState<any> }) {
@@ -123,7 +123,7 @@ export default function Search<T extends object>({
       </VisuallyHidden>
       <div className="relative w-full">
         <div className="flex absolute inset-y-0 left-0 items-center pl-3 w-8 pointer-events-none">
-          {isLoading ? <Loading /> : <SearchIcon />}
+          {isLoading ? <Spinner className="w-5 h-5" /> : <SearchIcon />}
         </div>
         <Input {...inputProps} className="pl-10 text-sm 5" ref={inputRef} />
       </div>

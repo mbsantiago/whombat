@@ -5,7 +5,7 @@ import { type SearchFieldProps, useSearchFieldState } from "react-stately";
 
 import { CloseIcon, SearchIcon } from "@/lib/components/icons";
 import Button from "@/lib/components/ui/Button";
-import Loading from "@/lib/components/ui/Loading";
+import Spinner from "@/lib/components/ui/Spinner";
 
 import Input from "./Input";
 
@@ -44,7 +44,7 @@ export default function Search({
       </VisuallyHidden>
       <div className="relative w-full">
         <div className="flex absolute inset-y-0 left-0 items-center pl-3 w-8 pointer-events-none">
-          {isLoading ? <Loading /> : icon || <SearchIcon />}
+          {isLoading ? <Spinner className="w-5 h-5" /> : icon || <SearchIcon />}
         </div>
         <Input className="pl-10 text-sm 5" ref={ref} {...inputProps} />
         {state.value !== "" && (

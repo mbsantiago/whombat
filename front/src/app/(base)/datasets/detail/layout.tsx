@@ -13,7 +13,7 @@ import { type ReactNode } from "react";
 import toast from "react-hot-toast";
 
 import useDataset from "@/app/hooks/api/useDataset";
-import Loading from "@/app/loading";
+import PageLoading from "@/lib/components/ui/PageLoading";
 
 import DatasetTabs from "../../../components/datasets/DatasetTabs";
 import DatasetContext from "./context";
@@ -39,7 +39,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   });
 
   if (dataset.isLoading) {
-    return <Loading />;
+    return <PageLoading />;
   }
 
   if (dataset.isError || dataset.data == null) {
@@ -49,7 +49,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <DatasetContext.Provider value={dataset.data}>
       <DatasetTabs dataset={dataset.data} />
-      <div className="py-4 px-8">{children}</div>
+      <div className="flex flex-col grow py-4 px-8">{children}</div>
     </DatasetContext.Provider>
   );
 }
