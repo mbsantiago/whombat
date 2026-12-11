@@ -31,6 +31,10 @@ They run in CI on Linux, macOS, and Windows, so weigh each test's value against 
 - Tests mirror the source layout (`test_api/`, `test_routers/`, `test_core/`, `test_database/`, …) and share fixtures from `tests/conftest.py`.
 - Python API tests call `whombat.api` directly.
   Router tests use the `client` and `cookies` fixtures and assert on HTTP responses.
+  The `client` fixture shares one FastAPI app per pytest worker, because building the app (the dependency graph of every route) costs more than most router tests.
+  Each test refreshes the app's shared `Settings` from the per-test `settings` fixture, so paths, the database, and settings read at request time are isolated per test.
+  Anything wired in when the app is built is not: middleware, monitoring, and router or plugin setup that reads a setting.
+  A test that needs a different build-time setting must build its own app and override `client`, as `tests/test_routers/test_query_monitoring.py` does with `create_app(settings)`.
 - Migration tests live in `tests/test_database/test_migrations/`; see the `whombat-migration` skill.
 - S3 integration tests (Moto) carry the `s3_integration` marker and run only with `cd back && just test-s3-integration`.
 - Avoid hard-coded POSIX paths and database file handles that stay open; both fail on Windows.

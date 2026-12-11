@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,15 +10,43 @@ from whombat.system import create_app
 from whombat.system.settings import Settings, get_settings
 
 
+@pytest.fixture(scope="session")
+def _shared_app() -> tuple[FastAPI, Settings]:
+    """Build the FastAPI app once per worker.
+
+    Creating the app builds the dependency graph of every route, which costs
+    far more than the rest of a typical router test. Routers capture the
+    settings instance they are built with, so the app is built around a single
+    instance that the ``client`` fixture refreshes for every test.
+    """
+    app_settings = Settings(
+        db_dialect="sqlite",
+        db_name=":memory:",
+        open_on_startup=False,
+        log_to_file=False,
+        log_to_stdout=True,
+    )
+    return create_app(app_settings), app_settings
+
+
 @pytest.fixture
-async def client(settings: Settings):
+async def client(
+    settings: Settings,
+    _shared_app: tuple[FastAPI, Settings],
+):
     """Fixture to initialize the test database."""
-    app = create_app(settings)
+    app, app_settings = _shared_app
 
-    app.dependency_overrides[get_settings] = lambda: settings
+    for name in Settings.model_fields:
+        setattr(app_settings, name, getattr(settings, name))
 
-    with TestClient(app) as client:
-        yield client
+    app.dependency_overrides[get_settings] = lambda: app_settings
+
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture
