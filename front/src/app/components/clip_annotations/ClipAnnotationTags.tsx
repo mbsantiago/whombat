@@ -9,6 +9,8 @@ import type { ClipAnnotation } from "@/lib/types";
 
 import ProjectTagSearch from "../tags/ProjectTagsSearch";
 
+const noop = () => {};
+
 /**
  * Clip tags panel. While `clipAnnotation` is not available (e.g. the next
  * task is loading) the panel stays on screen in a loading state.
@@ -19,7 +21,9 @@ export default function ClipAnnotationTags({
   clipAnnotation?: ClipAnnotation;
 }) {
   if (clipAnnotation == null) {
-    return <ClipAnnotationTagsBase tags={[]} isLoading />;
+    // Keep the Clear tags button in place so the panel does not change
+    // layout. `isLoading` makes it inert.
+    return <ClipAnnotationTagsBase tags={[]} onClearTags={noop} isLoading />;
   }
   return <LoadedClipAnnotationTags clipAnnotation={clipAnnotation} />;
 }

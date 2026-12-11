@@ -91,6 +91,11 @@ export default function AnnotateTasks({
   // placeholder data. Only use it once it belongs to the current task.
   const isLoadingAnnotations =
     tasks.annotations.isPlaceholderData || tasks.annotations.isLoading;
+  // After a failed load the context panel shows the error. Hide the tags and
+  // notes panels instead of leaving them spinning; they come back when a
+  // retry succeeds.
+  const annotationsFailed =
+    tasks.annotations.isError && !tasks.annotations.isPlaceholderData;
   const clipAnnotation = isLoadingAnnotations
     ? undefined
     : tasks.annotations.data;
@@ -163,12 +168,12 @@ export default function AnnotateTasks({
         />
       }
       ClipTags={
-        tasks.task != null ? (
+        tasks.task != null && !annotationsFailed ? (
           <ClipAnnotationTags clipAnnotation={clipAnnotation} />
         ) : undefined
       }
       ClipNotes={
-        tasks.task != null ? (
+        tasks.task != null && !annotationsFailed ? (
           <ClipAnnotationNotes clipAnnotation={clipAnnotation} />
         ) : undefined
       }
