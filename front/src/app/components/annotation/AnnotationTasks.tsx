@@ -9,6 +9,7 @@ import AnnotationProgress from "@/lib/components/annotation/AnnotationProgress";
 import AnnotationTaskBase from "@/lib/components/annotation/AnnotationTask";
 import AnnotationTaskStatus from "@/lib/components/annotation_tasks/AnnotationTaskStatus";
 import AnnotationTaskFilter from "@/lib/components/filters/AnnotationTaskFilter";
+import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import useAnnotateTasks from "@/lib/hooks/annotation/useAnnotateTasks";
 import useAnnotationTagPallete from "@/lib/hooks/annotation/useAnnotationTagPalette";
 import type { AnnotationProject, AnnotationTask } from "@/lib/types";
@@ -86,6 +87,19 @@ export default function AnnotateTasks({
     [annotationProject.uuid],
   );
 
+  // While the next task loads, the previous clip annotation is kept as
+  // placeholder data. Only use it once it belongs to the current task.
+  const isLoadingAnnotations =
+    tasks.annotations.isPlaceholderData || tasks.annotations.isLoading;
+  // After a failed load the context panel shows the error. Hide the tags and
+  // notes panels instead of leaving them spinning; they come back when a
+  // retry succeeds.
+  const annotationsFailed =
+    tasks.annotations.isError && !tasks.annotations.isPlaceholderData;
+  const clipAnnotation = isLoadingAnnotations
+    ? undefined
+    : tasks.annotations.data;
+
   useHotkeys("n", tasks.nextTask, {
     description: "Go to next task",
   });
@@ -148,30 +162,32 @@ export default function AnnotateTasks({
       TagPalette={
         <AnnotationTagPalette
           tags={tagPalette.tags}
-          clipAnnotation={tasks.annotations.data}
+          clipAnnotation={clipAnnotation}
           onAddTag={tagPalette.addTag}
           onRemoveTag={tagPalette.removeTag}
         />
       }
       ClipTags={
-        tasks.annotations.data != null ? (
-          <ClipAnnotationTags clipAnnotation={tasks.annotations.data} />
+        tasks.task != null && !annotationsFailed ? (
+          <ClipAnnotationTags clipAnnotation={clipAnnotation} />
         ) : undefined
       }
       ClipNotes={
-        tasks.annotations.data != null ? (
-          <ClipAnnotationNotes clipAnnotation={tasks.annotations.data} />
+        tasks.task != null && !annotationsFailed ? (
+          <ClipAnnotationNotes clipAnnotation={clipAnnotation} />
         ) : undefined
       }
       Spectrogram={
-        tasks.annotations.data != null ? (
+        clipAnnotation != null ? (
           <ClipAnnotationSpectrogram
-            clipAnnotation={tasks.annotations.data}
+            clipAnnotation={clipAnnotation}
             audioSettings={audioSettings}
             viewSettings={viewSettings}
             spectrogramSettings={spectrogramSettings}
             tagPalette={tagPalette}
           />
+        ) : isLoadingAnnotations ? (
+          <LoadingPlaceholder className="min-h-[40rem]" />
         ) : undefined
       }
     />

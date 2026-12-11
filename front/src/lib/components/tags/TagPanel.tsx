@@ -9,6 +9,7 @@ import TagSearchBarBase, {
 import Button from "@/lib/components/ui/Button";
 import Empty from "@/lib/components/ui/Empty";
 import { H4 } from "@/lib/components/ui/Headings";
+import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import type { Tag } from "@/lib/types";
 import { type Color, getTagColor } from "@/lib/utils/tags";
 
@@ -25,6 +26,7 @@ export default function TagPanel({
   tagColorFn = getTagColor,
   TagSearchBar = TagSearchBarBase,
   EmptyTags = <NoTags />,
+  isLoading = false,
 }: {
   tags: Tag[];
   title?: string;
@@ -36,6 +38,8 @@ export default function TagPanel({
   onClearTags?: () => void;
   TagSearchBar?: FC<TagSearchBarProps>;
   EmptyTags?: JSX.Element;
+  /** Show a loading state in place of the tags and disable the actions. */
+  isLoading?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-2 w-full">
@@ -44,18 +48,23 @@ export default function TagPanel({
         {title}
       </H4>
       <div className="flex flex-row flex-wrap gap-1 items-center">
-        {tags.map((tag) => (
-          <TagComponent
-            key={`${tag.key}-${tag.value}`}
-            tag={tag}
-            {...tagColorFn(tag)}
-            onClick={() => onClickTag?.(tag)}
-            onClose={() => onRemoveTag?.(tag)}
-          />
-        ))}
-        {tags.length === 0 && EmptyTags}
+        {isLoading && <LoadingPlaceholder className="min-h-12" />}
+        {!isLoading &&
+          tags.map((tag) => (
+            <TagComponent
+              key={`${tag.key}-${tag.value}`}
+              tag={tag}
+              {...tagColorFn(tag)}
+              onClick={() => onClickTag?.(tag)}
+              onClose={() => onRemoveTag?.(tag)}
+            />
+          ))}
+        {!isLoading && tags.length === 0 && EmptyTags}
       </div>
-      <div className="flex flex-row gap-4 justify-end items-center">
+      <div
+        className="flex flex-row gap-4 justify-end items-center"
+        inert={isLoading}
+      >
         {onClearTags != null && (
           <Button
             className="flex flex-row items-center"

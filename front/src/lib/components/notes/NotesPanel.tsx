@@ -5,6 +5,7 @@ import CreateNote from "@/lib/components/notes/CreateNote";
 import Feed from "@/lib/components/notes/Feed";
 import Card from "@/lib/components/ui/Card";
 import { H3 } from "@/lib/components/ui/Headings";
+import LoadingPlaceholder from "@/lib/components/ui/LoadingPlaceholder";
 import type { Note, NoteCreate, NoteUpdate, User } from "@/lib/types";
 
 export default function NotesPanel({
@@ -15,6 +16,7 @@ export default function NotesPanel({
   onUpdateNote,
   onDeleteNote,
   EmptyNotes = <NoNotes />,
+  isLoading = false,
 }: {
   title?: string;
   notes: Note[];
@@ -23,6 +25,8 @@ export default function NotesPanel({
   onUpdateNote?: (note: Note, data: NoteUpdate) => void;
   onDeleteNote?: (note: Note) => void;
   EmptyNotes?: JSX.Element;
+  /** Show a loading state in place of the notes and disable note creation. */
+  isLoading?: boolean;
 }) {
   return (
     <Card>
@@ -30,7 +34,9 @@ export default function NotesPanel({
         <NotesIcon className="inline-block mr-1 w-5 h-5" />
         {title}
       </H3>
-      {notes.length === 0 ? (
+      {isLoading ? (
+        <LoadingPlaceholder className="min-h-24" />
+      ) : notes.length === 0 ? (
         EmptyNotes
       ) : (
         <Feed
@@ -40,7 +46,9 @@ export default function NotesPanel({
           onDelete={onDeleteNote}
         />
       )}
-      <CreateNote onCreateNote={onCreateNote} />
+      <div inert={isLoading}>
+        <CreateNote onCreateNote={onCreateNote} />
+      </div>
     </Card>
   );
 }
