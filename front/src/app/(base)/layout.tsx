@@ -6,10 +6,10 @@ import toast from "react-hot-toast";
 import { HotkeysProvider } from "react-hotkeys-hook";
 
 import useActiveUser from "@/app/hooks/api/useActiveUser";
-import WhombatLoader from "@/lib/components/ui/WhombatLoader";
 import { Footer } from "@/lib/components/navigation/Footer";
 import { NavBar } from "@/lib/components/navigation/NavBar";
 import { SideMenu } from "@/lib/components/navigation/SideMenu";
+import WhombatLoader from "@/lib/components/ui/WhombatLoader";
 
 import UserContext from "../contexts/user";
 
