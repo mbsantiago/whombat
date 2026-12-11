@@ -6,8 +6,7 @@ import toast from "react-hot-toast";
 import { HotkeysProvider } from "react-hotkeys-hook";
 
 import useActiveUser from "@/app/hooks/api/useActiveUser";
-import Loading from "@/app/loading";
-import { WhombatIcon } from "@/lib/components/icons";
+import WhombatLoader from "@/lib/components/ui/WhombatLoader";
 import { Footer } from "@/lib/components/navigation/Footer";
 import { NavBar } from "@/lib/components/navigation/NavBar";
 import { SideMenu } from "@/lib/components/navigation/SideMenu";
@@ -41,14 +40,7 @@ function WithLogIn({ children }: { children: React.ReactNode }) {
   if (isLoading) {
     return (
       <div className="flex justify-center items-center w-screen h-screen">
-        <div className="flex flex-col items-center">
-          <div>
-            <WhombatIcon width={128} />
-          </div>
-          <div>
-            <Loading />
-          </div>
-        </div>
+        <WhombatLoader />
       </div>
     );
   }
@@ -74,7 +66,7 @@ function Contents({ children }: { children: ReactNode }) {
     <div className="flex flex-col w-full max-w-full h-full min-h-screen md:flex-row">
       <SideMenu user={user} onLogout={handleLogout} />
       <div className="flex flex-col w-full min-w-0 max-w-full min-h-screen pb-14 md:pb-0">
-        <main className="grow w-full max-w-full h-full overflow-x-clip">
+        <main className="flex flex-col grow w-full max-w-full h-full overflow-x-clip">
           <NavBar user={user} onLogout={handleLogout} />
           {children}
         </main>

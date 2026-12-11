@@ -5,7 +5,7 @@ import { notFound, useSearchParams } from "next/navigation";
 import RecordingDetail from "@/app/components/recordings/RecordingDetail";
 import Error from "@/app/error";
 import useRecording from "@/app/hooks/api/useRecording";
-import Loading from "@/app/loading";
+import PageLoading from "@/lib/components/ui/PageLoading";
 
 export default function Page() {
   const searchParams = useSearchParams();
@@ -21,7 +21,7 @@ export default function Page() {
   }
 
   if (recording.isLoading) {
-    return <Loading />;
+    return <PageLoading />;
   }
 
   if (recording.isError || recording.data == null) {

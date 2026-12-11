@@ -6,7 +6,7 @@ import { toast } from "react-hot-toast";
 
 import EvaluationSetTabs from "@/app/(base)/evaluation/detail/components/EvaluationSetTabs";
 import useEvaluationSet from "@/app/hooks/api/useEvaluationSet";
-import Loading from "@/app/loading";
+import PageLoading from "@/lib/components/ui/PageLoading";
 
 import EvaluationSetContext from "./context";
 
@@ -31,7 +31,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   }
 
   if (isLoading) {
-    return <Loading />;
+    return <PageLoading />;
   }
 
   if (isError || evaluationSet == null) {

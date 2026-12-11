@@ -11,7 +11,7 @@ import ModelRunExplorer from "@/app/components/model_runs/ModelRunExplorer";
 import ModelRunUpdate from "@/app/components/model_runs/ModelRunUpdate";
 import useModelRun from "@/app/hooks/api/useModelRun";
 import DetailLayout from "@/lib/components/layouts/Detail";
-import Loading from "@/lib/components/ui/Loading";
+import PageLoading from "@/lib/components/ui/PageLoading";
 
 import EvaluationSetContext from "../context";
 
@@ -49,7 +49,7 @@ export default function Page() {
     enabled: modelRunUUID != null,
   });
 
-  if (modelRun.isLoading) return <Loading />;
+  if (modelRun.isLoading) return <PageLoading />;
 
   if (modelRun.isError || modelRun.data == null) {
     return handleError(modelRun.error as AxiosError);

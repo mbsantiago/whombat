@@ -6,7 +6,7 @@ import { toast } from "react-hot-toast";
 
 import ProjectHeader from "@/app/components/annotation_projects/AnnotationProjectHeader";
 import useAnnotationProject from "@/app/hooks/api/useAnnotationProject";
-import Loading from "@/app/loading";
+import PageLoading from "@/lib/components/ui/PageLoading";
 
 import AnnotationProjectContext from "../../../contexts/annotationProject";
 
@@ -27,7 +27,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   });
 
   if (project.isLoading) {
-    return <Loading />;
+    return <PageLoading />;
   }
 
   if (project.isError || project.data == null) {
