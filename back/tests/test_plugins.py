@@ -5,6 +5,7 @@ import sys
 from types import ModuleType
 
 from fastapi import APIRouter, FastAPI
+from fastapi.testclient import TestClient
 
 from whombat import plugins
 from whombat.system import create_app
@@ -31,16 +32,16 @@ def test_add_plugin_routes_mounts_router():
     app = FastAPI()
     plugins.add_plugin_routes(app, "testplugin", make_plugin(router=router))
 
-    paths = {getattr(route, "path", "") for route in app.routes}
-    assert "/plugins/routes/testplugin/hello/" in paths
+    response = TestClient(app).get("/plugins/routes/testplugin/hello/")
+    assert response.status_code == 200
+    assert response.json() == "hi"
 
 
 def test_add_plugin_routes_ignores_plugin_without_router():
     app = FastAPI()
     plugins.add_plugin_routes(app, "testplugin", make_plugin())
-    assert not any(
-        "/plugins/routes" in getattr(route, "path", "") for route in app.routes
-    )
+    response = TestClient(app).get("/plugins/routes/testplugin/hello/")
+    assert response.status_code == 404
 
 
 def test_add_plugin_routes_ignores_non_router_attribute():
@@ -48,9 +49,8 @@ def test_add_plugin_routes_ignores_non_router_attribute():
     plugins.add_plugin_routes(
         app, "testplugin", make_plugin(router="not a router")
     )
-    assert not any(
-        "/plugins/routes" in getattr(route, "path", "") for route in app.routes
-    )
+    response = TestClient(app).get("/plugins/routes/testplugin/hello/")
+    assert response.status_code == 404
 
 
 def test_plugin_has_pages_without_attribute():

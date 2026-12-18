@@ -335,3 +335,86 @@ class TestSortParams:
         )
 
         assert response.status_code == 200, response.text
+
+
+class TestAnnotationTaskListing:
+    async def test_includes_the_name_of_the_dataset_of_the_recording(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        session: AsyncSession,
+        annotation_task: schemas.AnnotationTask,
+        annotation_project: schemas.AnnotationProject,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        clip = await api.clips.create(
+            session, recording=dataset_recording, start_time=0.1, end_time=0.2
+        )
+        clip_annotation = await api.clip_annotations.create(session, clip=clip)
+        dataset_task = await api.annotation_tasks.create(
+            session,
+            annotation_project=annotation_project,
+            clip=clip,
+            clip_annotation_id=clip_annotation.id,
+        )
+        await session.commit()
+
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={
+                "annotation_project__eq": str(annotation_project.uuid),
+                "limit": -1,
+            },
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        tasks = {task["uuid"]: task for task in response.json()["items"]}
+        assert tasks[str(dataset_task.uuid)]["dataset_name"] == "test_dataset"
+        assert tasks[str(annotation_task.uuid)]["dataset_name"] is None
+
+    def test_search_finds_a_task_by_its_exact_uuid(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        annotation_project: schemas.AnnotationProject,
+    ) -> None:
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={
+                "annotation_project__eq": str(annotation_project.uuid),
+                "search_recordings": str(annotation_task.uuid),
+                "limit": -1,
+            },
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert [task["uuid"] for task in response.json()["items"]] == [
+            str(annotation_task.uuid),
+        ]
+
+    def test_uuid_search_stays_inside_the_requested_dataset(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        annotation_task: schemas.AnnotationTask,
+        annotation_project: schemas.AnnotationProject,
+        dataset: schemas.Dataset,
+    ) -> None:
+        # The task's recording is not part of the dataset, so scoping the
+        # search to that dataset must hide it even when its UUID matches.
+        response = client.get(
+            "/api/v1/annotation_tasks/",
+            params={
+                "annotation_project__eq": str(annotation_project.uuid),
+                "search_recordings": str(annotation_task.uuid),
+                "dataset__eq": str(dataset.uuid),
+                "limit": -1,
+            },
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["items"] == []
