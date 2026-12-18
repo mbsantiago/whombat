@@ -83,10 +83,6 @@ export default function CreateDataset({
     formState: { errors },
   } = methods;
   const includeSubfolders = watch("include_subfolders");
-  // "Include sub-folders" is the single source of truth: turning it off
-  // clears the folder tag option so the two can never disagree.
-  const { onChange: onIncludeSubfoldersChange, ...includeSubfoldersField } =
-    register("include_subfolders");
 
   const [storageType, setStorageType] = useState<DatasetStorageType>("local");
   const [connectionState, setConnectionState] = useState<
@@ -189,74 +185,78 @@ export default function CreateDataset({
           columns={2}
         />
         {selectedStorageForm}
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            mode="outline"
-            onClick={testStorageConnection}
-            disabled={connectionState === "checking"}
-            className="disabled:cursor-wait disabled:opacity-60"
-          >
-            {connectionState === "checking"
-              ? "Testing connection…"
-              : "Test connection"}
-          </Button>
-          {connectionState !== "idle" && connectionState !== "checking" && (
-            <p
-              role="status"
-              className={
-                connectionState === "connected"
-                  ? "text-sm text-emerald-800 dark:text-emerald-300"
-                  : "text-sm text-red-700 dark:text-red-300"
-              }
+        {storageType === "s3" && (
+          <div className="flex flex-col items-start gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              mode="outline"
+              onClick={testStorageConnection}
+              disabled={connectionState === "checking"}
+              className="disabled:cursor-wait disabled:opacity-60"
             >
-              {connectionState === "connected"
-                ? "Connection successful."
-                : connectionState === "invalid"
-                  ? "Fix the storage errors above before testing the connection."
-                  : "Connection failed. Check the storage configuration, credentials, and permissions."}
-            </p>
-          )}
+              {connectionState === "checking"
+                ? "Testing connection…"
+                : "Test connection"}
+            </Button>
+            {connectionState !== "idle" && connectionState !== "checking" && (
+              <p
+                role="status"
+                className={
+                  connectionState === "connected"
+                    ? "text-sm text-emerald-800 dark:text-emerald-300"
+                    : "text-sm text-red-700 dark:text-red-300"
+                }
+              >
+                {connectionState === "connected"
+                  ? "Connection successful."
+                  : connectionState === "invalid"
+                    ? "Fix the storage errors above before testing the connection."
+                    : "Connection failed. Check the storage configuration, credentials, and permissions."}
+              </p>
+            )}
+          </div>
+        )}
+        <div hidden={storageType !== "local"} className="space-y-4">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-slate-800"
+              {...register("include_subfolders", {
+                onChange: (event) => {
+                  if (!event.target.checked) {
+                    setValue("tag_recordings_by_folder", false);
+                  }
+                },
+              })}
+            />
+            <span>
+              Include sub-folders
+              <span className="block text-xs text-slate-600">
+                Also register audio files found in nested folders.
+              </span>
+            </span>
+          </label>
+          <label
+            className={`flex items-start gap-2 text-sm ${
+              includeSubfolders ? "" : "opacity-50"
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-slate-800"
+              disabled={!includeSubfolders}
+              {...register("tag_recordings_by_folder")}
+            />
+            <span>
+              Add folder tag
+              <span className="block text-xs text-slate-600">
+                Tag each recording with the name of its top-level folder.
+                Recording tags are shared across datasets.
+              </span>
+            </span>
+          </label>
         </div>
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-slate-800"
-            {...includeSubfoldersField}
-            onChange={(event) => {
-              void onIncludeSubfoldersChange(event);
-              if (!event.target.checked) {
-                setValue("tag_recordings_by_folder", false);
-              }
-            }}
-          />
-          <span>
-            Include sub-folders
-            <span className="block text-xs text-slate-600">
-              Also register audio files found in nested folders.
-            </span>
-          </span>
-        </label>
-        <label
-          className={`flex items-start gap-2 text-sm ${
-            includeSubfolders ? "" : "opacity-50"
-          }`}
-        >
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-slate-800"
-            disabled={!includeSubfolders}
-            {...register("tag_recordings_by_folder")}
-          />
-          <span>
-            Add folder tag
-            <span className="block text-xs text-slate-600">
-              Tag each recording with the name of its top-level folder.
-              Recording tags are shared across datasets.
-            </span>
-          </span>
-        </label>
         <div className="mb-3">
           <Submit>Create Dataset</Submit>
         </div>

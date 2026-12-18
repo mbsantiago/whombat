@@ -51,46 +51,44 @@ describe("dataset creation", () => {
     expect(onCreateDataset).not.toHaveBeenCalled();
   });
 
-  it("validates the selected storage before checking its connection", async () => {
+  it("validates S3 storage before checking its connection", async () => {
     const onTestStorageConnection = vi.fn();
     render(<DatasetCreate onTestStorageConnection={onTestStorageConnection} />);
+    fireEvent.click(screen.getByRole("radio", { name: /S3/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
 
-    expect(await screen.findByText("Audio directory is required")).toBeTruthy();
+    expect(await screen.findByText("Bucket is required")).toBeTruthy();
     expect((await screen.findByRole("status")).textContent).toBe(
       "Fix the storage errors above before testing the connection.",
     );
     expect(onTestStorageConnection).not.toHaveBeenCalled();
   });
 
-  it("tests local storage without creating a dataset", async () => {
-    const onCreateDataset = vi.fn();
-    const onTestStorageConnection = vi.fn().mockResolvedValue(true);
-    render(
-      <DatasetCreate
-        onCreateDataset={onCreateDataset}
-        onTestStorageConnection={onTestStorageConnection}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText("Audio Directory"), {
-      target: { value: "/audio" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+  it("shows only the controls for the selected storage type", async () => {
+    render(<DatasetCreate />);
+    const connection = { name: "Test connection" };
+    const subfolders = { name: /Include sub-folders/ };
+    const folderTag = { name: /Add folder tag/ };
 
-    await waitFor(() =>
-      expect(onTestStorageConnection).toHaveBeenCalledWith({
-        config: {
-          storage_type: "local",
-          schema_version: 1,
-          base_dir: "/audio",
-        },
-        secrets: null,
-      }),
-    );
-    expect(onCreateDataset).not.toHaveBeenCalled();
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "Connection successful.",
-    );
+    expect(screen.queryByRole("button", connection)).toBeNull();
+    expect(screen.getByRole("checkbox", subfolders)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", folderTag));
+
+    fireEvent.click(screen.getByRole("radio", { name: /S3/ }));
+
+    expect(screen.getByRole("button", connection)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", subfolders)).toBeNull();
+    expect(screen.queryByRole("checkbox", folderTag)).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Local/ }));
+
+    expect(screen.queryByRole("button", connection)).toBeNull();
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", subfolders).checked,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", folderTag).checked,
+    ).toBe(true);
   });
 
   it("retains form values when creation fails so the user can retry", async () => {
@@ -276,6 +274,9 @@ describe("dataset creation", () => {
   it("uses ambient credentials without showing credential inputs", async () => {
     const onCreateDataset = vi.fn();
     render(<DatasetCreate onCreateDataset={onCreateDataset} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Include sub-folders/ }),
+    );
     fireEvent.click(screen.getByRole("radio", { name: /S3/ }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Ambient set" },

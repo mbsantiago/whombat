@@ -49,10 +49,13 @@ export const DatasetCreateFormSchema = z
       ...dataset,
       ...(description ? { description } : {}),
       // Only send the options that differ from the server defaults.
-      ...(include_subfolders ? {} : { include_subfolders: false }),
-      ...(tag_recordings_by_folder && include_subfolders
-        ? { tag_recordings_by_folder: true }
-        : {}),
+      ...(dataset.storage.config.storage_type === "local" && {
+        ...(!include_subfolders && { include_subfolders: false }),
+        ...(tag_recordings_by_folder &&
+          include_subfolders && {
+            tag_recordings_by_folder: true,
+          }),
+      }),
     }),
   );
 
