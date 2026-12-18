@@ -19,7 +19,11 @@ import {
   TextArea,
 } from "@/lib/components/inputs/index";
 import Button from "@/lib/components/ui/Button";
-import type { DatasetCreate } from "@/lib/types";
+import type {
+  DatasetCreate,
+  DatasetDirectory,
+  DatasetDirectoryBrowse,
+} from "@/lib/types";
 
 const STORAGE_OPTIONS = [
   {
@@ -42,17 +46,24 @@ const DEFAULT_VALUES = {
   name: "",
   description: "",
   storage: { type: "local" },
+  include_subfolders: true,
+  tag_recordings_by_folder: false,
 } satisfies DefaultValues<DatasetCreateFormValues>;
 
 /** Shared dataset fields and routing to the selected storage form. */
 export default function CreateDataset({
   onCreateDataset,
   onTestStorageConnection,
+  browseDirectories,
+  completeDirectories,
 }: {
   onCreateDataset?: (dataset: DatasetCreate) => void | Promise<unknown>;
   onTestStorageConnection?: (
     storage: DatasetCreate["storage"],
   ) => Promise<boolean>;
+  /** Lets local storage pick a folder from the server's audio root. */
+  browseDirectories?: (path: string) => Promise<DatasetDirectoryBrowse>;
+  completeDirectories?: (path: string) => Promise<DatasetDirectory[]>;
 }) {
   const methods = useForm<DatasetCreateFormValues, unknown, DatasetCreate>({
     resolver: zodResolver(DatasetCreateFormSchema),
@@ -68,8 +79,14 @@ export default function CreateDataset({
     getValues,
     setValue,
     trigger,
+    watch,
     formState: { errors },
   } = methods;
+  const includeSubfolders = watch("include_subfolders");
+  // "Include sub-folders" is the single source of truth: turning it off
+  // clears the folder tag option so the two can never disagree.
+  const { onChange: onIncludeSubfoldersChange, ...includeSubfoldersField } =
+    register("include_subfolders");
 
   const [storageType, setStorageType] = useState<DatasetStorageType>("local");
   const [connectionState, setConnectionState] = useState<
@@ -126,7 +143,13 @@ export default function CreateDataset({
   const selectedStorageForm = (() => {
     switch (storageType) {
       case "local":
-        return <LocalStorageCreate onStorageChange={onStorageChange} />;
+        return (
+          <LocalStorageCreate
+            onStorageChange={onStorageChange}
+            browseDirectories={browseDirectories}
+            completeDirectories={completeDirectories}
+          />
+        );
       case "s3":
         return <S3StorageCreate onStorageChange={onStorageChange} />;
       default:
@@ -196,6 +219,44 @@ export default function CreateDataset({
             </p>
           )}
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-slate-800"
+            {...includeSubfoldersField}
+            onChange={(event) => {
+              void onIncludeSubfoldersChange(event);
+              if (!event.target.checked) {
+                setValue("tag_recordings_by_folder", false);
+              }
+            }}
+          />
+          <span>
+            Include sub-folders
+            <span className="block text-xs text-slate-600">
+              Also register audio files found in nested folders.
+            </span>
+          </span>
+        </label>
+        <label
+          className={`flex items-start gap-2 text-sm ${
+            includeSubfolders ? "" : "opacity-50"
+          }`}
+        >
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-slate-800"
+            disabled={!includeSubfolders}
+            {...register("tag_recordings_by_folder")}
+          />
+          <span>
+            Add folder tag
+            <span className="block text-xs text-slate-600">
+              Tag each recording with the name of its top-level folder.
+              Recording tags are shared across datasets.
+            </span>
+          </span>
+        </label>
         <div className="mb-3">
           <Submit>Create Dataset</Submit>
         </div>

@@ -36,10 +36,24 @@ export const DatasetCreateFormSchema = z
     name: z.string().trim().min(1, "Name is required"),
     description: z.string(),
     storage: DatasetStorageFormSchema,
+    include_subfolders: z.boolean().default(true),
+    tag_recordings_by_folder: z.boolean().default(false),
   })
-  .transform(({ description, ...dataset }) => ({
-    ...dataset,
-    ...(description ? { description } : {}),
-  }));
+  .transform(
+    ({
+      description,
+      include_subfolders,
+      tag_recordings_by_folder,
+      ...dataset
+    }) => ({
+      ...dataset,
+      ...(description ? { description } : {}),
+      // Only send the options that differ from the server defaults.
+      ...(include_subfolders ? {} : { include_subfolders: false }),
+      ...(tag_recordings_by_folder && include_subfolders
+        ? { tag_recordings_by_folder: true }
+        : {}),
+    }),
+  );
 
 export type DatasetCreateFormValues = z.input<typeof DatasetCreateFormSchema>;

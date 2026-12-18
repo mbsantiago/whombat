@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { DatasetDirectoryBrowse } from "@/lib/types";
+
 import DatasetCreate from "./DatasetCreate";
 
 describe("dataset creation", () => {
@@ -357,6 +359,121 @@ describe("dataset creation", () => {
             access_key_id: "private-key",
             secret_access_key: "private-secret",
           },
+        },
+      }),
+    );
+  });
+
+  describe("scan options", () => {
+    function getInput(container: HTMLElement, name: string) {
+      const element = container.querySelector(`input[name="${name}"]`);
+      if (!(element instanceof HTMLInputElement)) {
+        throw new Error(`input ${name} not found`);
+      }
+      return element;
+    }
+
+    it("clears the folder tag option when sub-folders are turned off", async () => {
+      const onCreateDataset = vi.fn();
+      const { container } = render(
+        <DatasetCreate onCreateDataset={onCreateDataset} />,
+      );
+
+      const include = getInput(container, "include_subfolders");
+      const folderTag = getInput(container, "tag_recordings_by_folder");
+
+      // Defaults: sub-folders on, folder tags off.
+      expect(include.checked).toBe(true);
+      expect(folderTag.checked).toBe(false);
+
+      fireEvent.click(folderTag);
+      expect(folderTag.checked).toBe(true);
+
+      fireEvent.click(include);
+
+      // The dependent option must not stay visually ticked.
+      expect(include.checked).toBe(false);
+      expect(folderTag.checked).toBe(false);
+      expect(folderTag.disabled).toBe(true);
+
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "demo" },
+      });
+      fireEvent.change(screen.getByLabelText("Audio Directory"), {
+        target: { value: "/audio" },
+      });
+      fireEvent.submit(
+        screen.getByRole("button", { name: "Create Dataset" }).closest("form")!,
+      );
+
+      await waitFor(() => expect(onCreateDataset).toHaveBeenCalled());
+      const payload = onCreateDataset.mock.calls[0][0];
+      expect(payload.include_subfolders).toBe(false);
+      expect(payload).not.toHaveProperty("tag_recordings_by_folder");
+    });
+
+    it("sends the folder tag option when it is turned on", async () => {
+      const onCreateDataset = vi.fn();
+      const { container } = render(
+        <DatasetCreate onCreateDataset={onCreateDataset} />,
+      );
+
+      fireEvent.click(getInput(container, "tag_recordings_by_folder"));
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "tagged" },
+      });
+      fireEvent.change(screen.getByLabelText("Audio Directory"), {
+        target: { value: "/audio" },
+      });
+      fireEvent.submit(
+        screen.getByRole("button", { name: "Create Dataset" }).closest("form")!,
+      );
+
+      await waitFor(() => expect(onCreateDataset).toHaveBeenCalled());
+      const payload = onCreateDataset.mock.calls[0][0];
+      expect(payload.tag_recordings_by_folder).toBe(true);
+      expect(payload).not.toHaveProperty("include_subfolders");
+    });
+  });
+
+  it("submits the absolute path picked from the audio root", async () => {
+    const onCreateDataset = vi.fn();
+    const listing: DatasetDirectoryBrowse = {
+      path: "",
+      absolute: "/srv/audio",
+      parent: null,
+      directories: [],
+    };
+    const browseDirectories = vi.fn().mockResolvedValue(listing);
+    render(
+      <DatasetCreate
+        onCreateDataset={onCreateDataset}
+        browseDirectories={browseDirectories}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Picked" },
+    });
+    const useFolder = await screen.findByRole("button", {
+      name: "Use this folder",
+    });
+    await waitFor(() => expect(useFolder.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(useFolder);
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create Dataset" }).closest("form")!,
+    );
+
+    await waitFor(() =>
+      expect(onCreateDataset).toHaveBeenCalledWith({
+        name: "Picked",
+        storage: {
+          config: {
+            storage_type: "local",
+            schema_version: 1,
+            base_dir: "/srv/audio",
+          },
+          secrets: null,
         },
       }),
     );
