@@ -66,6 +66,67 @@ describe("FolderPicker", () => {
     expect(onChange).toHaveBeenCalledWith("/audio/drill");
   });
 
+  it("goes up from a direct child to the audio root", async () => {
+    const browse = vi.fn(async (path: string) =>
+      path
+        ? makeListing("drill", "/audio/drill", [], "")
+        : makeListing("", "/audio"),
+    );
+    render(
+      <FolderPicker
+        value="/audio/drill"
+        onChange={() => {}}
+        browseDirectories={browse}
+      />,
+    );
+
+    await screen.findByText("/audio/drill");
+    const up = screen.getByRole<HTMLButtonElement>("button", { name: "Up" });
+    expect(up.disabled).toBe(false);
+    fireEvent.click(up);
+
+    expect(browse).toHaveBeenLastCalledWith("");
+    await screen.findByText("/audio");
+    expect(up.disabled).toBe(true);
+  });
+
+  it("lists subfolders of a quoted Windows path pasted into the input", async () => {
+    const root = String.raw`C:\Audio Projects`;
+    const absolute = String.raw`C:\Audio Projects\drill`;
+    const browse = vi.fn(async (path: string) =>
+      path === absolute
+        ? makeListing(
+            "drill",
+            absolute,
+            [
+              {
+                name: "recordings",
+                path: "drill/recordings",
+                absolute: `${absolute}\\recordings`,
+              },
+            ],
+            "",
+          )
+        : makeListing("", root),
+    );
+    const complete = vi.fn(async () => []);
+    render(
+      <FolderPicker
+        onChange={() => {}}
+        browseDirectories={browse}
+        completeDirectories={complete}
+      />,
+    );
+    await screen.findByText(root);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: `"${absolute}"` } });
+    await waitFor(() => expect(complete).toHaveBeenCalledWith(absolute));
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await screen.findByRole("button", { name: "recordings" });
+    expect(browse).toHaveBeenLastCalledWith(absolute);
+  });
+
   it("does not emit a folder when the listing failed", async () => {
     const onChange = vi.fn();
     const browse = vi.fn(async () => {

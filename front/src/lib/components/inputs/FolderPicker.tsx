@@ -6,6 +6,12 @@ import type { DatasetDirectory, DatasetDirectoryBrowse } from "@/lib/types";
 
 import Input from "./Input";
 
+function normalizeFolderPath(value: string) {
+  const path = value.trim();
+  // Windows Explorer's Copy as path command wraps absolute paths in quotes.
+  return path.replace(/^"((?:[a-z]:[\\/]|\\\\).*)"$/i, "$1");
+}
+
 /**
  * Browse the server's audio root one level at a time and pick a folder.
  *
@@ -119,7 +125,7 @@ export default function FolderPicker({
     const form = containerRef.current?.closest("form");
     if (!form) return;
     const onSubmit = (event: Event) => {
-      const path = queryRef.current.trim();
+      const path = normalizeFolderPath(queryRef.current);
       if (!path || path === listingRef.current?.path) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -146,14 +152,15 @@ export default function FolderPicker({
       setSuggestionsOpen(false);
       return;
     }
-    if (!completeDirectories || !query.trim()) {
+    const path = normalizeFolderPath(query);
+    if (!completeDirectories || !path) {
       setSuggestions([]);
       setSuggestionsOpen(false);
       return;
     }
     const id = ++requestId.current;
     const timer = window.setTimeout(() => {
-      void completeDirectories(query).then(
+      void completeDirectories(path).then(
         (items) => {
           if (id === requestId.current) {
             setSuggestions(items);
@@ -210,7 +217,7 @@ export default function FolderPicker({
                 skipNextBlur.current = false;
                 return;
               }
-              const path = queryRef.current.trim();
+              const path = normalizeFolderPath(queryRef.current);
               if (path && path !== listing?.path) {
                 const revision = queryRevision.current;
                 void load(path).then((result) => {
@@ -253,7 +260,7 @@ export default function FolderPicker({
                 }
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                const path = queryRef.current.trim();
+                const path = normalizeFolderPath(queryRef.current);
                 const revision = queryRevision.current;
                 void load(path).then((result) => {
                   commitValidated(result, revision);
@@ -300,7 +307,7 @@ export default function FolderPicker({
           <button
             type="button"
             className="rounded px-2 py-1 hover:bg-slate-100 disabled:opacity-40"
-            disabled={!listing?.parent}
+            disabled={!listing || listing.parent === null}
             onClick={() => navigate(listing?.parent ?? "")}
           >
             Up
@@ -372,7 +379,7 @@ export default function FolderPicker({
               skipNextBlur.current = true;
             }}
             onClick={() => {
-              const path = queryRef.current.trim();
+              const path = normalizeFolderPath(queryRef.current);
               if (!path || path === listing?.path) {
                 if (listing) onChange(listing.absolute);
                 return;
