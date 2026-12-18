@@ -20,7 +20,7 @@ async def _plain_endpoint(request) -> PlainTextResponse:
 
 def _plugin(router: APIRouter) -> ModuleType:
     plugin = ModuleType("whombat_demo")
-    plugin.router = router  # type: ignore[attr-defined]
+    plugin.router = router
     return plugin
 
 
