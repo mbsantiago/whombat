@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from io import BytesIO
 from math import isfinite
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, BinaryIO, Sequence
 
 import pandas as pd
@@ -63,6 +63,17 @@ __all__ = [
     "StorageSecretRotationReport",
     "datasets",
 ]
+
+
+def _top_level_folder(locator: str) -> str | None:
+    """Return the first folder of a locator, or None for a top-level file.
+
+    Locators address files relative to the dataset storage root, so the first
+    path segment is the folder directly below the root. Both path separators
+    are accepted because scanning may report native Windows paths.
+    """
+    parts = PurePosixPath(locator.replace("\\", "/")).parts
+    return parts[0] if len(parts) > 1 else None
 
 
 def _encrypt_storage_secrets(
@@ -682,13 +693,132 @@ class DatasetAPI(
         return report
 
     async def scan_and_register_recordings(
-        self, session: AsyncSession, dataset: schemas.Dataset
+        self,
+        session: AsyncSession,
+        dataset: schemas.Dataset,
+        *,
+        include_subfolders: bool = True,
     ) -> schemas.RegistrationReport:
-        """Discover local audio in lexical order and register each locator."""
+        """Discover audio in lexical order and register each locator.
+
+        Parameters
+        ----------
+        session
+            Caller-owned transaction.
+        dataset
+            Dataset whose storage is scanned.
+        include_subfolders
+            Whether to register audio found in folders below the storage
+            root. When False only files directly in the root are registered.
+        """
         storage = await self.get_storage(session, dataset)
-        return await self.register_recordings(
-            session, dataset, sorted(storage.list_locators())
+        locators = sorted(storage.list_locators())
+        if not include_subfolders:
+            locators = [
+                locator
+                for locator in locators
+                if _top_level_folder(locator) is None
+            ]
+        return await self.register_recordings(session, dataset, locators)
+
+    async def tag_recordings_by_folder(
+        self,
+        session: AsyncSession,
+        report: schemas.RegistrationReport,
+    ) -> str | None:
+        """Tag recordings with the first folder below their storage root.
+
+        Only the first folder is used, so ``drill/site1`` and ``drill/site2``
+        share one ``folder=drill`` tag and files directly in the root stay
+        untagged. A recording whose identical content appears under different
+        folders is skipped because no single folder describes it.
+
+        Parameters
+        ----------
+        session
+            Caller-owned transaction.
+        report
+            Registration outcomes of the files to tag.
+
+        Returns
+        -------
+        str | None
+            A notice when tagging was absent, uniform or ambiguous.
+        """
+        folders: dict[int, set[str | None]] = {}
+        for entry in [*report.registered, *report.already_bound]:
+            folders.setdefault(entry.recording.id, set()).add(
+                _top_level_folder(entry.locator)
+            )
+        for duplicate in report.duplicates:
+            folders.setdefault(duplicate.recording.id, set()).update(
+                {
+                    _top_level_folder(duplicate.locator),
+                    _top_level_folder(duplicate.retained_locator),
+                }
+            )
+
+        recording_folders: dict[int, str] = {}
+        ambiguous = 0
+        for recording_id, candidates in folders.items():
+            if len(candidates) > 1:
+                ambiguous += 1
+            elif folder := next(iter(candidates - {None}), None):
+                recording_folders[recording_id] = folder
+
+        tag_outcomes = await create_objects_without_duplicates(
+            session,
+            models.Tag,
+            [
+                {"key": "folder", "value": folder}
+                for folder in sorted(set(recording_folders.values()))
+            ],
+            key=lambda value: (value["key"], value["value"]),
+            key_column=tuple_(models.Tag.key, models.Tag.value),
         )
+        folder_tag_ids = {
+            outcome.obj.value: outcome.obj.id
+            for outcome in tag_outcomes
+            if outcome.obj is not None
+        }
+        await create_objects_without_duplicates(
+            session,
+            models.RecordingTag,
+            [
+                {
+                    "recording_id": recording_id,
+                    "tag_id": folder_tag_ids[folder],
+                }
+                for recording_id, folder in recording_folders.items()
+                if folder in folder_tag_ids
+            ],
+            key=lambda value: (value["recording_id"], value["tag_id"]),
+            key_column=tuple_(
+                models.RecordingTag.recording_id,
+                models.RecordingTag.tag_id,
+            ),
+        )
+
+        if ambiguous:
+            return (
+                f"{ambiguous} recording(s) occur in different folders with "
+                "identical content; their folder tags were skipped."
+            )
+        if not recording_folders:
+            return (
+                "No folder tags were added: no recordings were found in "
+                "subfolders."
+            )
+        if (
+            len(recording_folders) == len(folders)
+            and len(set(recording_folders.values())) == 1
+        ):
+            folder = next(iter(recording_folders.values()))
+            return (
+                f"All recordings received folder:{folder}. Select a deeper "
+                "audio directory if you expected different folder tags."
+            )
+        return None
 
     async def remove_recording(
         self,
@@ -1009,6 +1139,9 @@ class DatasetAPI(
         name: str,
         storage: schemas.DatasetStorageCreate,
         description: str | None = None,
+        *,
+        include_subfolders: bool = True,
+        tag_recordings_by_folder: bool = False,
     ) -> tuple[schemas.Dataset, schemas.RegistrationReport]:
         """Create a dataset and register audio discovered in its storage.
 
@@ -1022,6 +1155,14 @@ class DatasetAPI(
             Storage configuration to persist and scan.
         description
             Optional description of the dataset.
+        include_subfolders
+            Whether to register audio found in folders below the storage
+            root, by default True.
+        tag_recordings_by_folder
+            Whether to tag each recording with ``folder=<first folder below
+            the storage root>``, by default False. A notice about absent,
+            uniform or ambiguous tags is stored in
+            ``report.folder_tag_warning``.
 
         Returns
         -------
@@ -1038,7 +1179,13 @@ class DatasetAPI(
             dataset = await self.create(
                 session, name=name, storage=storage, description=description
             )
-            report = await self.scan_and_register_recordings(session, dataset)
+            report = await self.scan_and_register_recordings(
+                session, dataset, include_subfolders=include_subfolders
+            )
+            if tag_recordings_by_folder:
+                report.folder_tag_warning = (
+                    await self.tag_recordings_by_folder(session, report)
+                )
 
         return dataset, report
 

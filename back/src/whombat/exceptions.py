@@ -6,6 +6,7 @@ __all__ = [
     "UserAlreadyExists",
     "DataFormatError",
     "SettingsError",
+    "PathOutsideRootError",
 ]
 
 
@@ -55,3 +56,7 @@ class DataFormatError(RuntimeError, WhombatError):
         self.format = format
         self.name = name
         self.details = details
+
+
+class PathOutsideRootError(ValueError, WhombatError):
+    """Raised when a path resolves outside its permitted root."""

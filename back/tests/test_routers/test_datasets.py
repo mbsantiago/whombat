@@ -1,5 +1,6 @@
 import json
 import logging
+import shutil
 from collections.abc import Callable
 from hashlib import sha256
 from io import BytesIO
@@ -40,6 +41,84 @@ class TestCreateDataset:
         assert response.status_code == 200, response.text
         assert response.json()["audio_dir"] == str(root)
         assert response.json()["storage"]["config"]["base_dir"] == str(root)
+
+    def test_reports_registration_summary(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        tmp_path: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        root = tmp_path / "duplicates"
+        original = random_wav_factory(path=root / "a.wav")
+        shutil.copy(original, root / "b.wav")
+        (root / "bad.wav").write_bytes(b"invalid audio")
+
+        response = client.post(
+            "/api/v1/datasets/",
+            json={"name": "Duplicates", "audio_dir": str(root)},
+            cookies=cookies,
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["registration"] == {
+            "files_found": 3,
+            "registered": 1,
+            "already_bound": 0,
+            "duplicates": 1,
+            "failures": 1,
+            "failed": [
+                {
+                    "locator": "bad.wav",
+                    "code": "unreadable_audio",
+                    "stage": "scan",
+                }
+            ],
+            "folder_tag_warning": None,
+        }
+
+    def test_include_subfolders_and_folder_tags_are_applied(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        tmp_path: Path,
+        random_wav_factory: Callable[..., Path],
+    ) -> None:
+        root = tmp_path / "folders"
+        random_wav_factory(path=root / "root.wav")
+        random_wav_factory(path=root / "birds" / "one.wav")
+
+        flat = client.post(
+            "/api/v1/datasets/",
+            json={
+                "name": "Flat",
+                "audio_dir": str(root),
+                "include_subfolders": False,
+                "tag_recordings_by_folder": True,
+            },
+            cookies=cookies,
+        )
+        assert flat.status_code == 200, flat.text
+        assert flat.json()["registration"]["registered"] == 1
+        assert (
+            "No folder tags were added"
+            in flat.json()["registration"]["folder_tag_warning"]
+        )
+
+        recursive = client.post(
+            "/api/v1/datasets/",
+            json={
+                "name": "Recursive",
+                "audio_dir": str(root),
+                "tag_recordings_by_folder": True,
+            },
+            cookies=cookies,
+        )
+        assert recursive.status_code == 200, recursive.text
+        summary = recursive.json()["registration"]
+        assert summary["files_found"] == 2
+        assert summary["already_bound"] == 0
+        assert summary["folder_tag_warning"] is None
 
     def test_registers_audio_from_an_absolute_root(
         self,
@@ -525,3 +604,156 @@ class TestExportDataset:
             "Detected object type: 'annotation_project'"
             in response.json()["message"]
         )
+
+
+class _AuthenticatedDirectoryTests:
+    """Directory browsing needs a signed-in user like every dataset route."""
+
+    @pytest.fixture(autouse=True)
+    def _sign_in(self, client: TestClient, cookies: dict[str, str]) -> None:
+        client.cookies.update(cookies)
+
+
+class TestBrowseDatasetDirectories(_AuthenticatedDirectoryTests):
+    def test_lists_audio_root(self, client: TestClient, audio_dir: Path):
+        (audio_dir / "zeta").mkdir()
+        (audio_dir / "Alpha").mkdir()
+        (audio_dir / "recording.wav").touch()
+
+        response = client.get("/api/v1/datasets/browse/")
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "path": "",
+            "absolute": str(audio_dir.resolve()),
+            "parent": None,
+            "directories": [
+                {
+                    "name": "Alpha",
+                    "path": "Alpha",
+                    "absolute": str(audio_dir.resolve() / "Alpha"),
+                },
+                {
+                    "name": "zeta",
+                    "path": "zeta",
+                    "absolute": str(audio_dir.resolve() / "zeta"),
+                },
+            ],
+        }
+
+    def test_lists_nested_directory(self, client: TestClient, audio_dir: Path):
+        nested = audio_dir / "sub" / "dir"
+        (nested / "child").mkdir(parents=True)
+        (nested / "file.txt").touch()
+
+        response = client.get(
+            "/api/v1/datasets/browse/", params={"path": "sub/dir"}
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "path": "sub/dir",
+            "absolute": str(nested.resolve()),
+            "parent": "sub",
+            "directories": [
+                {
+                    "name": "child",
+                    "path": "sub/dir/child",
+                    "absolute": str((nested / "child").resolve()),
+                }
+            ],
+        }
+
+    def test_rejects_escaping_paths(self, client: TestClient, audio_dir: Path):
+        for path in ("..", "../outside"):
+            response = client.get(
+                "/api/v1/datasets/browse/", params={"path": path}
+            )
+            assert response.status_code == 400
+
+    def test_rejects_symlink_escape(
+        self, client: TestClient, audio_dir: Path, tmp_path: Path
+    ):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (audio_dir / "escape").symlink_to(outside, target_is_directory=True)
+
+        response = client.get(
+            "/api/v1/datasets/browse/", params={"path": "escape"}
+        )
+
+        assert response.status_code == 400
+
+
+class TestCompleteDatasetDirectories(_AuthenticatedDirectoryTests):
+    def test_completes_case_insensitive_nested_prefix(
+        self, client: TestClient, audio_dir: Path
+    ):
+        (audio_dir / "Birds" / "Night").mkdir(parents=True)
+        (audio_dir / "Birds" / "Nest").mkdir()
+        (audio_dir / "Other").mkdir()
+
+        response = client.get(
+            "/api/v1/datasets/complete/", params={"path": "birds/n"}
+        )
+
+        assert response.status_code == 200
+        assert [entry["path"] for entry in response.json()] == [
+            "Birds/Nest",
+            "Birds/Night",
+        ]
+
+        response = client.get(
+            "/api/v1/datasets/complete/",
+            params={"path": "Birds/*ight"},
+        )
+        assert response.status_code == 200
+        assert [entry["path"] for entry in response.json()] == ["Birds/Night"]
+
+    def test_completion_is_confined_and_limited(
+        self, client: TestClient, audio_dir: Path
+    ):
+        for index in range(21):
+            (audio_dir / f"entry{index:02}").mkdir()
+
+        response = client.get(
+            "/api/v1/datasets/complete/", params={"path": ""}
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == 20
+
+        response = client.get(
+            "/api/v1/datasets/complete/", params={"path": "../"}
+        )
+        assert response.status_code == 400
+
+
+class TestBrowseDatasetDirectoryEdgeCases(_AuthenticatedDirectoryTests):
+    def test_symlink_escape_is_not_listed(
+        self, client: TestClient, audio_dir: Path, tmp_path: Path
+    ):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (audio_dir / "escape").symlink_to(outside, target_is_directory=True)
+        (audio_dir / "inside").mkdir()
+
+        response = client.get("/api/v1/datasets/browse/")
+
+        names = [entry["name"] for entry in response.json()["directories"]]
+        assert names == ["inside"]
+
+    def test_rejects_nonexistent_directory(self, client: TestClient):
+        response = client.get(
+            "/api/v1/datasets/browse/", params={"path": "missing"}
+        )
+
+        assert response.status_code == 400
+
+    def test_rejects_file_path(self, client: TestClient, audio_dir: Path):
+        (audio_dir / "file.txt").touch()
+
+        response = client.get(
+            "/api/v1/datasets/browse/", params={"path": "file.txt"}
+        )
+
+        assert response.status_code == 400

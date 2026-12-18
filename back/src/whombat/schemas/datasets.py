@@ -19,11 +19,16 @@ from whombat.core.storages import (
 )
 from whombat.schemas.base import BaseSchema
 from whombat.schemas.recordings import Recording
+from whombat.schemas.registration import RegistrationReport
 
 __all__ = [
     "Dataset",
     "DatasetRecording",
     "DatasetCreate",
+    "DatasetDirectory",
+    "DatasetDirectoryBrowse",
+    "DatasetRegistrationFailure",
+    "DatasetRegistrationSummary",
     "DatasetStorage",
     "DatasetStorageConfig",
     "DatasetStorageCreate",
@@ -132,6 +137,12 @@ class DatasetCreate(BaseModel):
     storage: DatasetStorageCreate
     """The storage configuration for the dataset."""
 
+    include_subfolders: bool = True
+    """Whether to register audio found in folders below the storage root."""
+
+    tag_recordings_by_folder: bool = False
+    """Tag recordings with the first folder below the storage root."""
+
 
 class Dataset(BaseSchema):
     """Schema for Dataset objects returned to the user."""
@@ -220,3 +231,98 @@ class DatasetRecording(BaseSchema):
 
     path: str
     """The path to the recording in the dataset directory."""
+
+
+class DatasetDirectory(BaseModel):
+    """A child directory available in the audio directory."""
+
+    name: str
+    """The directory name."""
+
+    path: str
+    """The directory path relative to the audio root."""
+
+    absolute: str
+    """The absolute path of the directory."""
+
+
+class DatasetDirectoryBrowse(BaseModel):
+    """A directory listing within the audio directory."""
+
+    path: str
+    """The listed path relative to the audio root."""
+
+    absolute: str
+    """The absolute path of the listed directory."""
+
+    parent: str | None
+    """The parent path relative to the audio root."""
+
+    directories: list[DatasetDirectory]
+    """Immediate child directories."""
+
+
+class DatasetRegistrationFailure(BaseModel):
+    """A file that could not be registered with a dataset."""
+
+    locator: str
+    """The path of the file relative to the dataset storage root."""
+
+    code: str
+    """Machine-readable cause of the failure."""
+
+    stage: str
+    """Registration stage in which the failure happened."""
+
+
+class DatasetRegistrationSummary(BaseModel):
+    """Counts describing how audio files were registered with a dataset."""
+
+    files_found: int = 0
+    """Audio files found in the dataset storage and selected for registration."""
+
+    registered: int = 0
+    """Files registered and linked to the dataset by this operation."""
+
+    already_bound: int = 0
+    """Files that were already linked to the dataset."""
+
+    duplicates: int = 0
+    """Files whose content is already linked to the dataset at another path."""
+
+    failures: int = 0
+    """Files that could not be registered."""
+
+    failed: list[DatasetRegistrationFailure] = Field(default_factory=list)
+    """The first failed files, to help the user fix them."""
+
+    folder_tag_warning: str | None = None
+    """Notice when folder tagging was absent, uniform, or ambiguous."""
+
+    @classmethod
+    def from_report(
+        cls, report: RegistrationReport, *, max_failures: int = 20
+    ) -> "DatasetRegistrationSummary":
+        """Summarize a registration report for API clients."""
+        counts = report.counts
+        return cls(
+            files_found=(
+                counts.registered
+                + counts.already_bound
+                + counts.duplicates
+                + counts.failures
+            ),
+            registered=counts.registered,
+            already_bound=counts.already_bound,
+            duplicates=counts.duplicates,
+            failures=counts.failures,
+            failed=[
+                DatasetRegistrationFailure(
+                    locator=failure.locator,
+                    code=failure.code,
+                    stage=failure.stage,
+                )
+                for failure in report.failures[:max_failures]
+            ],
+            folder_tag_warning=report.folder_tag_warning,
+        )
