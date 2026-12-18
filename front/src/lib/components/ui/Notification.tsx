@@ -20,9 +20,9 @@ export default function Notification() {
           <div className="transform p-4 flex rounded-sm items-center divide-x divide-stone-300 space-x-4 space-x border dark:divide-stone-500 shadow-lg bg-stone-50 border-stone-200 dark:bg-stone-700 dark:border-stone-800">
             <ToastIcon toast={t} />
             <div className="pl-4 max-w-lg font-normal">
-              <p className="px-2 whitespace-pre-line">
+              <div className="px-2 whitespace-pre-line">
                 {resolveValue(t.message, t)}
-              </p>
+              </div>
             </div>
           </div>
         </Transition>
