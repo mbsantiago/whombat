@@ -6,6 +6,8 @@ from botocore.exceptions import ClientError
 from whombat.core.storages.exceptions import StorageUnavailableError
 from whombat.core.storages.s3 import S3DatasetStorage
 
+pytestmark = pytest.mark.usefixtures("s3_client_timeouts")
+
 
 class ProbeFileSystem:
     def __init__(self) -> None:

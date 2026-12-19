@@ -15,6 +15,8 @@ import numpy as np
 import pytest
 import soundevent
 import soundfile as sf
+from botocore.config import Config
+from s3fs import S3FileSystem
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +33,23 @@ from whombat.system.settings import Settings
 logging.getLogger("aiosqlite").setLevel(logging.WARNING)
 logging.getLogger("asyncio").setLevel(logging.WARNING)
 logging.getLogger("passlib").setLevel(logging.WARNING)
+
+
+@pytest.fixture
+def s3_client_timeouts(monkeypatch: pytest.MonkeyPatch) -> Config:
+    """Bound S3 network attempts to keep failed tests from hanging."""
+    connect_timeout = 2
+    read_timeout = 5
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("AWS_MAX_ATTEMPTS", "1")
+    monkeypatch.setattr(S3FileSystem, "connect_timeout", connect_timeout)
+    monkeypatch.setattr(S3FileSystem, "read_timeout", read_timeout)
+    monkeypatch.setattr(S3FileSystem, "retries", 1)
+    return Config(
+        connect_timeout=connect_timeout,
+        read_timeout=read_timeout,
+        retries={"total_max_attempts": 1},
+    )
 
 
 @pytest.fixture

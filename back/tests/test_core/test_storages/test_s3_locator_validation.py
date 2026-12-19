@@ -5,6 +5,8 @@ import pytest
 from whombat.core.storages.exceptions import InvalidLocatorError
 from whombat.core.storages.s3 import S3DatasetStorage
 
+pytestmark = pytest.mark.usefixtures("s3_client_timeouts")
+
 
 class ListingFileSystem:
     def __init__(self, keys: list[str]) -> None:

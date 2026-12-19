@@ -12,7 +12,10 @@ from whombat.core.storages.exceptions import (
 )
 from whombat.core.storages.s3 import S3DatasetStorage
 
-pytestmark = pytest.mark.s3_integration
+pytestmark = [
+    pytest.mark.s3_integration,
+    pytest.mark.usefixtures("s3_client_timeouts"),
+]
 
 REGION = "us-west-2"
 ACCESS_KEY = "whombat-test-access"
