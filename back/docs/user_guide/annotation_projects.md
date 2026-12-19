@@ -81,6 +81,12 @@ You'll be prompted to provide a **name** for the project, a **description** outl
 
 If you already have an exported annotation project file, you can import it by clicking the **Import** button and selecting your file.
 
+Import the matching dataset before importing an annotation project. If Whombat
+cannot match recording IDs in a legacy annotation export, select the original
+dataset export in **Original dataset AOEF file (optional)** and retry the
+annotation import. Whombat verifies the audio against the existing dataset to
+restore the recording IDs.
+
 ??? tip "Crafting Effective Annotation Instructions"
 
     Whombat provides tools for annotation without prescribing specific

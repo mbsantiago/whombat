@@ -33,9 +33,13 @@ export default function AnnotationProjectImport({
         {
           loading: "Importing project...",
           success: "Project imported",
-          error: (error: AxiosError) => (
+          error: (error: AxiosError<{ message?: string }>) => (
             <ErrorToast
-              message="Error importing annotation project"
+              message={
+                typeof error.response?.data?.message === "string"
+                  ? error.response.data.message
+                  : "Error importing annotation project"
+              }
               onShowDetails={() => {
                 setImportError(error);
                 toast.dismiss("import-annotation-project");

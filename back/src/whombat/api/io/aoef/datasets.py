@@ -1,5 +1,7 @@
 """AOEF dataset interchange."""
 
+import asyncio
+from collections.abc import Iterable
 from dataclasses import replace
 from math import isclose, isfinite
 from pathlib import Path, PureWindowsPath
@@ -56,12 +58,7 @@ async def import_dataset(
     """Import a new dataset and bind its verified recordings."""
     if not isinstance(storage_config, LocalDatasetStorageConfig):
         raise StorageConfigurationError("AOEF import requires local storage")
-    document = parse_aoef_object(src).data
-    if not isinstance(document, DatasetObject):
-        raise exceptions.DataFormatError(
-            f"Expected an AOEF dataset. Detected object type: '{document.collection_type}'",
-            format="aoef-dataset",
-        )
+    document = _parse_dataset(src)
     await _require_new_dataset(session, document.uuid, document.name)
     backend = LocalFilesystemStorage(storage_config)
     verified = [
@@ -85,7 +82,125 @@ async def import_dataset(
             ),
         )
         entries = await _bind_import_entries(session, dataset, entries)
+        await _save_recording_sources(
+            session,
+            dataset.id,
+            (
+                (entry.source_uuid, entry.binding.recording.id)
+                for entry in entries
+                if entry.binding is not None
+            ),
+        )
     return DatasetImportReport(dataset, entries)
+
+
+def _parse_dataset(src: Path | BinaryIO | str) -> DatasetObject:
+    document = parse_aoef_object(src).data
+    if not isinstance(document, DatasetObject):
+        raise exceptions.DataFormatError(
+            f"Expected an AOEF dataset. Detected object type: '{document.collection_type}'",
+            format="aoef-dataset",
+        )
+    return document
+
+
+async def restore_recording_sources(
+    api: "DatasetAPI",
+    session: AsyncSession,
+    src: Path | BinaryIO | str,
+    dataset: schemas.Dataset | None = None,
+) -> schemas.Dataset:
+    """Restore recording identities from the original AOEF dataset export."""
+    document = _parse_dataset(src)
+    if dataset is None:
+        dataset = await api.get(session, document.uuid)
+    if dataset.uuid != document.uuid:
+        raise exceptions.DataFormatError(
+            "The original AOEF file must match the selected dataset.",
+            format="aoef-dataset",
+        )
+    if (
+        dataset.storage is None
+        or dataset.storage.config.get("storage_type") != "local"
+    ):
+        raise exceptions.DataFormatError(
+            "Recording IDs can only be restored for a local dataset.",
+            format="aoef-dataset",
+        )
+
+    backend = LocalFilesystemStorage(
+        LocalDatasetStorageConfig.model_validate(dataset.storage.config)
+    )
+    rows = await session.execute(
+        select(models.Recording.hash, models.Recording.id)
+        .join(
+            models.DatasetRecording,
+            models.DatasetRecording.recording_id == models.Recording.id,
+        )
+        .where(models.DatasetRecording.dataset_id == dataset.id)
+    )
+    by_hash = dict(rows.tuples().all())
+    sources = document.recordings or []
+    checked = await asyncio.to_thread(
+        lambda: [
+            _verify_entry(backend, source)
+            for source in sources
+            if source.hash is not None
+        ]
+    )
+    matches = [
+        (entry.source_uuid, by_hash[data.hash])
+        for entry, data in checked
+        if data is not None and data.hash in by_hash
+    ]
+    if not matches or len(matches) != len(sources):
+        raise exceptions.DataFormatError(
+            f"Verified {len(matches)} of {len(sources)} recordings against the "
+            "existing dataset. Use its original dataset AOEF export and "
+            "ensure the referenced audio files are available.",
+            format="aoef-dataset",
+        )
+    await _save_recording_sources(session, dataset.id, matches)
+    return dataset
+
+
+async def _save_recording_sources(
+    session: AsyncSession,
+    dataset_id: int,
+    sources: Iterable[tuple[UUID, int]],
+) -> None:
+    by_uuid: dict[UUID, int] = {}
+    source_model = models.DatasetRecordingSource
+    for source_uuid, recording_id in sources:
+        if by_uuid.setdefault(source_uuid, recording_id) != recording_id:
+            raise db_exceptions.DataIntegrityError(
+                f"AOEF recording {source_uuid} identifies multiple recordings"
+            )
+    async with session.begin_nested():
+        results = await create_objects_without_duplicates(
+            session,
+            source_model,
+            [
+                {
+                    "dataset_id": dataset_id,
+                    "source_uuid": uuid,
+                    "recording_id": id_,
+                }
+                for uuid, id_ in by_uuid.items()
+            ],
+            key=lambda value: (value["dataset_id"], value["source_uuid"]),
+            key_column=tuple_(
+                source_model.dataset_id, source_model.source_uuid
+            ),
+        )
+        for result in results:
+            if (
+                result.obj is None
+                or result.obj.recording_id != by_uuid[result.key[1]]
+            ):
+                raise db_exceptions.DataIntegrityError(
+                    f"Conflicting AOEF recording identity {result.key[1]}"
+                ) from result.error
 
 
 async def _require_new_dataset(

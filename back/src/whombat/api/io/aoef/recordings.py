@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 from pathlib import Path, PureWindowsPath
 from re import fullmatch
 from uuid import UUID
@@ -221,18 +222,40 @@ async def resolve_recording_references(
     by_uuid = {uuid: id_ for uuid, id_, _ in rows}
     by_hash = {hash_: id_ for _, id_, hash_ in rows}
 
-    # Prefer canonical hashes, then known UUIDs. Legacy references can use a
-    # verified import mapping or a file whose MD5 and canonical hash both
-    # match.
+    hashless = uuids - {
+        key
+        for key, source in source_by_uuid.items()
+        if source.hash is not None
+    }
+    known_ids: dict[UUID, set[int]] = defaultdict(set)
+    if hashless:
+        source_model = models.DatasetRecordingSource
+        source_stmt = select(
+            source_model.source_uuid, source_model.recording_id
+        ).where(source_model.source_uuid.in_(hashless))
+        if dataset is not None:
+            source_stmt = source_stmt.where(
+                source_model.dataset_id == dataset.id
+            )
+        for key, recording_id in (await session.execute(source_stmt)).tuples():
+            known_ids[key].add(recording_id)
+        for key in hashless:
+            if key in by_uuid:
+                known_ids[key].add(by_uuid[key])
+            if key in imported_uuids and imported_uuids[key] in by_uuid:
+                known_ids[key].add(by_uuid[imported_uuids[key]])
+
     resolved = {}
+    unresolved = []
     for key in sorted(uuids):
         source = source_by_uuid.get(key)
         if key in canonical:
             resolved_id = by_hash.get(canonical[key])
+        elif key in hashless:
+            ids = known_ids[key]
+            resolved_id = next(iter(ids)) if len(ids) == 1 else None
         elif key in by_uuid:
             resolved_id = by_uuid[key]
-        elif (source is None or source.hash is None) and key in imported_uuids:
-            resolved_id = by_uuid.get(imported_uuids[key])
         else:
             resolved_id = (
                 await _resolve_legacy_reference(session, source, dataset)
@@ -240,14 +263,19 @@ async def resolve_recording_references(
                 else None
             )
 
-        if resolved_id is not None:
+        if resolved_id is None:
+            unresolved.append(key)
+        else:
             resolved[key] = resolved_id
-            continue
 
+    if unresolved:
+        examples = ", ".join(str(key) for key in unresolved[:3])
         raise exceptions.NotFoundError(
-            f"Could not resolve AOEF recording {key}"
+            f"Could not resolve AOEF recording references for "
+            f"{len(unresolved)} of {len(uuids)} recordings (IDs: {examples}). "
+            "Check that the matching dataset is imported. For a legacy "
+            "annotation project, include the original dataset AOEF file."
         )
-
     return resolved
 
 

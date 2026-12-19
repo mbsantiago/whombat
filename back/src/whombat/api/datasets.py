@@ -1301,6 +1301,18 @@ class DatasetAPI(
             self, session, dataset, storage_config
         )
 
+    async def restore_recording_sources(
+        self,
+        session: AsyncSession,
+        source: Path | BinaryIO | str,
+        *,
+        dataset: schemas.Dataset | None = None,
+    ) -> schemas.Dataset:
+        """Restore verified recording IDs using an existing dataset's AOEF file."""
+        return await aoef_datasets.restore_recording_sources(
+            self, session, source, dataset
+        )
+
     async def export_dataset(
         self,
         session: AsyncSession,

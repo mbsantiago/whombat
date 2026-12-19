@@ -38,6 +38,18 @@ export default function AnnotationProjectImport({
       >
         <Input type="file" {...register("annotation_project")} required />
       </Group>
+      <Group
+        name="original_dataset"
+        label="Original dataset AOEF file (optional)"
+        help="For a legacy annotation project, use the dataset export originally used to import its recordings."
+        error={errors.original_dataset?.message?.toString()}
+      >
+        <Input
+          type="file"
+          accept=".json,application/json"
+          {...register("original_dataset")}
+        />
+      </Group>
       <Submit>
         <UploadIcon className="inline-block mr-2 w-6 h-6 align-middle" />
         Import

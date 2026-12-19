@@ -4,9 +4,10 @@ from pathlib import Path
 import pytest
 from soundevent import data, io, terms
 from soundevent.io.aoef import to_aeof
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from whombat import api, exceptions, filters, schemas
+from whombat import api, exceptions, filters, models, schemas
 from whombat.api.io.aoef.annotation_projects import import_annotation_project
 from whombat.core.db import exceptions as db_exceptions
 from whombat.core.storages import LocalDatasetStorageConfig
@@ -393,12 +394,14 @@ async def test_project_export_reports_recordings_with_colliding_locators(
     )
 
 
+@pytest.mark.parametrize("restore_sources", [False, True])
 async def test_can_import_example_annotation_project(
     session: AsyncSession,
     example_dataset_path: Path,
     example_audio_dir: Path,
     example_annotation_project_path: Path,
     user: schemas.SimpleUser,
+    restore_sources: bool,
 ):
     report = await api.datasets.import_dataset(
         session,
@@ -406,23 +409,33 @@ async def test_can_import_example_annotation_project(
         storage_config=LocalDatasetStorageConfig(base_dir=example_audio_dir),
     )
     assert report.dataset is not None
-    with pytest.raises(
-        exceptions.NotFoundError, match="Could not resolve AOEF recording"
-    ):
-        await import_annotation_project(
-            session,
-            example_annotation_project_path,
-            imported_by=user,
-            dataset=report.dataset,
+    if restore_sources:
+        # Simulate a dataset imported before source IDs were persisted.
+        await session.execute(
+            delete(models.DatasetRecordingSource).where(
+                models.DatasetRecordingSource.dataset_id == report.dataset.id
+            )
         )
-    _, count = await api.annotation_projects.get_many(session)
-    assert count == 0
+        with pytest.raises(
+            exceptions.NotFoundError, match="include the original dataset AOEF"
+        ):
+            await import_annotation_project(
+                session,
+                example_annotation_project_path,
+                imported_by=user,
+                dataset=report.dataset,
+            )
+        _, count = await api.annotation_projects.get_many(session)
+        assert count == 0
+        restored = await api.datasets.restore_recording_sources(
+            session, example_dataset_path
+        )
+        assert restored.uuid == report.dataset.uuid
 
     db_project = await import_annotation_project(
         session,
         example_annotation_project_path,
         imported_by=user,
-        dataset_import=report,
     )
 
     project = await api.annotation_projects.get(session, db_project.uuid)
