@@ -21,6 +21,8 @@ import sqlalchemy.orm as orm
 from sqlalchemy import (
     JSON,
     ForeignKey,
+    ForeignKeyConstraint,
+    Index,
     UniqueConstraint,
     func,
     inspect,
@@ -35,6 +37,7 @@ __all__ = [
     "Dataset",
     "DatasetStorage",
     "DatasetRecording",
+    "DatasetRecordingSource",
 ]
 
 
@@ -182,6 +185,24 @@ class DatasetRecording(Base):
         lazy="joined",
         back_populates="recording_datasets",
     )
+
+
+class DatasetRecordingSource(Base):
+    """Verified AOEF recording identity in a dataset."""
+
+    __tablename__ = "dataset_recording_source"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["dataset_id", "recording_id"],
+            ["dataset_recording.dataset_id", "dataset_recording.recording_id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_dataset_recording_source_source_uuid", "source_uuid"),
+    )
+
+    dataset_id: orm.Mapped[int] = orm.mapped_column(primary_key=True)
+    source_uuid: orm.Mapped[UUID] = orm.mapped_column(primary_key=True)
+    recording_id: orm.Mapped[int]
 
 
 # Add a property to the Dataset model that returns the number of recordings

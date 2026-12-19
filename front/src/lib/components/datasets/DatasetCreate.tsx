@@ -19,7 +19,11 @@ import {
   TextArea,
 } from "@/lib/components/inputs/index";
 import Button from "@/lib/components/ui/Button";
-import type { DatasetCreate } from "@/lib/types";
+import type {
+  DatasetCreate,
+  DatasetDirectory,
+  DatasetDirectoryBrowse,
+} from "@/lib/types";
 
 const STORAGE_OPTIONS = [
   {
@@ -42,17 +46,24 @@ const DEFAULT_VALUES = {
   name: "",
   description: "",
   storage: { type: "local" },
+  include_subfolders: true,
+  tag_recordings_by_folder: false,
 } satisfies DefaultValues<DatasetCreateFormValues>;
 
 /** Shared dataset fields and routing to the selected storage form. */
 export default function CreateDataset({
   onCreateDataset,
   onTestStorageConnection,
+  browseDirectories,
+  completeDirectories,
 }: {
   onCreateDataset?: (dataset: DatasetCreate) => void | Promise<unknown>;
   onTestStorageConnection?: (
     storage: DatasetCreate["storage"],
   ) => Promise<boolean>;
+  /** Lets local storage pick a folder from the server's audio root. */
+  browseDirectories?: (path: string) => Promise<DatasetDirectoryBrowse>;
+  completeDirectories?: (path: string) => Promise<DatasetDirectory[]>;
 }) {
   const methods = useForm<DatasetCreateFormValues, unknown, DatasetCreate>({
     resolver: zodResolver(DatasetCreateFormSchema),
@@ -68,8 +79,10 @@ export default function CreateDataset({
     getValues,
     setValue,
     trigger,
+    watch,
     formState: { errors },
   } = methods;
+  const includeSubfolders = watch("include_subfolders");
 
   const [storageType, setStorageType] = useState<DatasetStorageType>("local");
   const [connectionState, setConnectionState] = useState<
@@ -126,7 +139,13 @@ export default function CreateDataset({
   const selectedStorageForm = (() => {
     switch (storageType) {
       case "local":
-        return <LocalStorageCreate onStorageChange={onStorageChange} />;
+        return (
+          <LocalStorageCreate
+            onStorageChange={onStorageChange}
+            browseDirectories={browseDirectories}
+            completeDirectories={completeDirectories}
+          />
+        );
       case "s3":
         return <S3StorageCreate onStorageChange={onStorageChange} />;
       default:
@@ -166,35 +185,77 @@ export default function CreateDataset({
           columns={2}
         />
         {selectedStorageForm}
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            mode="outline"
-            onClick={testStorageConnection}
-            disabled={connectionState === "checking"}
-            className="disabled:cursor-wait disabled:opacity-60"
-          >
-            {connectionState === "checking"
-              ? "Testing connection…"
-              : "Test connection"}
-          </Button>
-          {connectionState !== "idle" && connectionState !== "checking" && (
-            <p
-              role="status"
-              className={
-                connectionState === "connected"
-                  ? "text-sm text-emerald-800 dark:text-emerald-300"
-                  : "text-sm text-red-700 dark:text-red-300"
-              }
+        {storageType === "s3" && (
+          <div className="flex flex-col items-start gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              mode="outline"
+              onClick={testStorageConnection}
+              disabled={connectionState === "checking"}
+              className="disabled:cursor-wait disabled:opacity-60"
             >
-              {connectionState === "connected"
-                ? "Connection successful."
-                : connectionState === "invalid"
-                  ? "Fix the storage errors above before testing the connection."
-                  : "Connection failed. Check the storage configuration, credentials, and permissions."}
-            </p>
-          )}
+              {connectionState === "checking"
+                ? "Testing connection…"
+                : "Test connection"}
+            </Button>
+            {connectionState !== "idle" && connectionState !== "checking" && (
+              <p
+                role="status"
+                className={
+                  connectionState === "connected"
+                    ? "text-sm text-emerald-800 dark:text-emerald-300"
+                    : "text-sm text-red-700 dark:text-red-300"
+                }
+              >
+                {connectionState === "connected"
+                  ? "Connection successful."
+                  : connectionState === "invalid"
+                    ? "Fix the storage errors above before testing the connection."
+                    : "Connection failed. Check the storage configuration, credentials, and permissions."}
+              </p>
+            )}
+          </div>
+        )}
+        <div hidden={storageType !== "local"} className="space-y-4">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-slate-800"
+              {...register("include_subfolders", {
+                onChange: (event) => {
+                  if (!event.target.checked) {
+                    setValue("tag_recordings_by_folder", false);
+                  }
+                },
+              })}
+            />
+            <span>
+              Include sub-folders
+              <span className="block text-xs text-slate-600">
+                Also register audio files found in nested folders.
+              </span>
+            </span>
+          </label>
+          <label
+            className={`flex items-start gap-2 text-sm ${
+              includeSubfolders ? "" : "opacity-50"
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-slate-800"
+              disabled={!includeSubfolders}
+              {...register("tag_recordings_by_folder")}
+            />
+            <span>
+              Add folder tag
+              <span className="block text-xs text-slate-600">
+                Tag each recording with the name of its top-level folder.
+                Recording tags are shared across datasets.
+              </span>
+            </span>
+          </label>
         </div>
         <div className="mb-3">
           <Submit>Create Dataset</Submit>

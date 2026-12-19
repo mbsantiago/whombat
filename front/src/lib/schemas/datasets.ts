@@ -68,6 +68,30 @@ export const DatasetCreateSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   storage: DatasetStorageCreateSchema,
+  /** Register audio in folders below the storage root. Server default: true. */
+  include_subfolders: z.boolean().optional(),
+  /** Tag recordings with their top-level folder. Server default: false. */
+  tag_recordings_by_folder: z.boolean().optional(),
+});
+
+export const DatasetRegistrationFailureSchema = z.object({
+  locator: z.string(),
+  code: z.string(),
+  stage: z.string(),
+});
+
+export const DatasetRegistrationSummarySchema = z.object({
+  files_found: z.number().int().default(0),
+  registered: z.number().int().default(0),
+  already_bound: z.number().int().default(0),
+  duplicates: z.number().int().default(0),
+  failures: z.number().int().default(0),
+  failed: z.array(DatasetRegistrationFailureSchema).default([]),
+  folder_tag_warning: z.string().nullable().default(null),
+});
+
+export const DatasetCreateResultSchema = DatasetSchema.extend({
+  registration: DatasetRegistrationSummarySchema.optional(),
 });
 
 export const DatasetUpdateSchema = z.object({
@@ -78,4 +102,17 @@ export const DatasetUpdateSchema = z.object({
 export const DatasetImportSchema = z.object({
   dataset: FileSchema,
   audio_dir: z.string(),
+});
+
+export const DatasetDirectorySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  absolute: z.string(),
+});
+
+export const DatasetDirectoryBrowseSchema = z.object({
+  path: z.string(),
+  absolute: z.string(),
+  parent: z.string().nullable(),
+  directories: z.array(DatasetDirectorySchema),
 });

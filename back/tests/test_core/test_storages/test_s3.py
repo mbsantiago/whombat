@@ -15,6 +15,8 @@ from whombat.core.storages.s3 import (
     S3DatasetStorageSecrets,
 )
 
+pytestmark = pytest.mark.usefixtures("s3_client_timeouts")
+
 
 class FakeS3FileSystem:
     """Filesystem double for deterministic error and scope checks."""

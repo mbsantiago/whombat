@@ -28,4 +28,13 @@ export const AnnotationProjectUpdateSchema = z.object({
 
 export const AnnotationProjectImportSchema = z.object({
   annotation_project: FileSchema,
+  original_dataset: z.preprocess(
+    (files) =>
+      typeof FileList !== "undefined" &&
+      files instanceof FileList &&
+      files.length === 0
+        ? undefined
+        : files,
+    FileSchema.optional(),
+  ),
 });

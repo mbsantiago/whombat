@@ -1,6 +1,7 @@
 """REST API routes for annotation projects."""
 
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, UploadFile
@@ -201,7 +202,9 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
             media_type="application/json",
             status_code=200,
             headers={
-                "Content-Disposition": f"attachment; filename={filename}"
+                "Content-Disposition": (
+                    f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+                )
             },
         )
 
@@ -214,6 +217,7 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
         annotation_project: UploadFile,
         user: Annotated[schemas.SimpleUser, Depends(active_user)],
         dataset_uuid: UUID | None = None,
+        original_dataset: UploadFile | None = None,
     ):
         """Import an annotation project."""
         dataset = (
@@ -221,6 +225,10 @@ def get_annotation_projects_router(settings: WhombatSettings) -> APIRouter:
             if dataset_uuid is not None
             else None
         )
+        if original_dataset is not None:
+            dataset = await api.datasets.restore_recording_sources(
+                session, original_dataset.file, dataset=dataset
+            )
         db_project = await aoef.import_annotation_project(
             session,
             annotation_project.file,

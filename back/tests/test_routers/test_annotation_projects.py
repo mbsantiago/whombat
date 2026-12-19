@@ -3,6 +3,7 @@
 import json
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from soundevent import data
@@ -41,6 +42,14 @@ class TestExportAnnotationProject:
         )
         assert response.status_code == 200
 
+        response = client.patch(
+            "/api/v1/annotation_projects/detail/",
+            params={"annotation_project_uuid": str(annotation_project.uuid)},
+            json={"name": "Sentry – novembro"},
+            cookies=cookies,
+        )
+        assert response.status_code == 200
+
         # Download
         response = client.get(
             "/api/v1/annotation_projects/detail/download/",
@@ -52,6 +61,9 @@ class TestExportAnnotationProject:
         )
 
         assert response.status_code == 200
+        assert response.headers["content-disposition"].startswith(
+            "attachment; filename*=UTF-8''Sentry%20%E2%80%93%20novembro_"
+        )
 
         content = aoef.AOEFObject.model_validate(response.json())
 
@@ -108,6 +120,54 @@ class TestExportAnnotationProject:
 
 
 class TestAnnotationProjectImport:
+    def test_restores_legacy_recording_ids_from_original_dataset(
+        self,
+        client: TestClient,
+        cookies: dict[str, str],
+        dataset: schemas.Dataset,
+        dataset_recording: schemas.Recording,
+    ) -> None:
+        source = data.Recording.model_validate(
+            {
+                **dataset_recording.model_dump(),
+                "uuid": uuid4(),
+                "path": "test_audio.wav",
+            }
+        )
+        legacy = source.model_copy(update={"hash": None})
+        clip = data.Clip(recording=legacy, start_time=0, end_time=0.1)
+        project = data.AnnotationProject(
+            name="Legacy annotations",
+            tasks=[data.AnnotationTask(clip=clip)],
+        )
+        dataset_file = data.Dataset(
+            uuid=dataset.uuid,
+            name=dataset.name,
+            recordings=[source],
+        )
+        project_json = aoef.to_aeof(project).model_dump_json()
+        endpoint = "/api/v1/annotation_projects/import/"
+        response = client.post(
+            endpoint,
+            files={"annotation_project": ("project.json", project_json)},
+            cookies=cookies,
+        )
+        assert response.status_code == 404
+        assert "1 of 1 recordings" in response.json()["message"]
+        response = client.post(
+            endpoint,
+            files={
+                "annotation_project": ("project.json", project_json),
+                "original_dataset": (
+                    "dataset.json",
+                    aoef.to_aeof(dataset_file).model_dump_json(),
+                ),
+            },
+            cookies=cookies,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["uuid"] == str(project.uuid)
+
     def test_can_import_annotation_project(
         self,
         client: TestClient,

@@ -200,6 +200,236 @@ class TestCreateAndRegisterRecordings:
         assert count == 0
 
 
+async def recording_folder_tags(
+    session: AsyncSession, recording: schemas.Recording
+) -> list[tuple[str, str]]:
+    """Return the (key, value) tags attached to a recording."""
+    result = await session.execute(
+        select(models.Tag.key, models.Tag.value)
+        .join(models.RecordingTag, models.RecordingTag.tag_id == models.Tag.id)
+        .where(models.RecordingTag.recording_id == recording.id)
+        .order_by(models.Tag.key, models.Tag.value)
+    )
+    return [(key, value) for key, value in result.tuples()]
+
+
+class TestIncludeSubfolders:
+    async def test_can_skip_subfolders(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "recordings"
+        random_wav_factory(path=root / "root.wav")
+        random_wav_factory(path=root / "nested" / "nested.wav")
+
+        dataset, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="flat",
+            storage=local_storage(root),
+            include_subfolders=False,
+        )
+
+        (entry,) = report.registered
+        assert entry.locator == "root.wav"
+        _, count = await api.datasets.get_recordings(session, dataset)
+        assert count == 1
+
+    async def test_registers_nested_audio_by_default(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "recordings"
+        random_wav_factory(path=root / "root.wav")
+        random_wav_factory(path=root / "nested" / "nested.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session, name="recursive", storage=local_storage(root)
+        )
+
+        assert {entry.locator for entry in report.registered} == {
+            "root.wav",
+            "nested/nested.wav",
+        }
+
+
+class TestTagRecordingsByFolder:
+    async def test_tags_with_the_first_folder_below_the_root(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "recordings"
+        random_wav_factory(path=root / "root.wav")
+        random_wav_factory(path=root / "birds" / "one.wav")
+        random_wav_factory(path=root / "birds" / "night" / "two.wav")
+        random_wav_factory(path=root / "mammals" / "three.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="tagged",
+            storage=local_storage(root),
+            tag_recordings_by_folder=True,
+        )
+
+        tags = {
+            entry.locator: await recording_folder_tags(
+                session, entry.recording
+            )
+            for entry in report.registered
+        }
+        assert tags == {
+            "root.wav": [],
+            "birds/one.wav": [("folder", "birds")],
+            "birds/night/two.wav": [("folder", "birds")],
+            "mammals/three.wav": [("folder", "mammals")],
+        }
+        assert report.folder_tag_warning is None
+
+    async def test_does_not_tag_by_default(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "recordings"
+        random_wav_factory(path=root / "birds" / "one.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session, name="untagged", storage=local_storage(root)
+        )
+
+        (entry,) = report.registered
+        assert await recording_folder_tags(session, entry.recording) == []
+        assert report.folder_tag_warning is None
+
+    async def test_warns_when_no_recording_is_in_a_subfolder(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "flat"
+        random_wav_factory(path=root / "root.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="flat",
+            storage=local_storage(root),
+            tag_recordings_by_folder=True,
+        )
+
+        assert report.folder_tag_warning is not None
+        assert "No folder tags were added" in report.folder_tag_warning
+
+    async def test_warns_when_every_recording_gets_the_same_tag(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "repository"
+        random_wav_factory(path=root / "recordings" / "birds" / "one.wav")
+        random_wav_factory(path=root / "recordings" / "mammals" / "two.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="too-high",
+            storage=local_storage(root),
+            tag_recordings_by_folder=True,
+        )
+
+        assert report.folder_tag_warning is not None
+        assert "folder:recordings" in report.folder_tag_warning
+
+    async def test_skips_content_found_under_different_folders(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "ambiguous"
+        original = random_wav_factory(path=root / "first" / "one.wav")
+        (root / "second").mkdir()
+        shutil.copy(original, root / "second" / "two.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="ambiguous",
+            storage=local_storage(root),
+            tag_recordings_by_folder=True,
+        )
+
+        (entry,) = report.registered
+        (duplicate,) = report.duplicates
+        assert duplicate.retained_locator == entry.locator
+        assert await recording_folder_tags(session, entry.recording) == []
+        assert report.folder_tag_warning is not None
+        assert "different folders" in report.folder_tag_warning
+
+    async def test_tags_content_duplicated_inside_one_folder(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "duplicates"
+        original = random_wav_factory(path=root / "birds" / "a.wav")
+        shutil.copy(original, root / "birds" / "b.wav")
+        random_wav_factory(path=root / "mammals" / "c.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="duplicates",
+            storage=local_storage(root),
+            tag_recordings_by_folder=True,
+        )
+
+        assert len(report.duplicates) == 1
+        tags = {
+            entry.locator: await recording_folder_tags(
+                session, entry.recording
+            )
+            for entry in report.registered
+        }
+        assert tags == {
+            "birds/a.wav": [("folder", "birds")],
+            "mammals/c.wav": [("folder", "mammals")],
+        }
+
+    async def test_tags_recordings_already_known_from_another_dataset(
+        self,
+        session: AsyncSession,
+        random_wav_factory: Callable[..., Path],
+        tmp_path: Path,
+    ) -> None:
+        first_root = tmp_path / "first"
+        original = random_wav_factory(path=first_root / "outside.wav")
+        await api.datasets.create_and_register_recordings(
+            session, name="first", storage=local_storage(first_root)
+        )
+        second_root = tmp_path / "second"
+        (second_root / "background").mkdir(parents=True)
+        shutil.copy(original, second_root / "background" / "copy.wav")
+
+        _, report = await api.datasets.create_and_register_recordings(
+            session,
+            name="second",
+            storage=local_storage(second_root),
+            tag_recordings_by_folder=True,
+        )
+
+        (entry,) = report.registered
+        assert entry.locator == "background/copy.wav"
+        assert await recording_folder_tags(session, entry.recording) == [
+            ("folder", "background")
+        ]
+
+
 class TestCreate:
     async def test_created_dataset_is_stored_in_the_database(
         self,

@@ -1,8 +1,10 @@
 """REST API routes for datasets."""
 
+import asyncio
 import datetime
 import logging
 from collections.abc import Sequence
+from fnmatch import fnmatchcase
 from io import StringIO
 from pathlib import Path, PureWindowsPath
 from typing import Annotated
@@ -24,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from whombat import api, exceptions, models, schemas
 from whombat.core.db import exceptions as db_exceptions
+from whombat.core.files import is_within_root, resolve_within_root
 from whombat.core.storages import (
     LocalDatasetStorageConfig,
     StorageConfigurationError,
@@ -51,6 +54,8 @@ class DatasetCreateFromDirectory(BaseModel):
     name: str = Field(min_length=1)
     description: str | None = None
     audio_dir: Path
+    include_subfolders: bool = True
+    tag_recordings_by_folder: bool = False
 
 
 class DatasetResponse(schemas.Dataset):
@@ -68,6 +73,12 @@ class DatasetResponse(schemas.Dataset):
 
         base_dir = self.storage.config.get("base_dir")
         return Path(str(base_dir)) if base_dir is not None else None
+
+
+class DatasetCreated(DatasetResponse):
+    """REST dataset with a summary of the audio registered at creation."""
+
+    registration: schemas.DatasetRegistrationSummary
 
 
 class DatasetInfo(DatasetResponse):
@@ -150,6 +161,120 @@ async def _with_recording_counts(
     ]
 
 
+def _browse_directories(
+    root: Path, path: str
+) -> tuple[Path, Path, list[schemas.DatasetDirectory]] | str:
+    """List the child directories of ``path`` inside ``root``.
+
+    Returns an error message when ``path`` is not a directory. Raises
+    ``PathOutsideRootError`` when ``path`` resolves outside ``root``,
+    including through ``..`` segments or symbolic links.
+    """
+    root = root.expanduser().resolve()
+    requested = Path(path).expanduser()
+    candidate = requested if requested.is_absolute() else root / requested
+    directory = resolve_within_root(candidate, root)
+    if not directory.is_dir():
+        return "Path is not an existing directory"
+    directories = sorted(
+        (
+            schemas.DatasetDirectory(
+                name=child.name,
+                path=child.relative_to(root).as_posix(),
+                absolute=str(child),
+            )
+            for child in directory.iterdir()
+            if child.is_dir() and is_within_root(child, root)
+        ),
+        key=lambda child: child.name.casefold(),
+    )
+    return directory, root, directories
+
+
+@dataset_router.get(
+    "/browse/",
+    response_model=schemas.DatasetDirectoryBrowse,
+)
+async def browse_dataset_directories(
+    settings: WhombatSettings,
+    path: str = "",
+):
+    """Browse directories within the configured audio directory."""
+    try:
+        result = await asyncio.to_thread(
+            _browse_directories, settings.audio_dir, path
+        )
+    except (exceptions.PathOutsideRootError, OSError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except Exception as error:
+        logger.exception("Unexpected dataset directory browse failure")
+        raise HTTPException(
+            status_code=500, detail="Could not browse dataset directories"
+        ) from error
+    if isinstance(result, str):
+        raise HTTPException(status_code=400, detail=result)
+    directory, root, directories = result
+
+    relative_path = directory.relative_to(root).as_posix()
+    if relative_path == ".":
+        relative_path = ""
+    parent = (
+        directory.parent.relative_to(root).as_posix()
+        if directory != root
+        else None
+    )
+    if parent == ".":
+        parent = ""
+    return schemas.DatasetDirectoryBrowse(
+        path=relative_path,
+        absolute=str(directory),
+        parent=parent,
+        directories=directories,
+    )
+
+
+@dataset_router.get(
+    "/complete/",
+    response_model=list[schemas.DatasetDirectory],
+)
+async def complete_dataset_directories(
+    settings: WhombatSettings,
+    path: str = "",
+):
+    """Complete a partial directory path within the audio root."""
+    normalized = path.replace("\\", "/")
+    if normalized.endswith("/"):
+        parent, prefix = normalized.rstrip("/"), ""
+    else:
+        parent, _, prefix = normalized.rpartition("/")
+
+    try:
+        result = await asyncio.to_thread(
+            _browse_directories, settings.audio_dir, parent
+        )
+    except (exceptions.PathOutsideRootError, OSError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except Exception as error:
+        logger.exception("Unexpected dataset directory completion failure")
+        raise HTTPException(
+            status_code=500, detail="Could not complete dataset directories"
+        ) from error
+    if isinstance(result, str):
+        raise HTTPException(status_code=400, detail=result)
+
+    _, _, directories = result
+    prefix = prefix.casefold()
+    return [
+        directory
+        for directory in directories
+        if (
+            fnmatchcase(directory.name.casefold(), prefix)
+            if any(character in prefix for character in "*?")
+            else directory.name.casefold().startswith(prefix)
+        )
+    ][:20]
+
+
 @dataset_router.get(
     "/detail/",
     response_model=DatasetInfo,
@@ -194,7 +319,7 @@ async def get_datasets(
 
 @dataset_router.post(
     "/",
-    response_model=DatasetResponse,
+    response_model=DatasetCreated,
 )
 async def create_dataset(
     session: Session,
@@ -224,6 +349,8 @@ async def create_dataset(
             name=dataset.name,
             description=dataset.description,
             storage=storage,
+            include_subfolders=dataset.include_subfolders,
+            tag_recordings_by_folder=dataset.tag_recordings_by_folder,
         )
     except StoragePermissionError as error:
         raise HTTPException(403, "Dataset storage access denied") from error
@@ -232,7 +359,14 @@ async def create_dataset(
 
     await session.commit()
     _log_dataset_report(report, dataset_uuid=created.uuid)
-    return DatasetResponse.model_validate(created)
+    return DatasetCreated.model_validate(
+        {
+            **vars(created),
+            "registration": schemas.DatasetRegistrationSummary.from_report(
+                report
+            ),
+        }
+    )
 
 
 @dataset_router.post(

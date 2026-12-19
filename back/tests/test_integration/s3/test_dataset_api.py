@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import boto3
 import pytest
+from botocore.config import Config
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +21,7 @@ async def test_get_storage_reads_s3_using_decrypted_secrets(
     session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     moto_s3_endpoint: str,
+    s3_client_timeouts: Config,
 ) -> None:
     monkeypatch.setenv(
         "WHOMBAT_ENCRYPTION_KEYS",
@@ -30,6 +32,7 @@ async def test_get_storage_reads_s3_using_decrypted_secrets(
         "s3",
         endpoint_url=moto_s3_endpoint,
         region_name="us-east-1",
+        config=s3_client_timeouts,
         aws_access_key_id="test-access-key",
         aws_secret_access_key="test-secret-key",
     )

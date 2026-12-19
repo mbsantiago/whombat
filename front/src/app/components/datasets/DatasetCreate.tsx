@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 
 import api from "@/app/api";
 import DatasetCreateBase from "@/lib/components/datasets/DatasetCreate";
+import { describeDatasetCreated } from "@/lib/components/datasets/registrationSummary";
 import type { Dataset, DatasetCreate } from "@/lib/types";
 
 export default function DatasetCreate({
@@ -25,7 +26,7 @@ export default function DatasetCreate({
       return toast.promise(mutateAsync(data), {
         loading:
           "Creating dataset. Scanning files and creating metadata, please wait...",
-        success: "Dataset created",
+        success: describeDatasetCreated,
         error: "Failed to create dataset",
       });
     },
@@ -36,6 +37,8 @@ export default function DatasetCreate({
     <DatasetCreateBase
       onCreateDataset={handleCreateProject}
       onTestStorageConnection={api.datasets.testStorageConnection}
+      browseDirectories={api.datasets.browse}
+      completeDirectories={api.datasets.complete}
     />
   );
 }

@@ -126,6 +126,10 @@ export function registerAnnotationProjectAPI(
     const formData = new FormData();
     const file = data.annotation_project[0];
     formData.append("annotation_project", file);
+    const originalDataset = data.original_dataset?.[0];
+    if (originalDataset) {
+      formData.append("original_dataset", originalDataset);
+    }
     const { data: res } = await instance.post(endpoints.import, formData);
     return schemas.AnnotationProjectSchema.parse(res);
   }

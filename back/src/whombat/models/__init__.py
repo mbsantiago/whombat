@@ -24,7 +24,12 @@ from whombat.models.clip_annotation import (
 )
 from whombat.models.clip_evaluation import ClipEvaluation, ClipEvaluationMetric
 from whombat.models.clip_prediction import ClipPrediction, ClipPredictionTag
-from whombat.models.dataset import Dataset, DatasetRecording, DatasetStorage
+from whombat.models.dataset import (
+    Dataset,
+    DatasetRecording,
+    DatasetRecordingSource,
+    DatasetStorage,
+)
 from whombat.models.evaluation import Evaluation, EvaluationMetric
 from whombat.models.evaluation_set import (
     EvaluationSet,
@@ -88,6 +93,7 @@ __all__ = [
     "ClipPredictionTag",
     "Dataset",
     "DatasetRecording",
+    "DatasetRecordingSource",
     "DatasetStorage",
     "Evaluation",
     "EvaluationMetric",

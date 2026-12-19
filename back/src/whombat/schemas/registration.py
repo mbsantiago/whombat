@@ -65,6 +65,8 @@ class RegistrationReport:
     already_bound: list[RegistrationEntry] = field(default_factory=list)
     duplicates: list[DuplicateEntry] = field(default_factory=list)
     failures: list[RegistrationFailure] = field(default_factory=list)
+    folder_tag_warning: str | None = None
+    """Notice when folder tagging was absent, uniform or ambiguous."""
 
     def record_binding(
         self,

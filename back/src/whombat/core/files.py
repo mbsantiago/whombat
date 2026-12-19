@@ -12,6 +12,8 @@ from soundevent.audio import (
     get_media_info,
 )
 
+from whombat import exceptions
+
 logger = logging.getLogger(__name__)
 
 SUPPORTED_AUDIO_EXTENSIONS = frozenset(
@@ -48,12 +50,68 @@ __all__ = [
     "get_audio_files_in_folder",
     "get_file_info",
     "FileInfo",
+    "resolve_within_root",
+    "is_within_root",
 ]
 
 
 def is_supported_audio_extension(path: str | Path) -> bool:
     """Return whether a path uses a supported recording extension."""
     return Path(path).suffix.lower() in SUPPORTED_AUDIO_EXTENSIONS
+
+
+def resolve_within_root(candidate: Path, root: Path) -> Path:
+    """Resolve a path and ensure it is contained within a root directory.
+
+    ``..`` segments and symbolic links are resolved before the check, so
+    neither can be used to escape the root.
+
+    Parameters
+    ----------
+    candidate: Path
+        The path to resolve.
+    root: Path
+        The permitted root directory.
+
+    Returns
+    -------
+    Path
+        The resolved candidate path.
+
+    Raises
+    ------
+    PathOutsideRootError
+        If the resolved candidate is outside the resolved root.
+    """
+    resolved_candidate = candidate.resolve()
+    resolved_root = root.resolve()
+    if not resolved_candidate.is_relative_to(resolved_root):
+        raise exceptions.PathOutsideRootError(
+            f"Path {resolved_candidate} is outside root {resolved_root}"
+        )
+    return resolved_candidate
+
+
+def is_within_root(candidate: Path, root: Path) -> bool:
+    """Check whether a path resolves inside a root directory.
+
+    Parameters
+    ----------
+    candidate: Path
+        The path to check.
+    root: Path
+        The permitted root directory.
+
+    Returns
+    -------
+    bool
+        True if the resolved candidate is inside the resolved root.
+    """
+    try:
+        resolve_within_root(candidate, root)
+    except exceptions.PathOutsideRootError:
+        return False
+    return True
 
 
 def _raise_scan_error(error: OSError) -> None:
